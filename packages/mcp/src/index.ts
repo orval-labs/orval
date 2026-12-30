@@ -15,10 +15,12 @@ import {
   type GeneratorVerbOptions,
   getFileInfo,
   getContentMapperSchemasImportPath,
+  getGlobalTypeNames,
   getImportExtension,
   getFullRoute,
   getOperationServers,
   getOrvalGeneratedTypes,
+  getTypedResponse,
   getParamsInPath,
   GetterPropType,
   isObject,
@@ -30,18 +32,28 @@ import {
   type NormalizedMcpSkillsOptions,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
+  OutputHttpClient,
   getKey,
   getPropertyAccessor,
   pascal,
+  qualifyTemplate,
   upath,
   type Verbs,
+  allocateConstName,
 } from '@orval/core';
-import { builder as fetchBuilder, generateFetchHeader } from '@orval/fetch';
+import {
+  builder as fetchBuilder,
+  canStreamSuccess,
+  generateFetchHeader,
+  getStreamFormat,
+} from '@orval/fetch';
 import {
   generateZodSections,
+  getDecodeAllOfHelper,
   getZodImportSource,
   hasResponseSchema,
   isObjectResponseSchema,
+  type RequestSchemaNames,
 } from '@orval/zod';
 
 import { generateSkillsFileContent } from './skills-generator';
@@ -137,25 +149,116 @@ const isOptionalHeaders = (
   context: ContextSpec,
 ) => !!verbOption.headers?.isOptional && !context.output.optionsParamRequired;
 
-// Entries of the per-tool `XInput` object schema; empty means the tool takes
-// no arguments and its callback receives only `ctx`.
-const getInputShape = (
+// The keys of the per-tool `XInput` object schema, for the request parts that
+// the operation has.
+const getInputParts = ({
+  params,
+  queryParams,
+  headers,
+  body,
+}: GeneratorVerbOptions) => [
+  ...(params.length > 0 ? (['pathParams'] as const) : []),
+  ...(queryParams ? (['queryParams'] as const) : []),
+  ...(headers ? (['headerParams'] as const) : []),
+  ...(body.definition ? (['bodyParams'] as const) : []),
+];
+
+// Without input the tool takes no arguments and its callback receives only
+// `ctx`.
+const hasInput = (verbOption: GeneratorVerbOptions) =>
+  getInputParts(verbOption).length > 0;
+
+// The schema describes a JSON body, which the collected items of a stream do not
+// match. The SDK rejects a success without the content that a tool declares, so a
+// tool whose success can be a stream declares none. A custom handler decides
+// itself what to return.
+const hasOutputSchema = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+) =>
+  (!!context.output.override.mcp.handler ||
+    !canStreamSuccess(verbOption, context)) &&
+  hasResponseSchema(verbOption, context);
+
+/**
+ * How a handler calls the client and reads the response `res`: the text of a
+ * failed one, and the `data` of any other. A tool result cannot stream, so a
+ * stream is read to its end and its items are collected.
+ */
+const getResponseReader = (
   verbOption: GeneratorVerbOptions,
   context: ContextSpec,
 ) => {
-  const name = pascal(verbOption.typeName);
-  const pathParams = verbOption.params.length > 0 ? `${name}Params` : undefined;
-  const queryParams = verbOption.queryParams ? `${name}QueryParams` : undefined;
-  const headerParams = verbOption.headers
-    ? `${name}Header${isOptionalHeaders(verbOption, context) ? '.optional()' : ''}`
-    : undefined;
-  const bodyParams = verbOption.body.definition
-    ? `${name}Body${verbOption.body.isOptional ? '.optional()' : ''}`
-    : undefined;
+  const format = getStreamFormat(verbOption, context);
+  if (!format) {
+    return {
+      isEventStream: false,
+      errorText: 'JSON.stringify(res.data ?? null)',
+      readData: '',
+      data: 'res.data',
+      requestOptions: 'options',
+    };
+  }
 
-  return Object.entries({ pathParams, queryParams, headerParams, bodyParams })
-    .filter(([, schema]) => schema !== undefined)
-    .map(([key, schema]) => `${key}: ${schema}`);
+  const collectItems = (stream: string) => `const items: unknown[] = [];
+    for await (const item of ${stream}) items.push(item);`;
+  const readStream =
+    format === 'sse'
+      ? `${collectItems('res.stream')}
+    // An aborted event stream ends without an error.
+    options.signal?.throwIfAborted();`
+      : verbOption.mutator
+        ? `const lines = (await res.stream.text()).split('\\n');
+    const items: unknown[] = lines.filter((line) => line.trim()).map((line) => JSON.parse(line));`
+        : // The type of a failed response is not iterable.
+          collectItems('res.stream as AsyncIterable<unknown>');
+
+  return {
+    isEventStream: format === 'sse',
+    // The client reads a failed event stream itself, and returns its `data`.
+    errorText:
+      format === 'sse'
+        ? "JSON.stringify('data' in res ? (res.data ?? null) : null)"
+        : "'data' in res ? JSON.stringify(res.data ?? null) : await res.stream.text()",
+    readData: `
+  let data: unknown;
+  if ('data' in res) {
+    data = res.data;
+  } else {
+    ${readStream}
+    data = items;
+  }
+`,
+    data: 'data',
+    // The client reconnects when the server closes an event stream, so without
+    // this the stream would have no end.
+    requestOptions:
+      format === 'sse' ? '{ ...options, reconnect: false }' : 'options',
+  };
+};
+
+const getInputShape = (
+  verbOption: GeneratorVerbOptions,
+  isHeadersOptional: boolean,
+  requestSchemas: RequestSchemaNames,
+  variant: NormalizedOutputOptions['override']['zod']['variant'],
+) => {
+  const { body } = verbOption;
+  const optional = (schema: string) =>
+    variant === 'mini' ? `zod.optional(${schema})` : `${schema}.optional()`;
+  // Without a Zod schema, such as for a binary body, any value is accepted.
+  const headerSchema = requestSchemas.headers ?? 'zod.any()';
+  const bodySchema =
+    requestSchemas.body ??
+    (body.definition === 'string' ? 'zod.string()' : 'zod.any()');
+  const schemas = {
+    pathParams: requestSchemas.params ?? 'zod.any()',
+    queryParams: requestSchemas.queryParams ?? 'zod.any()',
+    headerParams: isHeadersOptional ? optional(headerSchema) : headerSchema,
+    bodyParams: body.isOptional ? optional(bodySchema) : bodySchema,
+  };
+
+  return getInputParts(verbOption).map((part) => `${part}: ${schemas[part]}`);
 };
 
 const getMcpTargetInfo = (
@@ -175,7 +278,19 @@ export const getMcpHeader: ClientHeaderBuilder = (params) => {
   const { verbOptions, output } = params;
   // The client functions are in the same module, so it needs their helpers
   // rather than an import of them.
-  if (output.override.mcp.singleModule) return generateFetchHeader(params);
+  if (output.override.mcp.singleModule) {
+    const fetchHeader = generateFetchHeader(params);
+    const decodeHelper = getDecodeAllOfHelper(
+      params.clientImplementation,
+      output.override.zod.variant,
+    );
+    return isString(fetchHeader)
+      ? decodeHelper + fetchHeader
+      : {
+          ...fetchHeader,
+          implementation: decodeHelper + fetchHeader.implementation,
+        };
+  }
 
   const targetInfo = getFileInfo(output.target);
   const schemasPath = (
@@ -363,11 +478,87 @@ ${handlerArgsTypes.join('\n')}
     handlerArgsTypes.length > 0 ? `args: ${handlerArgsName}, ` : '';
   const fetchArgs = fetchParams.length > 0 ? `${fetchParams.join(', ')}, ` : '';
 
+  const { record } = getGlobalTypeNames(options.context);
+  const { isEventStream, errorText, readData, data, requestOptions } =
+    getResponseReader(verbOptions, options.context);
+
   const customHandler = options.override.mcp.handler;
+  // Use the operation's merged override, matching `packages/fetch`.
+  if (verbOptions.override.requestOptions === false) {
+    throw new Error(
+      `[orval/mcp] \`override.requestOptions: false\` is not supported for \`${verbOptions.operationName}\`: the generated MCP handler passes request options to the client function. Remove \`override.requestOptions: false\` or set \`override.requestOptions: true\`.`,
+    );
+  }
+  // Only a mutator with an inferred return type can add the envelope itself.
+  if (
+    !customHandler &&
+    !verbOptions.mutator?.inferred &&
+    !verbOptions.override.fetch.includeHttpResponseReturnType
+  ) {
+    throw new Error(
+      `[orval/mcp] \`override.fetch.includeHttpResponseReturnType: false\` is not supported for \`${verbOptions.operationName}\` without a custom handler: the default MCP handler reads \`status\` and \`data\` from the response envelope. Set \`override.fetch.includeHttpResponseReturnType: true\` or configure \`override.mcp.handler\`.`,
+    );
+  }
+
+  const usesKy =
+    options.context.output.httpClient === OutputHttpClient.KY &&
+    !verbOptions.mutator;
+  // `packages/fetch` throws `{ status, info }` for non-ky built-in calls and
+  // non-hook SSE mutators; other mutators and ky own error handling.
+  const clientThrowsOnError =
+    verbOptions.override.fetch.forceSuccessResponse &&
+    !usesKy &&
+    (!verbOptions.mutator || (isEventStream && !verbOptions.mutator.isHook));
+
+  const callAndHandleError = clientThrowsOnError
+    ? `let res;
+  try {
+    res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
+  } catch (error) {
+    if (
+      error instanceof globalThis.Error &&
+      'status' in error &&
+      typeof error.status === 'number' &&
+      'info' in error
+    ) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(error.info ?? null),
+          },
+        ],
+        isError: true,
+      };
+    }
+    throw error;
+  }`
+    : `const res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
+
+  if (res.status >= 400) {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: ${errorText},
+        },
+      ],
+      isError: true,
+    };
+  }`;
+
+  // The client takes `reconnect` out before it calls a mutator, whose own type
+  // for the options may forbid it, so that type must not see it.
+  const reconnectDefault = isEventStream
+    ? verbOptions.mutator
+      ? '\n    ...({ reconnect: false } as object),'
+      : '\n    reconnect: false,'
+    : '';
+
   const handlerImplementation = customHandler
     ? `
-export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, ctx: ServerContext, toStructuredContent: (data: unknown) => { success: true; data: Record<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
-  const fetcher = (overrides?: RequestInit) => ${verbOptions.operationName}(${fetchArgs}{
+export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, ctx: ServerContext, toStructuredContent: (data: unknown) => { success: true; data: ${record}<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
+  const fetcher = (overrides?: RequestInit) => ${verbOptions.operationName}(${fetchArgs}{${reconnectDefault}
     ...options,
     ...overrides,
     headers: {
@@ -379,23 +570,11 @@ export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit
   return ${customHandler.name ?? 'customHandler'}(fetcher, ctx, toStructuredContent);
 };`
     : `
-export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, toStructuredContent: (data: unknown) => { success: true; data: Record<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
-  const res = await ${verbOptions.operationName}(${fetchArgs}options);
-
-  if (res.status >= 400) {
-    return {
-      content: [
-        {
-          type: 'text' as const,
-          text: JSON.stringify(res.data ?? null),
-        },
-      ],
-      isError: true,
-    };
-  }
-
-  const text = JSON.stringify(res.data ?? null);
-  const result = toStructuredContent(res.data);
+export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, toStructuredContent: (data: unknown) => { success: true; data: ${record}<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
+  ${callAndHandleError}
+${readData}
+  const text = JSON.stringify(${data} ?? null);
+  const result = toStructuredContent(${data});
 
   return result.success
     ? { content: [{ type: 'text' as const, text }], structuredContent: result.data }
@@ -416,8 +595,17 @@ const generateToolSchemas = async (
   verbOption: GeneratorVerbOptions,
   output: NormalizedOutputOptions,
   context: ContextSpec,
+  /** The namespace the models are imported under, if they are in another file. */
+  modelsNamespace?: string,
 ) => {
-  const { request, response, mutators, imports } = await generateZodSections(
+  const {
+    request,
+    response,
+    requestSchemas,
+    recursiveModels,
+    mutators,
+    imports,
+  } = await generateZodSections(
     verbOption,
     {
       route: verbOption.route,
@@ -426,18 +614,29 @@ const generateToolSchemas = async (
       context,
       output: output.target,
     },
+    (name, isBody) => {
+      const model = modelsNamespace ? `${modelsNamespace}.${name}` : name;
+      // As the client declares the body, without its readonly properties.
+      return isBody && verbOption.body.definition.startsWith('NonReadonly<')
+        ? `NonReadonly<${model}>`
+        : model;
+    },
   );
   const name = pascal(verbOption.typeName);
-  const shape = getInputShape(verbOption, context);
-  const inputSchema =
-    shape.length > 0
-      ? `export const ${name}Input = zod.object({\n  ${shape.join(',\n  ')},\n});`
-      : undefined;
+  const shape = getInputShape(
+    verbOption,
+    isOptionalHeaders(verbOption, context),
+    requestSchemas,
+    output.override.zod.variant,
+  );
+  const inputSchema = hasInput(verbOption)
+    ? `export const ${name}Input = zod.object({\n  ${shape.join(',\n  ')},\n});`
+    : undefined;
   // Non-object responses are exposed to MCP wrapped as `{ result }`; the
   // wrapping schema is emitted here so mcp-server.ts can use it for both
   // `outputSchema` and `structuredContent` validation.
   const outputSchema =
-    hasResponseSchema(verbOption, context) &&
+    hasOutputSchema(verbOption, context) &&
     !isObjectResponseSchema(verbOption, context)
       ? `export const ${name}Output = zod.object({ result: ${name}Response });`
       : undefined;
@@ -446,6 +645,7 @@ const generateToolSchemas = async (
     implementation: [request, inputSchema, response, outputSchema]
       .filter(Boolean)
       .join('\n\n'),
+    recursiveModels,
     mutators,
     imports,
   };
@@ -488,6 +688,7 @@ const generateSingleModuleOperation: ClientBuilder = async (
     imports: [
       ...client.imports,
       ...schemas.imports,
+      ...schemas.recursiveModels.map((name) => ({ name })),
       {
         name: 'zod',
         namespaceImport: true,
@@ -544,7 +745,7 @@ const generateServerImplementation = (
   const toolImplementations = Object.values(verbOptions)
     .map((verbOption) => {
       const pascalOperationName = pascal(verbOption.typeName);
-      const hasInputSchema = getInputShape(verbOption, context).length > 0;
+      const hasInputSchema = hasInput(verbOption);
       const inputSchemaImplementation = hasInputSchema
         ? `\n    inputSchema: ${pascalOperationName}Input,`
         : '';
@@ -552,7 +753,7 @@ const generateServerImplementation = (
       // `outputSchema` and `toStructuredContent` use the same schema so the
       // structured content always matches the declared schema. Parsing drops
       // fields that are not in the spec, which the SDK's JSON Schema rejects.
-      const outputSchema = hasResponseSchema(verbOption, context)
+      const outputSchema = hasOutputSchema(verbOption, context)
         ? isObjectResponseSchema(verbOption, context)
           ? `${pascalOperationName}Response`
           : `${pascalOperationName}Output`
@@ -632,8 +833,9 @@ tools.${verbOption.operationName} = server.registerTool(
 
   // `serveStdio` calls the factory without arguments. The type is not
   // `McpServerOptions`: the SDK exports that name only from 2.3.0.
+  const { record } = getGlobalTypeNames(context);
   const createMcpServerImplementation = `
-export const createMcpServer = (options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]): { server: McpServer; tools: Record<string, RegisteredTool> } => {
+export const createMcpServer = (options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]): { server: McpServer; tools: ${record}<string, RegisteredTool> } => {
   const server = new McpServer(
     {
       name: '${serverName}',
@@ -643,7 +845,7 @@ export const createMcpServer = (options?: RequestInit, serverOptions?: Construct
       ${serverOptions.join(',\n      ')},
     },
   );
-  const tools: Record<string, RegisteredTool> = {};
+  const tools: ${record}<string, RegisteredTool> = {};
 ${toolImplementations}
 
   return { server, tools };
@@ -751,9 +953,8 @@ export const generateServer = (
 
       const pascalOperationName = pascal(verbOption.typeName);
 
-      if (getInputShape(verbOption, context).length > 0)
-        imports.push(`  ${pascalOperationName}Input`);
-      if (hasResponseSchema(verbOption, context))
+      if (hasInput(verbOption)) imports.push(`  ${pascalOperationName}Input`);
+      if (hasOutputSchema(verbOption, context))
         imports.push(
           `  ${pascalOperationName}${isObjectResponseSchema(verbOption, context) ? 'Response' : 'Output'}`,
         );
@@ -825,21 +1026,62 @@ import { skillFiles } from '${upath.getRelativeImportPath(mcpServerPath, skillsP
   ];
 };
 
+/** Where a generated file next to the handlers imports the models from. */
+const getModelsImportPath = (
+  output: NormalizedOutputOptions,
+  targetPath: string,
+  outputPath: string,
+) => {
+  const { schemas } = output;
+  const schemasPath = (isObject(schemas) ? schemas.path : schemas) as
+    | string
+    | undefined;
+  if (!schemasPath) {
+    return (
+      getContentMapperSchemasImportPath(output, outputPath) ??
+      upath.getRelativeImportPath(outputPath, targetPath)
+    );
+  }
+  const isZodSchemaOutput = isObject(schemas) && schemas.type === 'zod';
+  return upath.getRelativeImportPath(
+    targetPath,
+    getFileInfo(schemasPath).dirname,
+    isZodSchemaOutput && output.indexFiles,
+  );
+};
+
 const generateZodFiles = async (
   verbOptions: Record<string, GeneratorVerbOptions>,
   output: NormalizedOutputOptions,
   context: ContextSpec,
 ) => {
   const info = getSpecInfo(context);
-  const { extension, dirname } = getMcpTargetInfo(output, info);
+  const {
+    path: targetPath,
+    extension,
+    dirname,
+  } = getMcpTargetInfo(output, info);
+  const outputPath = path.join(dirname, `tool-schemas.zod${extension}`);
 
   const header = getHeader(output.override.header, info);
 
-  const tools = await Promise.all(
-    Object.values(verbOptions).map((verbOption) =>
-      generateToolSchemas(verbOption, output, context),
-    ),
+  const generateTools = (modelsNamespace: string) =>
+    Promise.all(
+      Object.values(verbOptions).map((verbOption) =>
+        generateToolSchemas(verbOption, output, context, modelsNamespace),
+      ),
+    );
+  let modelsNamespace = 'models';
+  let tools = await generateTools(modelsNamespace);
+  const importedNames = new Set(
+    tools
+      .flatMap((tool) => [...tool.mutators, ...tool.imports])
+      .map(({ name }) => name),
   );
+  if (importedNames.has(modelsNamespace)) {
+    modelsNamespace = allocateConstName(modelsNamespace, importedNames);
+    tools = await generateTools(modelsNamespace);
+  }
 
   const allMutators = new Map(
     tools.flatMap((tool) => tool.mutators).map((m) => [m.name, m]),
@@ -855,15 +1097,28 @@ const generateZodFiles = async (
     imports: tools.flatMap((tool) => tool.imports),
   });
 
-  const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${mutatorsImports}${formatTypeImports ? `${formatTypeImports}\n` : ''}\n${tools
+  const modelsImport = tools.some((tool) => tool.recursiveModels.length > 0)
+    ? `import type * as ${modelsNamespace} from '${getModelsImportPath(output, targetPath, outputPath)}';\n`
+    : '';
+  const implementation = tools
     .map((tool) => tool.implementation)
     .filter(Boolean)
-    .join('\n\n')}\n`;
+    .join('\n\n');
+  const helperTypes = implementation.includes('NonReadonly<')
+    ? `${getOrvalGeneratedTypes(output.override.useReadonlyArrays)}\n`
+    : '';
+
+  const decodeHelper = getDecodeAllOfHelper(
+    implementation,
+    output.override.zod.variant,
+  );
+
+  const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${modelsImport}${mutatorsImports}${formatTypeImports ? `${formatTypeImports}\n` : ''}\n${helperTypes}${decodeHelper}${implementation}\n`;
 
   return [
     {
       content,
-      path: path.join(dirname, `tool-schemas.zod${extension}`),
+      path: outputPath,
     },
   ];
 };
@@ -907,23 +1162,6 @@ const generateHttpClientFiles = async (
     .map((client) => client.implementation)
     .join('\n');
 
-  const isZodSchemaOutput =
-    isObject(output.schemas) && output.schemas.type === 'zod';
-  const schemasPath = (
-    isObject(output.schemas)
-      ? output.schemas.path
-      : isString(output.schemas)
-        ? output.schemas
-        : undefined
-  ) as string | undefined;
-  const basePath = schemasPath ? getFileInfo(schemasPath).dirname : undefined;
-  const relativeSchemasPath = basePath
-    ? isZodSchemaOutput && output.indexFiles
-      ? upath.getRelativeImportPath(targetPath, basePath, true)
-      : upath.getRelativeImportPath(targetPath, basePath)
-    : (getContentMapperSchemasImportPath(output, outputPath) ??
-      upath.getRelativeImportPath(outputPath, targetPath));
-
   const importNames = clients
     .flatMap((client) => client.imports)
     .map((imp) => imp.name);
@@ -934,7 +1172,7 @@ const generateHttpClientFiles = async (
   // import is type-only.
   const importImplementation = `import type { ${uniqueImportNames.join(
     ',\n',
-  )} } from '${relativeSchemasPath}';`;
+  )} } from '${getModelsImportPath(output, targetPath, outputPath)}';`;
 
   // Mutator paths are resolved against the target directory, which is also
   // where http-client lives.
@@ -960,6 +1198,7 @@ const generateHttpClientFiles = async (
     provideIn: false,
     hasAwaitedType: false,
     output,
+    spec: context.spec,
     verbOptions,
     clientImplementation,
   });
@@ -979,7 +1218,15 @@ const generateHttpClientFiles = async (
     importImplementation,
     mutatorImports,
     ...(clientImplementation.includes('NonReadonly<')
-      ? [getOrvalGeneratedTypes(output.override.useReadonlyArrays)]
+      ? [
+          getOrvalGeneratedTypes(
+            output.override.useReadonlyArrays,
+            getGlobalTypeNames(context).blob,
+          ),
+        ]
+      : []),
+    ...(clientImplementation.includes('TypedResponse<')
+      ? [qualifyTemplate(getTypedResponse(), context)]
       : []),
     fetchHeader,
     typeof rawFetchHeader === 'string'

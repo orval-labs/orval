@@ -287,15 +287,21 @@ export function listPetsResource(
   accept: 'application/xml',
   params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   version?: (ctx: ResourceParamsContext) => number,
-  options?: OrvalHttpResourceOptions<string, string, true>,
+  options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
+export function listPetsResource(
+  accept?: 'application/json',
+  params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
+  options?: OrvalHttpResourceOptions<PetsOutput, unknown, true>,
+): HttpResourceRef<PetsOutput | undefined>;
 export function listPetsResource(
   accept: ListPetsAccept = 'application/json',
   params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   version?: (ctx: ResourceParamsContext) => number,
   options?:
     | OrvalHttpResourceOptions<PetsOutput, unknown, true>
-    | OrvalHttpResourceOptions<string, string, true>,
+    | OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<PetsOutput | string | undefined> {
   const buildRequest = (
     ctx: ResourceParamsContext,
@@ -323,7 +329,7 @@ export function listPetsResource(
     return httpResource.text<string>(buildRequest, {
       debugName: 'listPets',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<string, string, true>);
+    } as unknown as OrvalHttpResourceOptions<string, string, false>);
   }
 
   return httpResource<PetsOutput>(buildRequest, {
@@ -337,13 +343,13 @@ export function showPetByIdResource(
   petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'text/plain',
   version?: (ctx: ResourceParamsContext) => number,
-  options?: OrvalHttpResourceOptions<string, string, true>,
+  options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
 export function showPetByIdResource(
   petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/xml',
   version?: (ctx: ResourceParamsContext) => number,
-  options?: OrvalHttpResourceOptions<string, string, true>,
+  options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
 export function showPetByIdResource(
   petId: (ctx: ResourceParamsContext) => string | undefined,
@@ -353,10 +359,16 @@ export function showPetByIdResource(
 ): HttpResourceRef<PetOutput | undefined>;
 export function showPetByIdResource(
   petId: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  version?: (ctx: ResourceParamsContext) => number,
+  options?: OrvalHttpResourceOptions<PetOutput, unknown, true>,
+): HttpResourceRef<PetOutput | undefined>;
+export function showPetByIdResource(
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: ShowPetByIdAccept = 'application/json',
   version?: (ctx: ResourceParamsContext) => number,
   options?:
-    | OrvalHttpResourceOptions<string, string, true>
+    | OrvalHttpResourceOptions<string, string, false>
     | OrvalHttpResourceOptions<PetOutput, unknown, true>,
 ): HttpResourceRef<string | PetOutput | undefined> {
   const buildRequest = (
@@ -382,7 +394,7 @@ export function showPetByIdResource(
     return httpResource.text<string>(buildRequest, {
       debugName: 'showPetById',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<string, string, true>);
+    } as unknown as OrvalHttpResourceOptions<string, string, false>);
   }
 
   return httpResource<PetOutput>(buildRequest, {
@@ -463,7 +475,7 @@ export type ShowPetTextResourceResult = NonNullable<string>;
 export type DownloadFileResourceResult = NonNullable<Blob>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

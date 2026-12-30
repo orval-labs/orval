@@ -31,6 +31,8 @@ import {
   getAngularFilteredParamsExpression,
   getAngularFilteredParamsHelperBody,
   getAngularHeadersExpression,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
   getMutatorConfigHeaders,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
@@ -531,7 +533,7 @@ describe('generateAxiosOptions', () => {
     });
   });
 
-  describe('Angular params filtering', () => {
+  describe('request params', () => {
     const minimalResponse = {
       imports: [],
       definition: { success: 'Pet', errors: 'unknown' },
@@ -541,6 +543,42 @@ describe('generateAxiosOptions', () => {
       schemas: [],
       originalSchema: {},
     };
+
+    it.each([false, true])(
+      'keeps caller replacement when no query is declared (Angular: %s)',
+      (isAngular) => {
+        const result = generateAxiosOptions({
+          response: minimalResponse,
+          isExactOptionalPropertyTypes: false,
+          requestOptions: { params: { lang: 'en' } },
+          hasSignal: false,
+          isAngular,
+        });
+        const code = toScript(`({${result}}).params`);
+        expect(runInNewContext(code, { options: {} })).toEqual({ lang: 'en' });
+        const params = { page: 2 };
+        expect(runInNewContext(code, { options: { params } })).toBe(params);
+      },
+    );
+
+    it('puts static Axios params below declared and caller params', () => {
+      const result = generateAxiosOptions({
+        response: minimalResponse,
+        isExactOptionalPropertyTypes: false,
+        queryParams: minimalSchema,
+        requestOptions: { params: { lang: 'en', page: 1, q: 'default' } },
+        hasSignal: false,
+        isAngular: false,
+      });
+
+      expect(result.match(/params:/g)).toHaveLength(1);
+      expect(
+        runInNewContext(`({${result}}).params`, {
+          params: { page: 2, q: 'declared' },
+          options: { params: { q: 'caller' } },
+        }),
+      ).toEqual({ lang: 'en', page: 2, q: 'caller' });
+    });
 
     it('should filter null/undefined params (including array entries) for Angular', () => {
       const result = generateAxiosOptions({
@@ -561,7 +599,7 @@ describe('generateAxiosOptions', () => {
       expect(result).toContain('new Set<string>([])');
     });
 
-    it('should apply filtering before paramsSerializer for Angular', () => {
+    it('should drop only missing values before paramsSerializer for Angular', () => {
       const result = generateAxiosOptions({
         response: minimalResponse,
         isExactOptionalPropertyTypes: false,
@@ -575,10 +613,11 @@ describe('generateAxiosOptions', () => {
         paramsSerializerOptions: undefined,
       });
 
-      expect(result).toContain('params: paramsSerializerMutator(filterParams(');
-      expect(result).toContain('{...params, ...options?.params}');
       expect(result).toContain(
-        'new Set<string>(["requiredNullableParam"]), true',
+        'params: paramsSerializerMutator(Object.fromEntries(Object.entries({...params, ...options?.params})',
+      );
+      expect(result).toContain(
+        'value === null && ["requiredNullableParam"].includes(key)',
       );
     });
 
@@ -618,14 +657,12 @@ describe('generateAxiosOptions', () => {
         paramsSerializerOptions: undefined,
       });
 
-      expect(result).toContain('params: paramsSerializerMutator((() => {');
       expect(result).toContain(
-        'const filteredParams: Record<string, string | number | boolean | null | Array<string | number | boolean>> = {};',
+        'params: paramsSerializerMutator(Object.fromEntries(Object.entries(params ?? {})',
       );
       expect(result).toContain(
-        '} else if (value === null && requiredNullableParamKeys.has(key)) {',
+        'value === null && ["requiredNullableParam"].includes(key)',
       );
-      expect(result).not.toContain('false &&');
     });
 
     it('emits empty-string fallback for required nullable params without a serializer (IIFE path, #3712)', () => {
@@ -685,16 +722,13 @@ describe('generateAxiosOptions', () => {
       );
     });
 
-    // Issue #3326: schema-declared object/array-of-object query params used to
-    // be silently dropped by `filterParams`. With nonPrimitiveQueryParamKeys
-    // they are passed through so a downstream paramsSerializer/mutator/
-    // paramsFilter can handle them.
-    it('passes nonPrimitiveKeys through the shared filter helper when a paramsSerializer is configured', () => {
+    // Issue #3326: `filterParams` must not drop schema-declared object params
+    // that a paramsSerializer can handle.
+    it('passes the merged params to a paramsSerializer with only missing values dropped', () => {
       const result = generateAxiosOptions({
         response: minimalResponse,
         isExactOptionalPropertyTypes: false,
         queryParams: minimalSchema,
-        nonPrimitiveQueryParamKeys: ['filters'],
         headers: undefined,
         requestOptions: true,
         hasSignal: false,
@@ -703,44 +737,8 @@ describe('generateAxiosOptions', () => {
         paramsSerializerOptions: undefined,
       });
 
-      // The shared helper is invoked with the passthrough set as the fourth
-      // argument so `filters` survives filtering.
-      expect(result).toContain('new Set<string>(["filters"])');
-    });
-
-    it('keeps shared Angular HttpClient params primitive-only without a downstream serializer', () => {
-      const result = generateAxiosOptions({
-        response: minimalResponse,
-        isExactOptionalPropertyTypes: false,
-        queryParams: minimalSchema,
-        nonPrimitiveQueryParamKeys: ['filters'],
-        headers: undefined,
-        requestOptions: true,
-        hasSignal: false,
-        isAngular: true,
-        paramsSerializer: undefined,
-        paramsSerializerOptions: undefined,
-      });
-
-      expect(result).not.toContain('new Set<string>(["filters"])');
-    });
-
-    it('keeps inline Angular HttpClient params primitive-only without a downstream serializer', () => {
-      const result = generateAxiosOptions({
-        response: minimalResponse,
-        isExactOptionalPropertyTypes: false,
-        queryParams: minimalSchema,
-        nonPrimitiveQueryParamKeys: ['filters'],
-        headers: undefined,
-        requestOptions: false,
-        hasSignal: false,
-        isAngular: true,
-        paramsSerializer: undefined,
-        paramsSerializerOptions: undefined,
-      });
-
-      expect(result).not.toContain(
-        'const passthroughKeys = new Set<string>(["filters"])',
+      expect(result).toContain(
+        'params: paramsSerializerMutator(Object.fromEntries(Object.entries({...params, ...options?.params}).filter(([, value]) => value != null)))',
       );
     });
 
@@ -1049,6 +1047,9 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
 
     it('sends bigints as JSON numbers with useBigInt', () => {
       expect({ ...encode({ ids: [1n] }, true) }).toEqual({ ids: '[1]' });
+      expect({ ...encode({ ids: [9007199254740993n] }, true) }).toEqual({
+        ids: '[9007199254740993]',
+      });
     });
 
     it.each([
@@ -1071,6 +1072,99 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
           ...overrides,
         }),
       ).toBe('params');
+    });
+  });
+
+  describe('getAngularJsonBody', () => {
+    const jsonBody = (overrides: Partial<GetterBody>, useBigInt = true) =>
+      getAngularJsonBody({
+        body: {
+          ...minimalBody,
+          definition: 'Item',
+          implementation: 'item',
+          isOptional: false,
+          contentType: 'application/json',
+          ...overrides,
+        },
+        useBigInt,
+      });
+
+    it.each([
+      ['application/json', '{"id":9007199254740993}'],
+      ['application/JSON; charset=utf-8', '{"id":9007199254740993}'],
+      ['application/merge-patch+json', '{"id":9007199254740993}'],
+    ])('serializes a %s body with every digit', (contentType, text) => {
+      const body = jsonBody({ contentType });
+
+      expect(body?.contentType).toBe(contentType);
+      expect(
+        runInNewContext(toScript(`(${body?.implementation})`), {
+          item: { id: 9007199254740993n },
+        }),
+      ).toBe(text);
+    });
+
+    it('keeps every digit in a file with a schema named JSON', () => {
+      const params = getAngularJsonParamsExpression({
+        paramsExpression: 'params',
+        queryParams: { ...minimalQueryParam, jsonKeys: ['filter'] },
+        queryObjectSerialization: 'spec',
+        useBigInt: true,
+      });
+      const item = { id: 9007199254740993n };
+
+      expect(
+        runInNewContext(
+          toScript(
+            `const JSON = { a: 'a' }; [${jsonBody({})?.implementation}, (${params}).filter].join()`,
+          ),
+          { item, params: { filter: item } },
+        ),
+      ).toBe('{"id":9007199254740993},{"id":9007199254740993}');
+    });
+
+    it('rounds in a runtime without JSON.rawJSON', () => {
+      expect(
+        runInNewContext(
+          `delete JSON.rawJSON; ${toScript(`(${jsonBody({})?.implementation})`)}`,
+          { item: { id: 9007199254740993n } },
+        ),
+      ).toBe('{"id":9007199254740992}');
+    });
+
+    it.each([
+      ['useBigInt is off', {}, false],
+      ['there is no body', { definition: '' }, true],
+      ['the body is a Blob', { isBlob: true }, true],
+      ['the body is a form', { contentType: 'multipart/form-data' }, true],
+      [
+        'the body is a JSON stream',
+        { contentType: 'application/x-ndjson' },
+        true,
+      ],
+      ['the body has several media types', { contentType: '' }, true],
+    ])('returns undefined when %s', (_, overrides, useBigInt) => {
+      expect(jsonBody(overrides, useBigInt)).toBeUndefined();
+    });
+
+    it('spells the Content-Type as a header parameter does', () => {
+      expect(
+        getAngularContentTypeMember({ contentType: 'application/json' }, [
+          'X-Trace',
+          'content-type',
+        ]),
+      ).toBe("'content-type': 'application/json'");
+    });
+
+    it('leaves out the Content-Type of an omitted body', () => {
+      expect(
+        getAngularContentTypeMember({
+          contentType: 'application/json',
+          optionalSource: 'item',
+        }),
+      ).toBe(
+        "...(item === undefined ? {} : { 'Content-Type': 'application/json' })",
+      );
     });
   });
 
@@ -1128,6 +1222,32 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
   });
 
   describe('buildAngularParamsFilterExpression threading', () => {
+    it.each([true, false])(
+      'hands bigint values to a paramsSerializer as they are, useSharedHelper: %s',
+      (useSharedHelper) => {
+        const result = buildAngularParamsFilterExpression({
+          paramsExpression: 'params',
+          preserveRequiredNullables: true,
+          useSharedHelper,
+          useBigInt: true,
+        });
+
+        expect(result).toBe(
+          'Object.fromEntries(Object.entries(params).filter(([, value]) => value != null))',
+        );
+      },
+    );
+
+    it('still converts bigint values without a paramsSerializer', () => {
+      const result = buildAngularParamsFilterExpression({
+        paramsExpression: 'params',
+        useSharedHelper: false,
+        useBigInt: true,
+      });
+
+      expect(result).toContain("typeof value === 'bigint'");
+    });
+
     it('threads objectParamStrategies through the shared-helper call', () => {
       const result = buildAngularParamsFilterExpression({
         paramsExpression: 'params',
@@ -1185,6 +1305,51 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
       factory(moduleObject, moduleObject.exports);
       return moduleObject.exports as ReturnType<typeof loadFilterParams>;
     };
+
+    it.each([
+      ['the inline filter', undefined],
+      ['the helper without object params', false],
+      ['the helper with object params', true],
+    ])('sends the digits of a bigint with useBigInt in %s', (_, helper) => {
+      const large = 9007199254740993n;
+      const object = { min: large, ids: [1n, large] };
+      const strategies = {
+        flat: 'flatten',
+        deep: 'deepObject',
+        comma: 'comma',
+      } as const;
+      const params = {
+        id: large,
+        ids: [1n, large],
+        ...(helper !== false && { flat: object, deep: object, comma: object }),
+      };
+      const filtered =
+        helper === undefined
+          ? (runInNewContext(
+              toScript(
+                `(${getAngularFilteredParamsExpression('params', [], false, [], strategies, true)})`,
+              ),
+              { params },
+            ) as Record<string, unknown>)
+          : loadFilterParams(
+              getAngularFilteredParamsHelperBody({
+                hasObjectParams: helper,
+                useBigInt: true,
+              }),
+            )(params, new Set(), false, new Set(), strategies);
+
+      const digits = '9007199254740993';
+      expect(JSON.parse(JSON.stringify(filtered))).toEqual({
+        id: digits,
+        ids: ['1', digits],
+        ...(helper !== false && {
+          min: digits,
+          'deep[min]': digits,
+          'deep[ids]': ['1', digits],
+          comma: `min,${digits},ids,1,${digits}`,
+        }),
+      });
+    });
 
     it('flattens a form+explode:true object, dropping nested non-primitives', () => {
       const filterParams = loadFilterParams(
@@ -1415,6 +1580,37 @@ describe('generateFormDataAndUrlEncodedFunction', () => {
         isFormUrlEncoded: false,
       }),
     ).toBe('const formData = new FormData();\n');
+  });
+
+  it('calls form handlers through localAlias when set (#5105)', () => {
+    const handler = {
+      name: 'applyOrvalRequestExtension',
+      localAlias: 'applyOrvalRequestExtension2',
+      path: './helpers.ts',
+      default: false,
+      hasErrorType: false,
+      errorTypeName: '',
+      hasSecondArg: false,
+      hasThirdArg: false,
+      isHook: false,
+    };
+
+    expect(
+      generateFormDataAndUrlEncodedFunction({
+        body: formBody,
+        formData: handler,
+        isFormData: true,
+        isFormUrlEncoded: false,
+      }),
+    ).toBe('const formData = applyOrvalRequestExtension2(pet)');
+    expect(
+      generateFormDataAndUrlEncodedFunction({
+        body: formBody,
+        formUrlEncoded: handler,
+        isFormData: false,
+        isFormUrlEncoded: true,
+      }),
+    ).toBe('const formUrlEncoded = applyOrvalRequestExtension2(pet)');
   });
 
   it('builds no form for an omitted optional body', () => {
@@ -1720,6 +1916,71 @@ describe('generateMutatorConfig', () => {
       expect(result).not.toContain('headers');
       expect(result).not.toContain('Content-Type');
     });
+
+    it('should emit responseType text for Angular text-only success responses even with JSON errors', () => {
+      const response = {
+        ...minimalResponse,
+        types: {
+          success: [
+            {
+              value: 'string',
+              imports: [],
+              schemas: [],
+              type: 'string' as const,
+              key: '200',
+              isRef: false,
+              isEnum: false,
+              dependencies: [],
+              hasReadonlyProps: false,
+              contentType: 'text/plain',
+            },
+          ],
+          errors: [
+            {
+              value: 'ErrorResponse',
+              imports: [],
+              schemas: [],
+              type: 'object' as const,
+              key: '400',
+              isRef: false,
+              isEnum: false,
+              dependencies: [],
+              hasReadonlyProps: false,
+              contentType: 'application/json',
+            },
+          ],
+        },
+        contentTypes: ['text/plain', 'application/json'],
+      };
+      const angularResult = generateMutatorConfig({
+        route: '/health',
+        body: { ...minimalBody, contentType: '' },
+        headers: undefined,
+        queryParams: undefined,
+        response,
+        verb: Verbs.GET,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        hasSignal: false,
+        isExactOptionalPropertyTypes: false,
+        isAngular: true,
+      });
+      const nonAngularResult = generateMutatorConfig({
+        route: '/health',
+        body: { ...minimalBody, contentType: '' },
+        headers: undefined,
+        queryParams: undefined,
+        response,
+        verb: Verbs.GET,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        hasSignal: false,
+        isExactOptionalPropertyTypes: false,
+        isAngular: false,
+      });
+      expect(angularResult).toContain("responseType: 'text'");
+      expect(nonAngularResult).not.toContain('responseType');
+    });
   });
 });
 
@@ -1822,6 +2083,131 @@ describe('generateOptions', () => {
       );
       expect(result).toContain(`${key}: 'fallback'`);
     });
+  });
+
+  describe('QUERY through axios.request()', () => {
+    const generate = (
+      overrides: Partial<Parameters<typeof generateOptions>[0]> = {},
+    ) =>
+      generateOptions({
+        route: '/pets',
+        body: minimalBody,
+        response: {
+          imports: [],
+          definition: { success: 'Pet', errors: 'unknown' },
+          isBlob: false,
+          types: { success: [], errors: [] },
+          contentTypes: ['application/json'],
+          schemas: [],
+          originalSchema: {},
+        },
+        verb: Verbs.QUERY,
+        requestOptions: true,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        isExactOptionalPropertyTypes: false,
+        hasSignal: false,
+        ...overrides,
+      });
+    // Evaluates the generated config the way the emitted client would.
+    const evaluate = (config: string, options?: object): unknown =>
+      runInNewContext(`(${config})`, {
+        data: { name: 'Rex' },
+        params: { limit: 1 },
+        options,
+      });
+
+    it('builds one config that the caller options cannot redirect', () => {
+      expect(
+        evaluate(generate({ queryParams: minimalQueryParam }), {
+          timeout: 500,
+          method: 'GET',
+          url: '/stray',
+          data: 'stray',
+          params: { page: 2 },
+        }),
+      ).toEqual({
+        timeout: 500,
+        method: 'QUERY',
+        url: '/pets',
+        data: { name: 'Rex' },
+        params: { limit: 1, page: 2 },
+      });
+    });
+
+    it('leaves out the options and the body that the operation does not have', () => {
+      expect(
+        evaluate(
+          generate({
+            body: { ...minimalBody, implementation: '' },
+            requestOptions: false,
+          }),
+        ),
+      ).toEqual({ method: 'QUERY', url: '/pets' });
+    });
+
+    it('leaves out a static method and url', () => {
+      expect(
+        evaluate(
+          generate({
+            requestOptions: { method: 'POST', url: '/stray', timeout: 500 },
+          }),
+        ),
+      ).toEqual({
+        timeout: 500,
+        method: 'QUERY',
+        url: '/pets',
+        data: { name: 'Rex' },
+      });
+      expect(
+        generate({ requestOptions: { method: 'POST' } }).match(/method:/g),
+      ).toHaveLength(1);
+    });
+  });
+
+  it('puts the response type and headers of an Angular dispatch last', () => {
+    const result = generateOptions({
+      route: '/pets',
+      body: minimalBody,
+      headers: {
+        schema: { name: 'GetPetsHeaders', model: '', imports: [] },
+        deps: [],
+        isOptional: false,
+        originalSchema: {},
+      },
+      response: {
+        imports: [],
+        definition: { success: 'string', errors: 'unknown' },
+        isBlob: false,
+        types: { success: [], errors: [] },
+        contentTypes: ['text/plain'],
+        schemas: [],
+        originalSchema: {},
+      },
+      verb: Verbs.GET,
+      requestOptions: {
+        withCredentials: true,
+        headers: { 'X-Static': 'yes' },
+        responseType: 'text',
+      },
+      isFormData: false,
+      isFormUrlEncoded: false,
+      isAngular: true,
+      angularObserve: 'body',
+      angularDispatch: { responseType: 'blob', headersRef: 'requestHeaders' },
+      isExactOptionalPropertyTypes: false,
+      hasSignal: false,
+    });
+
+    expect(result.match(/withCredentials|\.\.\.|\w+(?=: )/g)).toEqual([
+      'withCredentials',
+      '...',
+      'observe',
+      'responseType',
+      'headers',
+    ]);
+    expect(result).toContain("responseType: 'blob'");
+    expect(result).toContain('headers: requestHeaders');
   });
 
   describe('Angular static observe option', () => {

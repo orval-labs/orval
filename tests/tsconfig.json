@@ -7,6 +7,9 @@
     "module": "preserve",
     "lib": ["es2022", "dom"],
     "strict": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noUncheckedIndexedAccess": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
     "moduleResolution": "bundler",
@@ -15,9 +18,13 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "experimentalDecorators": true,
+    // Pinia Colada needs a newer Vue than this package installs, so use the
+    // copy of the sample.
+    //
     // The MCP SDK nests its own Zod. Point both imports at this package's
     // copy so generated schemas stay assignable to the SDK's schema types.
     "paths": {
+      "@pinia/colada": ["../samples/pinia-colada/node_modules/@pinia/colada"],
       "zod": ["./node_modules/zod"],
       "zod/*": ["./node_modules/zod/*"]
     }

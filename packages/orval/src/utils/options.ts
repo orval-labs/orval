@@ -6,6 +6,7 @@ import { styleText } from 'node:util';
 
 import {
   type AngularBaseUrlOptions,
+  type AngularHttpResourceOptions,
   type AngularOptions,
   type EffectOptions,
   type FormatTypeImport,
@@ -43,6 +44,7 @@ import {
   type OperationManifestOptions,
   type Mutator,
   NamingConvention,
+  type NormalizedAngularHttpResourceOptions,
   type NormalizedEffectOptions,
   type NormalizedValibotOptions,
   type UnsupportedSchemaMode,
@@ -934,6 +936,11 @@ function validateRuntimeValidation(output: NormalizedOutputOptions): void {
       `\`override.${key}.runtimeValidation.errorResponses\` is only supported by the fetch client. Error bodies are returned unvalidated.`,
     );
   }
+  if (override[key].runtimeValidation.streamEvents && key !== 'fetch') {
+    logger.warn(
+      `\`override.${key}.runtimeValidation.streamEvents\` is only supported by the fetch client. Streamed events are yielded unvalidated.`,
+    );
+  }
   if (getSchemaLibrary(output)) return;
 
   logger.warn(
@@ -1765,7 +1772,13 @@ export async function normalizeOptions(
           observeOverloads:
             outputOptions.override?.angular?.observeOverloads ?? true,
           ...(outputOptions.override?.angular?.httpResource
-            ? { httpResource: outputOptions.override.angular.httpResource }
+            ? {
+                httpResource: normalizeAngularHttpResource(
+                  outputOptions.override.angular.httpResource,
+                  outputWorkspace,
+                  resolveTsconfigPath,
+                ),
+              }
             : {}),
           ...(outputOptions.override?.angular?.baseUrl
             ? {
@@ -2157,6 +2170,19 @@ function normalizeMutator(
   return undefined;
 }
 
+function normalizeAngularHttpResource(
+  { mutator, ...options }: AngularHttpResourceOptions,
+  workspace: string,
+  resolveTsconfigPath?: TsconfigPathsResolver,
+): NormalizedAngularHttpResourceOptions {
+  return {
+    ...options,
+    ...(mutator
+      ? { mutator: normalizeMutator(workspace, mutator, resolveTsconfigPath) }
+      : {}),
+  };
+}
+
 async function resolveFirstValidTarget(
   targets: string[],
   workspace: string,
@@ -2511,6 +2537,15 @@ function normalizeOperationsAndTags(
           );
         }
 
+        // The default opts an operation out of `httpResource`. A resource
+        // mutator needs the resource function, so it leaves the client unset.
+        // Other overrides keep the default: without it, their operations would
+        // lose the service method that callers use.
+        const client =
+          angular?.retrievalClient ??
+          angular?.client ??
+          (angular?.httpResource?.mutator ? undefined : 'httpClient');
+
         return [
           key,
           {
@@ -2538,8 +2573,7 @@ function normalizeOperationsAndTags(
                     // so a tag block that omits it keeps the global setting.
                     provideIn:
                       angular.provideIn ?? global.angularProvideIn ?? 'root',
-                    client:
-                      angular.retrievalClient ?? angular.client ?? 'httpClient',
+                    ...(client === undefined ? {} : { client }),
                     runtimeValidation: normalizeAngularRuntimeValidation(
                       angular.runtimeValidation,
                     ),
@@ -2554,7 +2588,13 @@ function normalizeOperationsAndTags(
                       ? {}
                       : { observeMode: angular.observeMode }),
                     ...(angular.httpResource
-                      ? { httpResource: angular.httpResource }
+                      ? {
+                          httpResource: normalizeAngularHttpResource(
+                            angular.httpResource,
+                            workspace,
+                            resolveTsconfigPath,
+                          ),
+                        }
                       : {}),
                   },
                 }
@@ -2877,6 +2917,13 @@ function normalizeQueryOptions(
     ...(isNullish(queryOptions.docs?.route)
       ? {}
       : { docs: { route: queryOptions.docs.route } }),
+    ...(isNullish(queryOptions.streamedQuery?.refetchMode)
+      ? {}
+      : {
+          streamedQuery: {
+            refetchMode: queryOptions.streamedQuery.refetchMode,
+          },
+        }),
     ...(isNullish(queryOptions.isQuery)
       ? {}
       : { isQuery: queryOptions.isQuery }),
@@ -2993,6 +3040,9 @@ function normalizeQueryOptions(
     ...(isNullish(queryOptions.shouldSplitQueryKey)
       ? {}
       : { shouldSplitQueryKey: queryOptions.shouldSplitQueryKey }),
+    ...(isNullish(queryOptions.mutationBodyAsData)
+      ? {}
+      : { mutationBodyAsData: queryOptions.mutationBodyAsData }),
     ...(isNullish(globalOptions.signal)
       ? {}
       : {

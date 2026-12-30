@@ -1,8 +1,18 @@
-import { getResReqTypes } from '../getters';
+import {
+  getGlobalTypeNames,
+  getResReqTypes,
+  isBinaryScalarSchema,
+} from '../getters';
+import {
+  getZodComponentInfo,
+  hasZodComponents,
+  resolveMediaSchema,
+} from '../getters/zod-media';
 import type {
   ContextSpec,
   GeneratorSchema,
   OpenApiComponentsObject,
+  OpenApiSchemaObject,
 } from '../types';
 import { getComponentBaseName, getComponentModelName, jsDoc } from '../utils';
 
@@ -14,41 +24,69 @@ export function generateComponentDefinition(
   suffix: string,
   prefix = '',
 ): GeneratorSchema[] {
-  if (Object.keys(responses).length === 0) {
-    return [];
-  }
-
   const generatorSchemas: GeneratorSchema[] = [];
-  for (const [name, response] of Object.entries(responses)) {
+  const zod = hasZodComponents(context);
+  const { blob } = getGlobalTypeNames(context);
+  for (const name of Object.keys(responses)) {
+    const response = responses[name];
     // Inline content types are named after the component too, so they must use
     // the collision-aware name (`Error` / `error` → `Error` / `Error2`).
     const baseName = getComponentBaseName(responses, name);
+    const modelName = getComponentModelName(baseName, prefix, suffix);
+    if (getZodComponentInfo(response, modelName, context)?.alias) continue;
     const allResponseTypes = getResReqTypes(
-      // oxlint-disable-next-line typescript/no-unsafe-argument
       [[suffix, response]],
       baseName,
       context,
       'void',
+      // Binary representations share a type but can have distinct defaults.
+      ({ value, originalSchema }) =>
+        zod &&
+        value === blob &&
+        typeof originalSchema === 'object' &&
+        originalSchema.default !== undefined
+          ? originalSchema
+          : value,
     );
 
     const imports = allResponseTypes.flatMap(({ imports }) => imports);
     const schemas = allResponseTypes.flatMap(({ schemas }) => schemas);
-    // Zod schema output skips schemas without an OpenAPI definition, so give
-    // the component one built from its content types.
-    const contentSchemas = allResponseTypes.flatMap(({ originalSchema }) =>
-      originalSchema === undefined ? [] : [originalSchema],
-    );
-    // `false` adds nothing to a union, so it stays only when no other content type has a schema.
+    // A component alias has one type but can have several media schemas.
+    const media = zod
+      ? allResponseTypes.flatMap((type) => [
+          type,
+          ...(type.additionalRepresentations ?? []),
+        ])
+      : allResponseTypes;
+    const binarySchemas: OpenApiSchemaObject[] = [];
+    const otherSchemas: OpenApiSchemaObject[] = [];
+    for (const { originalSchema } of media) {
+      if (originalSchema === undefined) continue;
+      // Check Blob before an object with optional fields can strip it to {}.
+      // Keep declaration order within each group so the first default wins.
+      if (
+        zod &&
+        media.length > 1 &&
+        isBinaryScalarSchema(resolveMediaSchema(originalSchema, context))
+      ) {
+        binarySchemas.push(originalSchema);
+      } else {
+        otherSchemas.push(originalSchema);
+      }
+    }
+    const contentSchemas = [...binarySchemas, ...otherSchemas];
     const unionMembers = contentSchemas.filter((member) => member !== false);
+    // `false` adds nothing to a union but is a real schema on its own.
+    // Only a missing schema needs an unconstrained Zod export for the client.
     const schema =
       unionMembers.length > 1
         ? { anyOf: unionMembers }
-        : (unionMembers[0] ?? contentSchemas[0]);
+        : (unionMembers.at(0) ??
+          contentSchemas.at(0) ??
+          (zod && context.output.schemas ? true : undefined));
 
     const type = allResponseTypes.map(({ value }) => value).join(' | ');
 
-    const modelName = getComponentModelName(baseName, prefix, suffix);
-    // oxlint-disable-next-line typescript/no-unsafe-argument
     const doc = jsDoc(response);
     const model = `${doc}export type ${modelName} = ${type || 'unknown'};\n`;
 

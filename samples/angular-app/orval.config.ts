@@ -239,6 +239,54 @@ export default defineConfig({
     },
     input: versionedInput,
   },
+  // Operations with several response media types, see
+  // `src/app/http-resource-multi-content-parse.spec.ts`.
+  multiContentZod: {
+    output: {
+      ...baseOutput,
+      target: 'src/api/multi-content-zod/multi-content.ts',
+      schemas: {
+        type: 'zod',
+        path: 'src/api/multi-content-zod/model',
+      },
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+          runtimeValidation: true,
+        },
+      },
+    },
+    input: { target: './multi-content.yaml' },
+  },
+  multiContentDates: {
+    output: {
+      ...baseOutput,
+      target: 'src/api/multi-content-dates/multi-content.ts',
+      schemas: 'src/api/multi-content-dates/model',
+      override: {
+        angular: { retrievalClient: 'httpResource' },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: { target: './multi-content.yaml' },
+  },
+  multiContentDatesZod: {
+    output: {
+      ...baseOutput,
+      target: 'src/api/multi-content-dates-zod/multi-content.ts',
+      schemas: {
+        type: 'zod',
+        path: 'src/api/multi-content-dates-zod/model',
+      },
+      override: {
+        angular: { retrievalClient: 'httpResource', runtimeValidation: true },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: { target: './multi-content.yaml' },
+  },
   // `both` generates an `HttpClient` service and `httpResource` helpers. See
   // `src/app/nullable-headers.spec.ts`.
   nullableHeaders: {
@@ -271,6 +319,131 @@ export default defineConfig({
     },
     input: {
       target: '../../tests/specifications/nullable-header-parameters.yaml',
+    },
+  },
+  // See `src/app/bigint-requests.spec.ts`.
+  bigintRequests: {
+    output: {
+      ...baseOutput,
+      mode: 'single',
+      target: 'src/api/bigint-requests/items.ts',
+      schemas: 'src/api/bigint-requests/model',
+      headers: true,
+      override: {
+        useBigInt: true,
+        useDatesTransform: true,
+        angular: { retrievalClient: 'both' },
+        operations: {
+          listItemsSerialized: {
+            paramsSerializer: 'src/orval/mutator/custom-params-serializer.ts',
+          },
+          exportTypedItems: { angular: { observeMode: 'separate' } },
+          createItemWithMutator: {
+            mutator: {
+              path: 'src/orval/mutator/bigint-json-body.ts',
+              name: 'bigintJsonBody',
+            },
+          },
+        },
+      },
+    },
+    input: { target: '../../tests/specifications/bigint-requests.yaml' },
+  },
+  // Static `requestOptions` on the service and on the resources. See
+  // `src/app/http-resource-request-options.spec.ts`.
+  requestOptionsBoth: {
+    output: {
+      ...baseOutput,
+      mode: 'single',
+      target: 'src/api/request-options-both/items.ts',
+      schemas: 'src/api/request-options-both/model',
+      override: {
+        angular: { retrievalClient: 'both' },
+        requestOptions: {
+          withCredentials: true,
+          timeout: 5000,
+          headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+          observe: 'response',
+        },
+        tags: {
+          reports: { requestOptions: { timeout: 60_000 } },
+        },
+        operations: {
+          getHealth: { requestOptions: false },
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/angular-request-options.yaml',
+    },
+  },
+  requestOptionsHttpResource: {
+    output: {
+      ...baseOutput,
+      mode: 'single',
+      target: 'src/api/request-options-http-resource/items.ts',
+      schemas: 'src/api/request-options-http-resource/model',
+      headers: true,
+      override: {
+        angular: { retrievalClient: 'httpResource' },
+        requestOptions: {
+          withCredentials: true,
+          timeout: 5000,
+          headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+        },
+        operations: {
+          getItemReport: {
+            mutator: {
+              path: 'src/orval/mutator/add-request-id.ts',
+              name: 'addRequestId',
+            },
+          },
+          listReports: {
+            mutator: {
+              path: 'src/orval/mutator/add-request-id.ts',
+              name: 'addRequestId',
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/angular-request-options.yaml',
+    },
+  },
+  // See `src/app/multi-content-request-options.spec.ts`.
+  multiContentRequestOptions: {
+    output: {
+      ...baseOutput,
+      mode: 'single',
+      target: 'src/api/multi-content-request-options/reports.ts',
+      schemas: 'src/api/multi-content-request-options/model',
+      headers: true,
+      override: {
+        angular: { retrievalClient: 'both' },
+        requestOptions: { withCredentials: true, timeout: 5000 },
+        operations: {
+          getExport: {
+            requestOptions: {
+              headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+              observe: 'response',
+              responseType: 'arraybuffer',
+            },
+          },
+          putReport: { angular: { observeMode: 'body' } },
+          deleteReport: { angular: { observeMode: 'separate' } },
+          getReport: { requestOptions: { params: { format: 'full' } } },
+          getArchive: {
+            requestOptions: { params: { format: 'full' } },
+            angular: { observeMode: 'overloads' },
+          },
+          getPublicReport: { requestOptions: false },
+        },
+      },
+    },
+    input: {
+      target:
+        '../../tests/specifications/angular-multi-content-request-options.yaml',
     },
   },
   // Artifact groups: one run writes the client, schemas, MSW and

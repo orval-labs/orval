@@ -75,6 +75,8 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
     transformProps: (props) => props,
     getHttpFunctionQueryProps: (qp) => qp,
     getQueryType: (type) => type,
+    getDateResponses: ({ response }) => [response],
+    omitsMutationRequestOptions: () => false,
 
     // --- Boolean defaults ---
     shouldDestructureNamedPathParams: () => true,
@@ -187,6 +189,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
       hasInvalidation,
       useRuntimeFetcher,
       lockedRequestOptions,
+      streamedQueryType,
       options,
     }) {
       const prefix = composed.getQueryOptionsDefinitionPrefix();
@@ -238,9 +241,12 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
         initialData === 'defined' || requiresUserQueryOptions;
       const skipInvalidationProp =
         !type && hasInvalidation ? 'skipInvalidation?: boolean, ' : '';
+      const streamedQueryProp = streamedQueryType
+        ? `streamedQuery?: ${streamedQueryType}, `
+        : '';
       const optionsType = `{ ${
         type ? 'query' : 'mutation'
-      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}}`;
+      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${streamedQueryProp}${requestType}}`;
 
       return `options${isQueryRequired ? '' : '?'}: ${wrapHookType(optionsType)}\n`;
     },
@@ -252,6 +258,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
       isRequestOptions,
       generateInvalidateCalls,
       uniqueInvalidates,
+      promiseTypeName,
     }: MutationOnSuccessContext): string {
       const invalidateCalls = generateInvalidateCalls(uniqueInvalidates);
       const variablesType =
@@ -261,20 +268,20 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
       if (composed.hasQueryV5WithMutationContextOnSuccess) {
         if (isRequestOptions) {
           return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, onMutateResult: TContext${composed.hasQueryV5WithOptionalOnMutateResult ? ' | undefined' : ''}, context: MutationFunctionContext) => {
-${getMutationOnSuccessBody(invalidateCalls, `mutationOptions?.onSuccess?.(data, variables, onMutateResult, context)`, true)}
+${getMutationOnSuccessBody(invalidateCalls, `mutationOptions?.onSuccess?.(data, variables, onMutateResult, context)`, true, promiseTypeName)}
   };`;
         }
         return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, onMutateResult: TContext${composed.hasQueryV5WithOptionalOnMutateResult ? ' | undefined' : ''}, context: MutationFunctionContext) => {
-${getMutationOnSuccessBody(invalidateCalls, `mutationOptions?.onSuccess?.(data, variables, onMutateResult, context)`, false)}
+${getMutationOnSuccessBody(invalidateCalls, `mutationOptions?.onSuccess?.(data, variables, onMutateResult, context)`, false, promiseTypeName)}
   };`;
       } else {
         if (isRequestOptions) {
           return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, context: TContext${composed.hasQueryV5WithRequiredContextOnSuccess ? '' : ' | undefined'}) => {
-${getMutationOnSuccessBody(invalidateCalls, `mutationOptions?.onSuccess?.(data, variables, context)`, true)}
+${getMutationOnSuccessBody(invalidateCalls, `mutationOptions?.onSuccess?.(data, variables, context)`, true, promiseTypeName)}
   };`;
         }
         return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, context: TContext${composed.hasQueryV5WithRequiredContextOnSuccess ? '' : ' | undefined'}) => {
-${getMutationOnSuccessBody(invalidateCalls, `mutationOptions?.onSuccess?.(data, variables, context)`, false)}
+${getMutationOnSuccessBody(invalidateCalls, `mutationOptions?.onSuccess?.(data, variables, context)`, false, promiseTypeName)}
   };`;
       }
     },

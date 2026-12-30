@@ -47,85 +47,6 @@ type HttpClientObserveOptions = HttpClientOptions & {
   readonly observe?: 'body' | 'events' | 'response';
 };
 
-type AngularHttpParamValue =
-  | string
-  | number
-  | boolean
-  | Array<string | number | boolean>;
-type AngularHttpParamValueWithNullable = AngularHttpParamValue | null;
-
-function filterParams(
-  params: object,
-  requiredNullableKeys?: ReadonlySet<string>,
-  preserveRequiredNullables?: false,
-  passthroughKeys?: undefined,
-): Record<string, AngularHttpParamValue>;
-function filterParams(
-  params: object,
-  requiredNullableKeys: ReadonlySet<string> | undefined,
-  preserveRequiredNullables: true,
-  passthroughKeys?: undefined,
-): Record<string, AngularHttpParamValueWithNullable>;
-function filterParams(
-  params: object,
-  requiredNullableKeys: ReadonlySet<string> | undefined,
-  preserveRequiredNullables: boolean | undefined,
-  passthroughKeys: ReadonlySet<string>,
-): Record<string, unknown>;
-function filterParams(
-  params: object,
-  requiredNullableKeys: ReadonlySet<string> = new Set(),
-  preserveRequiredNullables = false,
-  passthroughKeys: ReadonlySet<string> = new Set(),
-): Record<string, unknown> {
-  const filteredParams: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(
-    params as Record<string, unknown>,
-  )) {
-    if (passthroughKeys.has(key)) {
-      if (value !== undefined) {
-        filteredParams[key] = value;
-      }
-      continue;
-    }
-    if (Array.isArray(value)) {
-      const filtered = value
-        .filter(
-          (item) =>
-            item != null &&
-            (typeof item === 'string' ||
-              typeof item === 'number' ||
-              typeof item === 'boolean' ||
-              (item instanceof Date && !Number.isNaN(item.getTime()))),
-        )
-        .map((item) =>
-          item instanceof Date ? item.toISOString() : item,
-        ) as Array<string | number | boolean>;
-      if (filtered.length) {
-        filteredParams[key] = filtered;
-      }
-    } else if (value === null && requiredNullableKeys.has(key)) {
-      // With a paramsSerializer (preserveRequiredNullables) the literal null
-      // is passed through for it to consume; without one, emit an empty
-      // string so the required key still reaches the wire as `?key=`
-      // instead of being silently dropped.
-      filteredParams[key] = preserveRequiredNullables ? null : '';
-    } else if (value instanceof Date && !Number.isNaN(value.getTime())) {
-      // useDates produces Date query params; serialize to ISO so they reach
-      // the wire instead of being dropped by the primitive check below.
-      filteredParams[key] = value.toISOString();
-    } else if (
-      value != null &&
-      (typeof value === 'string' ||
-        typeof value === 'number' ||
-        typeof value === 'boolean')
-    ) {
-      filteredParams[key] = value;
-    }
-  }
-  return filteredParams;
-}
-
 function paramsToObject(params: object | undefined): object {
   if (params === undefined) {
     return {};
@@ -199,13 +120,18 @@ export class PetsService {
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
     const filteredParams = paramsSerializerMutator(
-      filterParams(
-        { ...params, ...paramsToObject(options?.params) },
-        new Set<string>([
-          'requirednullableString',
-          'requirednullableStringTwo',
-        ]),
-        true,
+      Object.fromEntries(
+        Object.entries({
+          ...params,
+          ...paramsToObject(options?.params),
+        }).filter(
+          ([key, value]) =>
+            value != null ||
+            (value === null &&
+              ['requirednullableString', 'requirednullableStringTwo'].includes(
+                key,
+              )),
+        ),
       ),
     );
 
@@ -259,39 +185,44 @@ export class PetsService {
     options?: HttpClientOptions,
   ): Observable<Pets | string> {
     const filteredParams = paramsSerializerMutator(
-      filterParams(
-        { ...params, ...paramsToObject(options?.params) },
-        new Set<string>([]),
-        true,
+      Object.fromEntries(
+        Object.entries({
+          ...params,
+          ...paramsToObject(options?.params),
+        }).filter(([, value]) => value != null),
       ),
     );
 
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.get<Pets>(`/v${version}/pets`, {
-        ...options,
-        responseType: 'json',
-        headers,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         params: filteredParams,
+        responseType: 'json',
+        headers: requestHeaders,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.get(`/v${version}/pets`, {
-        ...options,
-        responseType: 'text',
-        headers,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         params: filteredParams,
+        responseType: 'text',
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.get<Pets>(`/v${version}/pets`, {
-      ...options,
-      responseType: 'json',
-      headers,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       params: filteredParams,
+      responseType: 'json',
+      headers: requestHeaders,
     });
   }
   /**
@@ -369,29 +300,33 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientOptions,
   ): Observable<Pet | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.get<Pet>(`/v${version}/pets/${petId}`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.get(`/v${version}/pets/${petId}`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.get<Pet>(`/v${version}/pets/${petId}`, {
-      ...options,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       responseType: 'json',
-      headers,
+      headers: requestHeaders,
     });
   }
   /**
@@ -425,29 +360,33 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientOptions,
   ): Observable<Pet | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.put<Pet>(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.put(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.put<Pet>(`/v${version}/pets/${petId}/update`, pet, {
-      ...options,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       responseType: 'json',
-      headers,
+      headers: requestHeaders,
     });
   }
   /**
@@ -481,29 +420,33 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientOptions,
   ): Observable<Pet | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.patch<Pet>(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.patch(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.patch<Pet>(`/v${version}/pets/${petId}/update`, pet, {
-      ...options,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       responseType: 'json',
-      headers,
+      headers: requestHeaders,
     });
   }
   /**

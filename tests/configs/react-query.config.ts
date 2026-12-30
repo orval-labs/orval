@@ -2262,4 +2262,31 @@ export default defineConfig({
       target: '../specifications/issue-4855-reserved-param-names.yaml',
     },
   },
+  // https://github.com/orval-labs/orval/issues/4976
+  'cache-helper-headers-query-options': {
+    output: {
+      target:
+        '../generated/react-query/cache-helper-headers-query-options/endpoints.ts',
+      schemas:
+        '../generated/react-query/cache-helper-headers-query-options/model',
+      client: 'react-query',
+      httpClient: 'fetch',
+      headers: true,
+      override: {
+        query: {
+          useGetQueryData: true,
+          useSetQueryData: true,
+          queryOptions: {
+            path: '../mutators/custom-query-options-strict-headers.ts',
+            name: 'customQueryOptionsStrictHeaders',
+          },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/cache-helper-headers.yaml',
+    },
+  },
 });

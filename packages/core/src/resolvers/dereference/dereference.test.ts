@@ -485,6 +485,37 @@ describe('dereference', () => {
       ]);
     });
 
+    it.each([
+      ['$ref', { ...ref('Node'), minProperties: 1 }],
+      ['$dynamicRef', { $dynamicRef: '#node', minProperties: 1 }],
+    ])('puts replaceRef in place of a cut %s', (_, next) => {
+      const onCircularRef = vi.fn();
+      const onUnresolvedDynamicRef = vi.fn();
+      const context = createContext({
+        Node: {
+          type: 'object',
+          $dynamicAnchor: 'node',
+          properties: { next },
+        },
+      });
+
+      const result = dereference(ref('Node'), context, {
+        dynamicRefs: true,
+        replaceRef: (cut, { parents = [] }, { minProperties }) =>
+          parents.includes(cut)
+            ? { 'x-cut': cut, 'x-min': minProperties }
+            : undefined,
+        onCircularRef,
+        onUnresolvedDynamicRef,
+      });
+
+      expect(JSON.stringify(result)).toContain(
+        '"next":{"x-cut":"#/components/schemas/Node","x-min":1}',
+      );
+      expect(onCircularRef).not.toHaveBeenCalled();
+      expect(onUnresolvedDynamicRef).not.toHaveBeenCalled();
+    });
+
     it('calls onUnresolvedRef and onResolveError for a missing target', () => {
       const onUnresolvedRef = vi.fn();
       const onResolveError = vi.fn();
@@ -529,6 +560,44 @@ describe('dereference', () => {
           type: 'object',
           properties: { next: {} },
         });
+      });
+
+      it.each<[string, boolean]>([
+        ['the closest component', false],
+        ['the component that extends the others', true],
+      ])('takes the anchor of %s', (_, keepExtendingAnchor) => {
+        const node = (name: string, base?: string) => ({
+          $dynamicAnchor: 'node',
+          title: name,
+          properties: { next: { $dynamicRef: '#node' } },
+          ...(base && { allOf: [ref(base)] }),
+        });
+        const context = createContext({
+          Base: node('Base'),
+          Middle: node('Middle', 'Base'),
+          Top: node('Top', 'Middle'),
+          // It has the same anchor, but does not extend the others.
+          Holder: {
+            $dynamicAnchor: 'node',
+            properties: { base: ref('Base') },
+          },
+        });
+        const options: DereferenceOptions = {
+          dynamicRefs: true,
+          keepExtendingAnchor,
+          replaceRef: (target, { parents = [] }) =>
+            parents.includes(target) ? { title: target } : undefined,
+        };
+        const expand = (name: string) =>
+          JSON.stringify(dereference(ref(name), context, options));
+        const next = (name: string) =>
+          `"next":{"title":"#/components/schemas/${name}"}`;
+
+        const top = expand('Top');
+        expect(top).toContain(next('Top'));
+        expect(top.includes(next('Middle'))).toBe(!keepExtendingAnchor);
+        expect(top.includes(next('Base'))).toBe(!keepExtendingAnchor);
+        expect(expand('Holder')).toContain(next('Base'));
       });
 
       it('does not reuse expansions that depend on the dynamic scope', () => {
@@ -673,6 +742,170 @@ describe('dereference', () => {
           expect(valueOf('str')).toMatchObject({ type: 'string' });
           expect(valueOf('num')).toMatchObject({ type: 'number' });
           expect(result.properties?.again).toEqual(result.properties?.plain);
+        });
+      });
+
+      describe('generic bindings', () => {
+        const bind = (name: string) => ({
+          $defs: { item: { $dynamicAnchor: 'itemType', ...ref(name) } },
+        });
+        const wrapped = { ...bind('Pet'), allOf: [ref('Page')] };
+        const pet = { type: 'object', properties: { id: { type: 'integer' } } };
+        const context = createContext({
+          Pet: pet,
+          Owner: { type: 'string' },
+          Page: {
+            $defs: { itemType: { $dynamicAnchor: 'itemType', not: {} } },
+            type: 'array',
+            items: { $dynamicRef: '#itemType' },
+          },
+          Pets: { ...bind('Pet'), ...ref('Page') },
+          Owners: { ...bind('Owner'), ...ref('Page') },
+          WrappedPets: wrapped,
+          Section: { $dynamicAnchor: 'section', allOf: [ref('Page')] },
+          Pair: {
+            ...bind('Pet'),
+            properties: {
+              item: { $dynamicRef: '#itemType' },
+              owner: { $dynamicRef: '#ownerType' },
+            },
+          },
+          Envelope: {
+            $defs: { data: { $dynamicAnchor: 'data', ...ref('Pets') } },
+            properties: { data: { $dynamicRef: '#data' } },
+          },
+        });
+        const options = { dynamicRefs: true };
+
+        it('keeps each alias binding separate from the template', () => {
+          expect(dereference(ref('Pets'), context, options).items).toEqual(pet);
+          expect(dereference(ref('Owners'), context, options).items).toEqual({
+            type: 'string',
+          });
+          expect(dereference(ref('Page'), context, options).items).toEqual({});
+        });
+
+        it('keeps the binding of an alias reached by $dynamicRef', () => {
+          expect(dereference(ref('Envelope'), context, options)).toMatchObject({
+            properties: { data: { items: pet } },
+          });
+        });
+
+        it('keeps a binding across a component with an unrelated anchor', () => {
+          const schema = { ...bind('Pet'), allOf: [ref('Section')] };
+          expect(dereference(schema, context, options)).toMatchObject({
+            allOf: [{ allOf: [{ items: pet }] }],
+          });
+        });
+
+        it('keeps other bindings when a reference binds a second anchor', () => {
+          const pair = {
+            ...ref('Pair'),
+            $defs: { owner: { $dynamicAnchor: 'ownerType', ...ref('Owner') } },
+          };
+          expect(dereference(pair, context, options).properties).toEqual({
+            item: pet,
+            owner: { type: 'string' },
+          });
+        });
+
+        it('keeps unrelated inherited anchors when $defs keys collide', () => {
+          const collidingPair = {
+            ...ref('Pair'),
+            $defs: { item: { $dynamicAnchor: 'ownerType', ...ref('Owner') } },
+          };
+          expect(
+            dereference(collidingPair, context, options).properties,
+          ).toEqual({
+            item: pet,
+            owner: { type: 'string' },
+          });
+        });
+
+        it('preserves a __proto__ key inside merged $defs bindings', () => {
+          const protoDefs = JSON.parse(
+            '{"__proto__":{"$dynamicAnchor":"itemType","$ref":"#/components/schemas/Owner"}}',
+          ) as Record<string, unknown>;
+          const protoContext = createContext({
+            Owner: { type: 'string' },
+            Page: {
+              $defs: { itemType: { $dynamicAnchor: 'itemType', not: {} } },
+              type: 'array',
+              items: { $dynamicRef: '#itemType' },
+            },
+            ProtoAlias: {
+              ...ref('Page'),
+              $defs: protoDefs,
+            },
+          });
+          expect(
+            dereference(ref('ProtoAlias'), protoContext, options).items,
+          ).toEqual({ type: 'string' });
+        });
+
+        it.each([
+          ['named', ref('WrappedPets')],
+          ['inline', wrapped],
+        ] as const)('uses the binding on %s allOf wrappers', (_, schema) => {
+          expect(dereference(schema, context, options)).toMatchObject({
+            allOf: [{ items: pet }],
+          });
+        });
+
+        it('lets a rebound anchor win even when it uses a different $defs key', () => {
+          const reboundContext = createContext({
+            Pet: pet,
+            Owner: { type: 'string' },
+            Page: {
+              $defs: { T: { $dynamicAnchor: 'T', not: {} } },
+              type: 'array',
+              items: { $dynamicRef: '#T' },
+            },
+            Pets: {
+              ...ref('Page'),
+              $defs: { item: { $dynamicAnchor: 'T', ...ref('Pet') } },
+            },
+            Owners: {
+              ...ref('Pets'),
+              $defs: { T: { $dynamicAnchor: 'T', ...ref('Owner') } },
+            },
+          });
+          expect(
+            dereference(ref('Owners'), reboundContext, options).items,
+          ).toEqual({ type: 'string' });
+        });
+
+        it('does not traverse cycles inside unused $defs entries', () => {
+          const circularContext = createContext({
+            Node: {
+              type: 'object',
+              properties: { next: ref('Node') },
+            },
+            Page: {
+              type: 'object',
+              properties: { id: { type: 'integer' } },
+            },
+            Alias: {
+              ...ref('Page'),
+              $defs: {
+                item: { $dynamicAnchor: 'itemType', ...ref('Page') },
+                unused: ref('Node'),
+              },
+            },
+          });
+          const onCircularRef = vi.fn(() => {
+            throw new Error('circular ref');
+          });
+          expect(
+            dereference(ref('Alias'), circularContext, {
+              ...options,
+              onCircularRef,
+            }),
+          ).toMatchObject({
+            type: 'object',
+            properties: { id: { type: 'integer' } },
+          });
+          expect(onCircularRef).not.toHaveBeenCalled();
         });
       });
     });

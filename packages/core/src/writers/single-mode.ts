@@ -3,18 +3,15 @@ import path from 'node:path';
 import { generateModelsInline } from '../generators';
 import { OutputMockType, type WriteModeProps } from '../types';
 import {
-  conventionName,
   getContentMapperSchemasImportPath,
   getFileInfo,
-  getImportExtension,
   getSchemasImportPath,
+  hasSchemaDefinition,
   isFunction,
   isString,
   isSyntheticDefaultImportsAllow,
-  hasSchemaDefinition,
   upath,
 } from '../utils';
-import { getMockFileExtensionByTypeName } from '../utils/file-extensions';
 import { writeGeneratedFile } from './file';
 import {
   getFinalizeMockImplementationOptions,
@@ -27,13 +24,19 @@ import {
   generateInlineModelImports,
   generateOrvalHelperTypes,
   generateTargetMutatorImports,
+  getTargetFileInfo,
 } from './implementation-parts';
+import {
+  buildFlatMockIndexFiles,
+  buildMockFiles,
+  finalizeInlineMockImplementation,
+  promoteInlineMockRuntimeImports,
+} from './mock-files';
 import {
   collectRecoveredSchemaFactoryImports,
   mergeGeneratorImports,
 } from './mock-imports';
 import { collapseInlineMockOutputs } from './mock-outputs';
-import { getMockDir, resolveMockSchemasPath } from './mock-utils';
 import { generateTarget } from './target';
 
 export interface GeneratedFile {
@@ -79,14 +82,7 @@ export async function generateSingleMode({
     filename,
     dirname,
     extension,
-  } = getFileInfo(output.target, {
-    backupFilename: conventionName(
-      // oxlint-disable-next-line typescript/no-unnecessary-condition
-      builder.info.title ?? 'filename',
-      output.namingConvention,
-    ),
-    extension: output.fileExtension,
-  });
+  } = getTargetFileInfo(builder, output);
 
   const target = await generateTarget(builder, output);
 
@@ -129,34 +125,16 @@ export async function generateSingleMode({
     implementation,
   );
 
-  const normalizedImports = implementationImports.map((imp) => ({ ...imp }));
-
   const collapsedMockOutputs = shouldDeinlineMocks
     ? []
     : collapseInlineMockOutputs(rawMockOutputs);
 
-  if (!shouldDeinlineMocks) {
-    const importsMock = collapsedMockOutputs.flatMap((m) => m.imports);
-
-    for (const mockImport of importsMock) {
-      const matchingImport = normalizedImports.find(
-        (imp) =>
-          imp.name === mockImport.name &&
-          (imp.alias ?? '') === (mockImport.alias ?? ''),
+  const normalizedImports = shouldDeinlineMocks
+    ? implementationImports
+    : promoteInlineMockRuntimeImports(
+        implementationImports,
+        collapsedMockOutputs,
       );
-      if (!matchingImport) continue;
-
-      const mockNeedsRuntimeValue =
-        !!mockImport.values ||
-        !!mockImport.isConstant ||
-        !!mockImport.default ||
-        !!mockImport.namespaceImport ||
-        !!mockImport.syntheticDefaultImport;
-      if (mockNeedsRuntimeValue) {
-        matchingImport.values = true;
-      }
-    }
-  }
 
   let data = header;
 
@@ -189,7 +167,7 @@ export async function generateSingleMode({
         (g) => !isFunction(g) && g.type === mockOutput.type,
       );
       const finalizeMockOptions = getFinalizeMockImplementationOptions(
-        output,
+        { spec: builder.spec, output },
         mockOutput,
       );
       const finalizedMockImplementation = builder.finalizeMockImplementation
@@ -261,10 +239,10 @@ export async function generateSingleMode({
     });
   }
 
-  data += generateOrvalHelperTypes(
-    implementation,
-    output.override.useReadonlyArrays,
-  );
+  data += generateOrvalHelperTypes(implementation, {
+    spec: builder.spec,
+    output,
+  });
 
   if (!output.schemas && needSchema) {
     data += generateSchemasInline
@@ -275,17 +253,12 @@ export async function generateSingleMode({
   data += `${implementation.trim()}\n`;
 
   if (!shouldDeinlineMocks) {
-    const implementationMock = collapsedMockOutputs
-      .map((m) => m.implementation)
-      .join('\n\n');
-    const finalizedImplementationMock = builder.finalizeMockImplementation
-      ? builder.finalizeMockImplementation(
-          implementationMock,
-          getFinalizeMockImplementationOptions(output, collapsedMockOutputs),
-        )
-      : implementationMock;
-
-    if (collapsedMockOutputs.length > 0) {
+    const finalizedImplementationMock = finalizeInlineMockImplementation(
+      builder,
+      output,
+      collapsedMockOutputs,
+    );
+    if (finalizedImplementationMock !== undefined) {
       data += '\n\n';
       data += finalizedImplementationMock;
     }
@@ -294,109 +267,29 @@ export async function generateSingleMode({
   const files: GeneratedFile[] = [{ path: targetPath, content: data }];
 
   if (shouldDeinlineMocks) {
-    const seenMockIndexKeys = new Set<string>();
-    const generatedMockEntries: {
-      extension: OutputMockType;
-      mockDir: string;
-    }[] = [];
+    const mockFiles = buildMockFiles({
+      builder,
+      output,
+      projectName,
+      header,
+      schemaTagMap,
+      schemaOutputPlan,
+      isAllowSyntheticDefaultImports,
+      dirname,
+      schemasTarget,
+      schemaCustomImportPath,
+      mockOutputs: rawMockOutputs,
+      resolveFilePath: (mockDir, mockExtension) =>
+        path.join(mockDir, `${filename}.${mockExtension}${extension}`),
+    });
 
-    for (const mockOutput of rawMockOutputs) {
-      const rawEntry = output.mock.generators.find((g) => {
-        if (isFunction(g)) return mockOutput.type === OutputMockType.MSW;
-        return g.type === mockOutput.type;
-      });
-      if (!rawEntry) continue;
-
-      const mockExtension = isFunction(rawEntry)
-        ? OutputMockType.MSW
-        : getMockFileExtensionByTypeName(rawEntry);
-      const mockDir = getMockDir(rawEntry, output.mock) ?? dirname;
-
-      const mockFilePath = path.join(
-        mockDir,
-        filename + '.' + mockExtension + extension,
-      );
-
-      const mockRelativeSchemasPath =
-        getContentMapperSchemasImportPath(output, mockFilePath) ??
-        schemaCustomImportPath ??
-        resolveMockSchemasPath(mockFilePath, schemasTarget);
-
-      const finalizeMockOptions = getFinalizeMockImplementationOptions(
-        output,
-        mockOutput,
-      );
-
-      const finalizedMockImplementation = builder.finalizeMockImplementation
-        ? builder.finalizeMockImplementation(
-            mockOutput.implementation,
-            finalizeMockOptions,
-          )
-        : mockOutput.implementation;
-
-      const usesSchemaFactories =
-        !isFunction(rawEntry) &&
-        rawEntry.type === OutputMockType.FAKER &&
-        rawEntry.schemas === true;
-      const recoveredSchemaFactoryImports =
-        usesSchemaFactories && output.schemas
-          ? collectRecoveredSchemaFactoryImports(
-              finalizedMockImplementation,
-              builder.schemas.filter(hasSchemaDefinition).map((s) => s.name),
-            )
-          : [];
-
-      const importsMockForBuilder = generateImportsForBuilder(
-        output,
-        filterLocalStrictMockTypeImports(
-          mergeGeneratorImports(
-            mockOutput.imports,
-            recoveredSchemaFactoryImports,
-          ),
-          finalizeMockOptions.strictSchemaTypeNames,
-        ),
-        mockRelativeSchemasPath,
-        schemaTagMap,
-        schemaOutputPlan,
-        mockFilePath,
-      );
-
-      let mockData = header;
-      mockData += builder.importsMock({
-        implementation: finalizedMockImplementation,
-        imports: importsMockForBuilder,
-        projectName,
-        hasSchemaDir: !!output.schemas,
-        isAllowSyntheticDefaultImports,
-        options: isFunction(rawEntry) ? undefined : rawEntry,
-      });
-      mockData += `\n${finalizedMockImplementation}`;
-
-      files.push({ path: mockFilePath, content: mockData });
-
-      const indexKey = `${mockExtension}::${mockDir}`;
-      if (!seenMockIndexKeys.has(indexKey)) {
-        seenMockIndexKeys.add(indexKey);
-        generatedMockEntries.push({ extension: mockExtension, mockDir });
-      }
+    for (const { path: mockFilePath, content } of mockFiles) {
+      files.push({ path: mockFilePath, content });
     }
 
-    if (output.mock.indexMockFiles) {
-      const importExtension = getImportExtension(
-        output.fileExtension,
-        output.tsconfig,
-      );
-      for (const { extension: mockExt, mockDir } of generatedMockEntries) {
-        const indexMockPath = path.join(
-          mockDir,
-          `index.${mockExt}${extension}`,
-        );
-        files.push({
-          path: indexMockPath,
-          content: `export * from './${filename}.${mockExt}${importExtension}'\n`,
-        });
-      }
-    }
+    files.push(
+      ...buildFlatMockIndexFiles(mockFiles, { filename, extension, output }),
+    );
   }
 
   return files;

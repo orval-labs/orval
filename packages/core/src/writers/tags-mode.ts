@@ -1,9 +1,8 @@
 import path from 'node:path';
 
-import { OutputMockType, type WriteModeProps } from '../types';
+import type { WriteModeProps } from '../types';
 import {
   getContentMapperSchemasImportPath,
-  conventionName,
   getFileInfo,
   getImportExtension,
   getSchemasImportPath,
@@ -11,34 +10,29 @@ import {
   isString,
   isSyntheticDefaultImportsAllow,
   kebab,
-  hasSchemaDefinition,
   upath,
 } from '../utils';
-import { getMockFileExtensionByTypeName } from '../utils/file-extensions';
 import { writeGeneratedFile } from './file';
-import {
-  getFinalizeMockImplementationOptions,
-  filterLocalStrictMockTypeImports,
-} from './finalize-mock-implementation';
 import { generateImportsForBuilder } from './generate-imports-for-builder';
 import {
   filterImportsUsedInImplementation,
   generateClientImports,
   generateOrvalHelperTypes,
   generateTargetMutatorImports,
-  generateInlineModelsWithImports,
+  getTargetFileInfo,
+  writeStandaloneSchemasFile,
 } from './implementation-parts';
 import {
-  collectRecoveredSchemaFactoryImports,
-  mergeGeneratorImports,
-} from './mock-imports';
+  assertUniqueTagMockHandlers,
+  buildMockFiles,
+  finalizeInlineMockImplementation,
+  promoteInlineMockRuntimeImports,
+  recordTagMockIndexEntry,
+  type TagMockIndexEntry,
+  writeTagMockIndexes,
+} from './mock-files';
 import { collapseInlineMockOutputs } from './mock-outputs';
-import {
-  assertUniqueMockHandlerNames,
-  getMockDir,
-  getMockHandlersName,
-  resolveMockSchemasPath,
-} from './mock-utils';
+import { getMockHandlersName } from './mock-utils';
 import { generateTargetForTags } from './target-tags';
 
 export async function writeTagsMode({
@@ -56,17 +50,9 @@ export async function writeTagsMode({
     filename,
     dirname,
     extension,
-  } = getFileInfo(output.target, {
-    backupFilename: conventionName(
-      // oxlint-disable-next-line typescript/no-unnecessary-condition
-      builder.info.title ?? 'filename',
-      output.namingConvention,
-    ),
-    extension: output.fileExtension,
-  });
+  } = getTargetFileInfo(builder, output);
 
   const target = await generateTargetForTags(builder, output);
-
   const isAllowSyntheticDefaultImports = isSyntheticDefaultImportsAllow(
     output.tsconfig,
   );
@@ -75,14 +61,7 @@ export async function writeTagsMode({
   // each tag's implementation file by default, matching `split`/`tags-split`.
   // `mock.inline: true` opts back into appending it to the implementation file.
   const shouldDeinlineMocks = !output.mock.inline;
-
-  interface MockIndexEntry {
-    ext: OutputMockType;
-    mockDir: string;
-    /** Tag directory → name of the tag's MSW handler list. */
-    tags: Map<string, string>;
-  }
-  const mockIndexEntries: MockIndexEntry[] = [];
+  const mockIndexEntries: TagMockIndexEntry[] = [];
 
   const schemaCustomImportPath = getSchemasImportPath(output.schemas);
   const schemasPathRelative = output.schemas
@@ -116,21 +95,8 @@ export async function writeTagsMode({
     a.localeCompare(b),
   );
 
-  if (
-    shouldDeinlineMocks &&
-    output.mock.indexMockFiles &&
-    output.mock.generators.some(
-      (g) => isFunction(g) || g.type === OutputMockType.MSW,
-    )
-  ) {
-    assertUniqueMockHandlerNames(
-      new Map(
-        tagEntries.map(([tag, { mockHandlersName }]) => [
-          kebab(tag),
-          getMockHandlersName(kebab(tag), mockHandlersName),
-        ]),
-      ),
-    );
+  if (shouldDeinlineMocks) {
+    assertUniqueTagMockHandlers(tagEntries, output, kebab);
   }
 
   // Every tag shares one schemas file, so it is written once. Without tags it
@@ -142,14 +108,12 @@ export async function writeTagsMode({
       ? path.join(dirname, filename + '.schemas' + output.schemaFileExtension)
       : undefined;
 
-  if (schemasPath) {
-    await writeGeneratedFile(
-      schemasPath,
-      generateSchemasInline
-        ? header + generateSchemasInline()
-        : header + generateInlineModelsWithImports(builder.schemas),
-    );
-  }
+  await writeStandaloneSchemasFile({
+    schemasPath,
+    header,
+    schemas: builder.schemas,
+    generateSchemasInline,
+  });
 
   const generatedFilePathsArray = await Promise.all(
     tagEntries.map(async ([tag, target]) => {
@@ -161,38 +125,18 @@ export async function writeTagsMode({
           implementation,
         );
 
-        const normalizedImports = implementationImports.map((imp) => ({
-          ...imp,
-        }));
-
         const collapsedMockOutputs = shouldDeinlineMocks
           ? []
           : collapseInlineMockOutputs(rawMockOutputs);
 
-        let data = header;
-
-        if (!shouldDeinlineMocks) {
-          const importsMock = collapsedMockOutputs.flatMap((m) => m.imports);
-
-          for (const mockImport of importsMock) {
-            const matchingImport = normalizedImports.find(
-              (imp) =>
-                imp.name === mockImport.name &&
-                (imp.alias ?? '') === (mockImport.alias ?? ''),
+        const normalizedImports = shouldDeinlineMocks
+          ? implementationImports
+          : promoteInlineMockRuntimeImports(
+              implementationImports,
+              collapsedMockOutputs,
             );
-            if (!matchingImport) continue;
 
-            const mockNeedsRuntimeValue =
-              !!mockImport.values ||
-              !!mockImport.isConstant ||
-              !!mockImport.default ||
-              !!mockImport.namespaceImport ||
-              !!mockImport.syntheticDefaultImport;
-            if (mockNeedsRuntimeValue) {
-              matchingImport.values = true;
-            }
-          }
-        }
+        let data = header;
 
         const importsForBuilder = generateImportsForBuilder(
           output,
@@ -250,31 +194,20 @@ export async function writeTagsMode({
         }
 
         data += generateTargetMutatorImports(target, implementation);
-
         data += '\n\n';
-
-        data += generateOrvalHelperTypes(
-          implementation,
-          output.override.useReadonlyArrays,
-        );
-
+        data += generateOrvalHelperTypes(implementation, {
+          spec: builder.spec,
+          output,
+        });
         data += implementation;
 
         if (!shouldDeinlineMocks) {
-          const implementationMock = collapsedMockOutputs
-            .map((m) => m.implementation)
-            .join('\n\n');
-          const finalizedImplementationMock = builder.finalizeMockImplementation
-            ? builder.finalizeMockImplementation(
-                implementationMock,
-                getFinalizeMockImplementationOptions(
-                  output,
-                  collapsedMockOutputs,
-                ),
-              )
-            : implementationMock;
-
-          if (collapsedMockOutputs.length > 0) {
+          const finalizedImplementationMock = finalizeInlineMockImplementation(
+            builder,
+            output,
+            collapsedMockOutputs,
+          );
+          if (finalizedImplementationMock !== undefined) {
             data += '\n\n';
             data += finalizedImplementationMock;
           }
@@ -285,93 +218,38 @@ export async function writeTagsMode({
         const extraPaths: string[] = [];
 
         if (shouldDeinlineMocks) {
-          for (const mockOutput of rawMockOutputs) {
-            const rawEntry = output.mock.generators.find((g) => {
-              if (isFunction(g)) return mockOutput.type === OutputMockType.MSW;
-              return g.type === mockOutput.type;
-            });
-            if (!rawEntry) continue;
-
-            const mockExtension = isFunction(rawEntry)
-              ? OutputMockType.MSW
-              : getMockFileExtensionByTypeName(rawEntry);
-            const mockDir = getMockDir(rawEntry, output.mock) ?? dirname;
-
-            const mockFilePath = path.join(
-              mockDir,
-              kebabTag,
-              kebabTag + '.' + mockExtension + extension,
-            );
-
-            const mockRelativeSchemasPath =
-              getContentMapperSchemasImportPath(output, mockFilePath) ??
-              schemaCustomImportPath ??
-              resolveMockSchemasPath(mockFilePath, schemasTarget);
-
-            const finalizeMockOptions = getFinalizeMockImplementationOptions(
-              output,
-              mockOutput,
-            );
-
-            const finalizedMockImplementation =
-              builder.finalizeMockImplementation
-                ? builder.finalizeMockImplementation(
-                    mockOutput.implementation,
-                    finalizeMockOptions,
-                  )
-                : mockOutput.implementation;
-
-            const usesSchemaFactories =
-              !isFunction(rawEntry) &&
-              rawEntry.type === OutputMockType.FAKER &&
-              rawEntry.schemas === true;
-            const recoveredSchemaFactoryImports =
-              usesSchemaFactories && output.schemas
-                ? collectRecoveredSchemaFactoryImports(
-                    finalizedMockImplementation,
-                    builder.schemas
-                      .filter(hasSchemaDefinition)
-                      .map((s) => s.name),
-                  )
-                : [];
-
-            const importsMockForBuilder = generateImportsForBuilder(
-              output,
-              filterLocalStrictMockTypeImports(
-                mergeGeneratorImports(
-                  mockOutput.imports,
-                  recoveredSchemaFactoryImports,
-                ),
-                finalizeMockOptions.strictSchemaTypeNames,
+          const mockFiles = buildMockFiles({
+            builder,
+            output,
+            projectName,
+            header,
+            schemaTagMap,
+            schemaOutputPlan,
+            isAllowSyntheticDefaultImports,
+            dirname,
+            schemasTarget,
+            schemaCustomImportPath,
+            mockOutputs: rawMockOutputs,
+            resolveFilePath: (mockDir, mockExtension) =>
+              path.join(
+                mockDir,
+                kebabTag,
+                `${kebabTag}.${mockExtension}${extension}`,
               ),
-              mockRelativeSchemasPath,
-              schemaTagMap,
-              schemaOutputPlan,
-              mockFilePath,
-            );
+          });
 
-            let mockData = header;
-            mockData += builder.importsMock({
-              implementation: finalizedMockImplementation,
-              imports: importsMockForBuilder,
-              projectName,
-              hasSchemaDir: !!output.schemas,
-              isAllowSyntheticDefaultImports,
-              options: isFunction(rawEntry) ? undefined : rawEntry,
-            });
-            mockData += `\n${finalizedMockImplementation}`;
-
-            await writeGeneratedFile(mockFilePath, mockData);
+          for (const {
+            path: mockFilePath,
+            content,
+            mockExtension,
+            mockDir,
+          } of mockFiles) {
+            await writeGeneratedFile(mockFilePath, content);
             extraPaths.push(mockFilePath);
-
-            let indexEntry = mockIndexEntries.find(
-              (e) => e.ext === mockExtension && e.mockDir === mockDir,
-            );
-            if (!indexEntry) {
-              indexEntry = { ext: mockExtension, mockDir, tags: new Map() };
-              mockIndexEntries.push(indexEntry);
-            }
-            indexEntry.tags.set(
+            recordTagMockIndexEntry(
+              mockIndexEntries,
+              mockExtension,
+              mockDir,
               kebabTag,
               getMockHandlersName(kebabTag, target.mockHandlersName),
             );
@@ -388,31 +266,14 @@ export async function writeTagsMode({
     }),
   );
 
-  if (shouldDeinlineMocks && output.mock.indexMockFiles) {
-    const mockImportExtension = getImportExtension(extension, output.tsconfig);
-    for (const { ext, mockDir, tags } of mockIndexEntries) {
-      const indexPath = path.join(mockDir, `index.${ext}${extension}`);
-      const indexContent = [...tags]
-        .toSorted(([a], [b]) => a.localeCompare(b))
-        .map(([kebabTag, handlersName]) => {
-          const localMockPath = upath.joinSafe(
-            './',
-            kebabTag,
-            kebabTag + '.' + ext + mockImportExtension,
-          );
-          return ext === OutputMockType.MSW
-            ? `export { ${handlersName} } from '${localMockPath}'\n`
-            : `export * from '${localMockPath}'\n`;
-        })
-        .join('');
-      await writeGeneratedFile(indexPath, indexContent);
-      generatedFilePathsArray.push([indexPath]);
-    }
-  }
+  const mockIndexPaths = shouldDeinlineMocks
+    ? await writeTagMockIndexes(mockIndexEntries, output, extension)
+    : [];
 
   return [
     ...new Set([
       ...generatedFilePathsArray.flat(),
+      ...mockIndexPaths,
       ...(schemasPath ? [schemasPath] : []),
     ]),
   ];

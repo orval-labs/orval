@@ -1,4 +1,5 @@
 import { camelPathParamName } from '../getters/route';
+import { getGlobalTypeNames } from '../getters/scalar';
 import { resolveRef } from '../resolvers/ref';
 import {
   type ContextSpec,
@@ -32,7 +33,6 @@ const PRIMITIVE_NAMES: ReadonlySet<string> = new Set([
   'any',
   'never',
   'object',
-  'Blob',
   'Date',
 ]);
 
@@ -263,7 +263,8 @@ const getVerbSchemas = <Node>(
           return schema === undefined ||
             isRef ||
             !IDENTIFIER.test(name) ||
-            PRIMITIVE_NAMES.has(name)
+            PRIMITIVE_NAMES.has(name) ||
+            name === getGlobalTypeNames(context).blob
             ? []
             : [
                 {

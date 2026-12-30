@@ -1,0 +1,21 @@
+openapi: 3.1.0
+info:
+  title: Cache helpers with header parameters
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      operationId: listItems
+      parameters:
+        - name: X-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: string

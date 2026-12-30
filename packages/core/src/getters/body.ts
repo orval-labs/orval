@@ -12,20 +12,28 @@ import type {
   GetterBody,
   OpenApiReferenceObject,
   OpenApiRequestBodyObject,
+  OpenApiSchemaObject,
   OverrideOutputContentType,
   ResReqTypesValue,
 } from '../types';
 import {
   camel,
   isBinaryContentType,
+  isFormDataContentType,
+  isFormUrlEncodedContentType,
   isInlineSchema,
+  isJsonValueContentType,
   isOctetStreamContentType,
   sanitize,
 } from '../utils';
 import { schemaRenamesKeys } from './property-renames';
 import { getResReqTypes } from './res-req-types';
 import { avoidFormLocalName } from './route';
-import { findCustomFormatType } from './scalar';
+import {
+  findCustomFormatType,
+  getGlobalTypeNames,
+  isBinaryScalarSchema,
+} from './scalar';
 
 interface GetBodyOptions {
   requestBody: OpenApiReferenceObject | OpenApiRequestBodyObject;
@@ -71,6 +79,136 @@ const getBodyName = (name: string) =>
     }),
   );
 
+const isBlobBodyType = (type: ResReqTypesValue) =>
+  (!!type.contentType && isBinaryContentType(type.contentType)) ||
+  (type.originalSchema !== undefined &&
+    !isBooleanJsonSchema(type.originalSchema) &&
+    (type.originalSchema.format === 'binary' ||
+      (isOctetStreamContentType(type.originalSchema.contentMediaType) &&
+        !type.originalSchema.contentEncoding)));
+
+/**
+ * The check in generated code for a value that is sent as it is, in a body that
+ * is binary for only some of its media types
+ */
+export const getRawBodyCheck = (
+  implementation: string,
+  nonBlobBody: NonNullable<GetterBody['nonBlobBody']>,
+  context: ContextSpec,
+) =>
+  `${implementation} instanceof ${getGlobalTypeNames(context).blob}${nonBlobBody.rawString ? ` || typeof ${implementation} === 'string'` : ''}`;
+
+type JsonKind = 'object' | 'scalar';
+
+const getValueKind = (value: unknown): JsonKind =>
+  typeof value === 'object' && value !== null ? 'object' : 'scalar';
+
+/** The kinds of JSON value that a schema admits. An array is an `object`. */
+const getJsonKinds = (
+  root: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+): JsonKind[] => {
+  const known = new Map<object, JsonKind[]>();
+  const unfinished = new Set<object>();
+  const readUnfinished = new Set<object>();
+  const outdated = new Set<object>();
+  let visited = new Set<object>();
+
+  const visit = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  ): JsonKind[] => {
+    if (schema === true) return ['object', 'scalar'];
+    if (schema === false) return [];
+    // Also for a reference, which can resolve to a new copy each time.
+    const before = known.get(schema) ?? [];
+    if (visited.has(schema)) {
+      if (unfinished.has(schema)) readUnfinished.add(schema);
+      return before;
+    }
+    visited.add(schema);
+    unfinished.add(schema);
+
+    const kinds = isInlineSchema(schema)
+      ? getInlineKinds(schema)
+      : visit(resolveRef<OpenApiSchemaObject>(schema, context).schema);
+    unfinished.delete(schema);
+    if (readUnfinished.delete(schema) && kinds.length > before.length) {
+      outdated.add(schema);
+    }
+    known.set(schema, kinds);
+    return kinds;
+  };
+
+  const getInlineKinds = (
+    schema: Exclude<OpenApiSchemaObject, boolean>,
+  ): JsonKind[] => {
+    const composed = [
+      ...(schema.allOf ?? []).map((member) => visit(member)),
+      ...[schema.oneOf, schema.anyOf]
+        .filter((members) => members !== undefined)
+        .map((members) => members.flatMap((member) => visit(member))),
+    ];
+
+    let own: JsonKind[] = ['object', 'scalar'];
+    if (schema.const !== undefined) {
+      own = [getValueKind(schema.const)];
+    } else if (isBinaryScalarSchema(schema)) {
+      // Typed as a `Blob`, which Axios sends as it is. With an `enum`, only an
+      // inline member of a composition is, and any other is a string.
+      own = schema.enum ? ['object', 'scalar'] : ['object'];
+    } else if (schema.enum) {
+      own = schema.enum.map((value) => getValueKind(value));
+    } else if (
+      schema.type &&
+      !(schema.type === 'null' && composed.length > 0)
+    ) {
+      own = [schema.type]
+        .flat()
+        .map((type) =>
+          type === 'object' || type === 'array' ? 'object' : 'scalar',
+        );
+    } else if (
+      schema.properties ||
+      schema.additionalProperties !== undefined ||
+      schema.items
+    ) {
+      own = ['object'];
+    }
+
+    const kinds = new Set(
+      own.filter((kind) =>
+        composed.every((admitted) => admitted.includes(kind)),
+      ),
+    );
+    // `getScalar` adds `null` to the type whatever `const` or a composition says.
+    if ([schema.type].flat().includes('null')) kinds.add('scalar');
+
+    return [...kinds];
+  };
+
+  // Each pass visits a schema once, however many paths lead to it. A schema in
+  // a cycle is read before its kinds are known, so repeat when they differ.
+  let kinds: JsonKind[];
+  do {
+    outdated.clear();
+    visited = new Set();
+    kinds = visit(root);
+  } while (outdated.size > 0);
+  return kinds;
+};
+
+const getJsonScalar = (
+  { contentType, originalSchema }: ResReqTypesValue,
+  context: ContextSpec,
+): GetterBody['jsonScalar'] => {
+  if (!isJsonValueContentType(contentType) || originalSchema === undefined) {
+    return undefined;
+  }
+  const kinds = getJsonKinds(originalSchema, context);
+  if (!kinds.includes('scalar')) return undefined;
+  return kinds.includes('object') ? 'sometimes' : 'always';
+};
+
 function buildBody(
   filteredBodyTypes: ResReqTypesValue[],
   requestBody: OpenApiReferenceObject | OpenApiRequestBodyObject,
@@ -81,6 +219,7 @@ function buildBody(
   const schemas = filteredBodyTypes.flatMap(({ schemas }) => schemas);
 
   const definition = filteredBodyTypes.map(({ value }) => value).join(' | ');
+  const nonBlobTypes = filteredBodyTypes.filter((t) => !isBlobBodyType(t));
   const hasReadonlyProps = filteredBodyTypes.some((x) => x.hasReadonlyProps);
   const nonReadonlyDefinition =
     hasReadonlyProps &&
@@ -95,7 +234,9 @@ function buildBody(
       (context.output.override.useReadonlyArrays
         ? definition.replace(/^readonly /, '')
         : definition
-      ).toLowerCase(),
+      )
+        .replace(/^globalThis\./, '')
+        .toLowerCase(),
     ) || filteredBodyTypes.length > 1
       ? camel(operationName) +
         context.output.override.components.requestBodies.suffix
@@ -116,22 +257,39 @@ function buildBody(
     }
   }
 
+  const jsonScalar =
+    filteredBodyTypes.length === 1
+      ? getJsonScalar(filteredBodyTypes[0], context)
+      : undefined;
+
   return {
     originalSchema: requestBody,
     definition: nonReadonlyDefinition,
-    isBlob: filteredBodyTypes.some(
-      (t) =>
-        (!!t.contentType && isBinaryContentType(t.contentType)) ||
-        (t.originalSchema !== undefined &&
-          !isBooleanJsonSchema(t.originalSchema) &&
-          (t.originalSchema.format === 'binary' ||
-            (isOctetStreamContentType(t.originalSchema.contentMediaType) &&
-              !t.originalSchema.contentEncoding))),
-    ),
+    isBlob: nonBlobTypes.length < filteredBodyTypes.length,
+    ...(nonBlobTypes.length > 0 &&
+      nonBlobTypes.length < filteredBodyTypes.length && {
+        nonBlobBody: {
+          definition: nonBlobTypes.map(({ value }) => value).join(' | '),
+          contentType:
+            nonBlobTypes.length === 1 &&
+            !isFormDataContentType(nonBlobTypes[0].contentType) &&
+            !isFormUrlEncodedContentType(nonBlobTypes[0].contentType)
+              ? nonBlobTypes[0].contentType
+              : '',
+          ...(nonBlobTypes.length > 1 &&
+            nonBlobTypes.some(
+              ({ contentType }) =>
+                !isJsonValueContentType(contentType) &&
+                !isFormDataContentType(contentType) &&
+                !isFormUrlEncodedContentType(contentType),
+            ) && { rawString: true }),
+        },
+      }),
     implementation,
     imports,
     schemas,
     isOptional,
+    ...(jsonScalar && { jsonScalar }),
     ...(filteredBodyTypes.some((t) =>
       schemaRenamesKeys(t.originalSchema, context),
     ) && { renamesKeys: true }),

@@ -907,6 +907,17 @@ describe('override.zod.unsupported edge cases', () => {
     ).not.toThrow();
   });
 
+  it('fails on an enum of objects', () => {
+    expect(() =>
+      gen(
+        nested({
+          type: 'object',
+          enum: [{}],
+        } as unknown as OpenApiSchemaObject),
+      ),
+    ).toThrow('`enum` with object or array values is not validated.');
+  });
+
   it('fails on an items list', () => {
     expect(() =>
       gen(

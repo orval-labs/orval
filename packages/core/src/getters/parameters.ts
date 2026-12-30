@@ -5,17 +5,52 @@ import type {
   OpenApiParameterObject,
   OpenApiReferenceObject,
 } from '../types';
-import { isInlineSchema } from '../utils';
+import { isInlineSchema, warnOncePerOutput } from '../utils';
 import { getRefInfo, isComponentRef } from './ref';
+
+const UNSUPPORTED_PARAMETER_LOCATIONS = new Set(['cookie', 'querystring']);
+
+export interface GetParametersOperationContext {
+  route?: string;
+  verb?: string;
+  operationId?: string;
+}
 
 interface GetParametersOptions {
   parameters: (OpenApiReferenceObject | OpenApiParameterObject)[];
   context: ContextSpec;
+  operationContext?: GetParametersOperationContext;
+}
+
+function warnUnsupportedParameter(
+  parameter: OpenApiParameterObject,
+  context: ContextSpec,
+  operationContext?: GetParametersOperationContext,
+): void {
+  const namePart = parameter.name ? ` "${parameter.name}"` : '';
+  const locationParts: string[] = [];
+  if (operationContext?.verb && operationContext.route) {
+    locationParts.push(
+      `${operationContext.verb.toUpperCase()} ${operationContext.route}`,
+    );
+  } else if (operationContext?.route) {
+    locationParts.push(operationContext.route);
+  }
+  if (operationContext?.operationId) {
+    locationParts.push(`(${operationContext.operationId})`);
+  }
+  const target =
+    locationParts.length > 0 ? ` in ${locationParts.join(' ')}` : '';
+  warnOncePerOutput(
+    context.output,
+    `Unsupported OpenAPI parameter "in: ${parameter.in}" for parameter${namePart}${target} — skipped.`,
+  );
 }
 
 export function getParameters({
   parameters,
   context,
+  operationContext,
 }: GetParametersOptions): GetterParameters {
   const result: GetterParameters = { path: [], query: [], header: [] };
   for (const p of parameters) {
@@ -50,9 +85,13 @@ export function getParameters({
             ]
           : [];
         result[location].push({ parameter, imports: safeImports });
+      } else if (UNSUPPORTED_PARAMETER_LOCATIONS.has(location)) {
+        warnUnsupportedParameter(parameter, context, operationContext);
       }
     } else if (p.in === 'query' || p.in === 'path' || p.in === 'header') {
       result[p.in].push({ parameter: p, imports: [] });
+    } else if (UNSUPPORTED_PARAMETER_LOCATIONS.has(p.in)) {
+      warnUnsupportedParameter(p, context, operationContext);
     }
   }
 

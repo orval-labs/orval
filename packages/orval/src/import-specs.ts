@@ -4,11 +4,16 @@ import nodePath from 'node:path';
 import {
   FACTORY_MARKER,
   dynamicImport,
+  isBoolean,
+  isEventStreamMediaType,
+  isJsonValueContentType,
   isNullOnlyEnum,
   isObject,
+  isStreamingContentType,
   isString,
   isUrl,
   OPERATION_METHODS,
+  SSE_JSON_MARKER,
   type ExternalRefNamingStrategy,
   type NormalizedOptions,
   type OpenApiDocument,
@@ -124,6 +129,9 @@ async function resolveSpec(
       : applied;
   }
 
+  // Before validation, which rejects `itemSchema` in a 3.0/3.1 document.
+  normalizeSseItemSchemas(transformedData);
+
   if (unsafeDisableValidation) {
     logger.warn(
       `OpenAPI spec validation is disabled.\n` +
@@ -231,6 +239,284 @@ async function resolveSpec(
   markFactoryComponents(specification, refComponents);
 
   return specification as OpenApiDocument;
+}
+
+// ─── Server-Sent Events `itemSchema` (#4959) ──────────────────────────────
+
+const SSE_EVENT_FIELDS = new Set(['data', 'event', 'id', 'retry']);
+
+/** The SSE media type keys of a Content Object that declare an `itemSchema`. */
+type SseContents = Map<Record<string, unknown>, Set<string>>;
+
+/**
+ * Move `itemSchema` of a `text/event-stream` media type to `schema`, where every
+ * generator reads the type of an event's payload. `itemSchema` is an OpenAPI 3.2
+ * field, but FastAPI also writes it to 3.1 documents.
+ *
+ * A schema this replaces is kept as a component when a reference points into it.
+ *
+ * Updates `spec` itself, like the other pre-upgrade normalizations, but copies
+ * every nested object it changes: a YAML alias may share one with literal data
+ * or another media type.
+ */
+export function normalizeSseItemSchemas(spec: Record<string, unknown>): void {
+  const contents: SseContents = new Map();
+  collectSseItemSchemas(spec, { kind: 'oas' }, contents);
+  if (contents.size === 0) return;
+
+  replaceSseItemSchemas(spec, contents);
+}
+
+function collectSseItemSchemas(
+  node: unknown,
+  context: NodeContext,
+  contents: SseContents,
+): void {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectSseItemSchemas(item, arrayMemberContext(context), contents);
+    }
+    return;
+  }
+  // A schema holds no Media Type Objects.
+  if (
+    !isObject(node) ||
+    context.kind === 'schema' ||
+    context.kind === 'schemaMap'
+  ) {
+    return;
+  }
+
+  const isContent =
+    context.kind === 'oasMap' && context.mapKeyword === 'content';
+  for (const [key, value] of Object.entries(node)) {
+    if (holdsData(context.kind, key)) continue;
+    if (
+      isContent &&
+      isStreamingContentType(key) &&
+      isObject(value) &&
+      (isObject(value.itemSchema) || isBoolean(value.itemSchema))
+    ) {
+      contents.set(node, (contents.get(node) ?? new Set()).add(key));
+    }
+    collectSseItemSchemas(value, childContext(context, key), contents);
+  }
+}
+
+/**
+ * Replace each collected `itemSchema` with its payload. When a local reference
+ * points into one, or into a `schema` it takes precedence over, copy that schema
+ * to `components.schemas` and point the reference there. Otherwise the reference
+ * would dangle or resolve to the payload instead.
+ */
+function replaceSseItemSchemas(
+  spec: Record<string, unknown>,
+  contents: SseContents,
+): void {
+  const names = new Map<unknown, string>();
+  const usedNames = new Set(
+    isObject(spec.components) && isObject(spec.components.schemas)
+      ? Object.keys(spec.components.schemas).map((name) => name.toLowerCase())
+      : [],
+  );
+
+  const keep = (schema: unknown): string => {
+    const existing = names.get(schema);
+    if (existing) return existing;
+    let name = 'SseItemSchema';
+    for (let i = 2; usedNames.has(name.toLowerCase()); i++) {
+      name = `SseItemSchema${i}`;
+    }
+    usedNames.add(name.toLowerCase());
+    names.set(schema, name);
+    return name;
+  };
+
+  const retarget = (ref: string): string => {
+    const tokens = ref.slice(2).split('/');
+    let node: unknown = spec;
+    for (const [index, token] of tokens.entries()) {
+      if (!isObject(node) && !Array.isArray(node)) return ref;
+      const key = decodeRefToken(token);
+      const child = (node as Record<string, unknown>)[key];
+      const field = decodeRefToken(tokens.at(index + 1) ?? '');
+      if (
+        isObject(node) &&
+        contents.get(node)?.has(key) &&
+        isObject(child) &&
+        (field === 'itemSchema' || field === 'schema') &&
+        child[field] !== undefined
+      ) {
+        return [
+          '#/components/schemas',
+          keep(child[field]),
+          ...tokens.slice(index + 2),
+        ].join('/');
+      }
+      node = child;
+    }
+    return ref;
+  };
+
+  // Copies what it changes, so `retarget` keeps resolving against the original
+  // document and literal data keeps its value.
+  const rewrite = (node: unknown, context: NodeContext): unknown => {
+    if (Array.isArray(node)) {
+      const items = node.map((item) =>
+        rewrite(item, arrayMemberContext(context)),
+      );
+      return items.some((item, index) => item !== node[index]) ? items : node;
+    }
+    if (!isObject(node)) return node;
+
+    const mapKeyword =
+      context.kind === 'oasMap' ? context.mapKeyword : undefined;
+    const entries = Object.entries(node).map(([key, value]) => {
+      if (holdsData(context.kind, key)) return [key, value] as const;
+      if (isString(value)) {
+        // A discriminator's `mapping` holds references as plain strings.
+        const isReference = key === '$ref' || mapKeyword === 'mapping';
+        return [
+          key,
+          isReference && value.startsWith('#/') ? retarget(value) : value,
+        ] as const;
+      }
+      const child = rewrite(value, childContext(context, key));
+      if (
+        mapKeyword === 'content' &&
+        contents.get(node)?.has(key) &&
+        isObject(child)
+      ) {
+        const { itemSchema, ...media } = child;
+        const payload = isEventStreamMediaType(key)
+          ? getSsePayload(itemSchema)
+          : { schema: itemSchema };
+        return [key, { ...media, ...payload }] as const;
+      }
+      return [key, child] as const;
+    });
+    return entries.some(([key, value]) => value !== node[key])
+      ? Object.fromEntries(entries)
+      : node;
+  };
+
+  const rewritten = rewrite(spec, { kind: 'oas' }) as Record<string, unknown>;
+
+  // `retarget` reads `spec`, so keep it unchanged until retained schemas are
+  // rewritten. Rewriting a kept schema may keep another, which this loop then
+  // reaches too.
+  const kept: Record<string, unknown> = {};
+  for (const [schema, name] of names) {
+    kept[name] = structuredClone(rewrite(schema, { kind: 'schema' }));
+  }
+  Object.assign(spec, rewritten);
+  if (names.size === 0) return;
+  const components = isObject(spec.components) ? spec.components : {};
+  const schemas = isObject(components.schemas) ? components.schemas : {};
+  spec.components = { ...components, schemas: { ...schemas, ...kept } };
+}
+
+/**
+ * OpenAPI 3.2 describes an SSE item as the whole event, with a JSON payload under
+ * the `contentSchema` of its `data` string. A stream yields only that payload. A
+ * schema that isn't such an event is taken as the payload itself.
+ */
+function getSsePayload(itemSchema: unknown): Record<string, unknown> {
+  const declared = collectSseEventData(itemSchema);
+  const data = mergeSseEventData(declared ?? []);
+  if (!declared || data.type !== 'string') return { schema: itemSchema };
+
+  const isJson =
+    isString(data.contentMediaType) &&
+    isJsonValueContentType(data.contentMediaType);
+  const models = declared.flatMap(({ contentSchema }) =>
+    contentSchema === undefined ? [] : [contentSchema],
+  );
+  return isJson && models.length > 0
+    ? {
+        schema: models.length === 1 ? models[0] : { allOf: models },
+        [SSE_JSON_MARKER]: true,
+      }
+    : { schema: data };
+}
+
+/** Keywords that constrain nothing, so the first declaration of one is enough. */
+const ANNOTATION_KEYWORDS = new Set([
+  '$comment',
+  'default',
+  'deprecated',
+  'description',
+  'example',
+  'examples',
+  'readOnly',
+  'title',
+  'writeOnly',
+]);
+
+/**
+ * One schema for all declarations of `data`, which apply together. A repeated
+ * `enum` is intersected, because types are generated from the outer one only.
+ * Any other repeated constraint goes to `allOf`.
+ */
+function mergeSseEventData(
+  declared: Record<string, unknown>[],
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  const repeated: unknown[] = [];
+  for (const { allOf, ...declaration } of declared) {
+    if (Array.isArray(allOf)) repeated.push(...(allOf as unknown[]));
+    const constraints: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(declaration)) {
+      const current = merged[key];
+      if (current === undefined) {
+        merged[key] = value;
+      } else if (current !== value && !ANNOTATION_KEYWORDS.has(key)) {
+        const shared =
+          key === 'enum' && Array.isArray(current) && Array.isArray(value)
+            ? current.filter((item) => value.includes(item))
+            : [];
+        if (shared.length > 0) merged[key] = shared;
+        else constraints[key] = value;
+      }
+    }
+    if (Object.keys(constraints).length > 0) {
+      repeated.push({ type: 'string', ...constraints });
+    }
+  }
+  return repeated.length > 0 ? { ...merged, allOf: repeated } : merged;
+}
+
+/**
+ * The declarations of `data` in an event object and its `allOf` members, or
+ * `undefined` when the schema isn't an inline object of only event fields.
+ */
+function collectSseEventData(
+  schema: unknown,
+): Record<string, unknown>[] | undefined {
+  if (
+    !isObject(schema) ||
+    schema.$ref !== undefined ||
+    (schema.type !== undefined && schema.type !== 'object')
+  ) {
+    return undefined;
+  }
+
+  const properties = isObject(schema.properties) ? schema.properties : {};
+  if (!Object.keys(properties).every((key) => SSE_EVENT_FIELDS.has(key))) {
+    return undefined;
+  }
+
+  const found: Record<string, unknown>[] = [];
+  if (properties.data !== undefined) {
+    if (!isObject(properties.data)) return undefined;
+    found.push(properties.data);
+  }
+  for (const member of Array.isArray(schema.allOf) ? schema.allOf : []) {
+    const inherited = collectSseEventData(member);
+    if (!inherited) return undefined;
+    found.push(...inherited);
+  }
+  return found;
 }
 
 // ─── Missing response description defaulting (#4271) ──────────────────────
@@ -673,6 +959,7 @@ const SUBSCHEMA_KEYWORDS = new Set([
   'allOf',
   'anyOf',
   'contains',
+  'contentSchema',
   'else',
   'if',
   'items',
@@ -1034,7 +1321,7 @@ function childContext(context: NodeContext, key: string): NodeContext {
     // own data fields never reach here — `holdsData` has already skipped them —
     // so all that is left of one is `server`.
     default: {
-      if (key === 'schema') {
+      if (key === 'schema' || key === 'itemSchema') {
         return { ...context, kind: 'schema', mapKeyword: undefined };
       }
       if (key === 'schemas') {

@@ -2050,6 +2050,25 @@ Unlike `enabled`, this also covers `refetch()`: no request is sent with an unres
 
 React Query v5 only. Suspense queries are unaffected — TanStack excludes `SkipToken` from their `queryFn`.
 
+### streamedQuery
+
+**Type:** `Object`
+
+Options for the [streamed queries](/docs/guides/stream-ndjson#tanstack-query) of NDJSON and SSE operations.
+
+#### refetchMode
+
+**Type:** `'reset' | 'append' | 'replace'`
+**Default:** `'reset'` (TanStack Query's default)
+
+What a refetch does with the entries already received. A hook's [`streamedQuery` option](/docs/guides/stream-ndjson#reducing-the-entries) overrides it.
+
+- `reset`: clears them, and the query is `pending` until the next entry. With `initialData` set, newer TanStack Query versions (5.108.0, for example) go back to that data instead, and the status stays `success`.
+- `append`: keeps them and adds the new ones. A stream that starts over produces duplicates.
+- `replace`: keeps them until the new stream ends, then swaps. Avoid it for an SSE stream that stays open, since `data` would never update.
+
+`append` and `replace` keep entries that were fetched with earlier credentials. The generated query key doesn't include request headers, so if the user or tenant can change, give each one its own query key or `QueryClient`, or clear the cache on the switch. Don't put raw credentials in a key.
+
 ### docs
 
 **Type:** `Object`
@@ -2491,6 +2510,13 @@ which would result in the generated code being
 
 Generate query keys as arrays instead of strings.
 
+### mutationBodyAsData
+
+**Type:** `Boolean`
+**Default:** `false`
+
+Only for `pinia-colada`. Take the request body as `data` in the mutation variables, instead of naming it after its type. See the [Pinia Colada guide](/docs/guides/pinia-colada#body-as-data).
+
 ### useOperationIdAsQueryKey
 
 **Type:** `Boolean`
@@ -2771,7 +2797,7 @@ Behavior:
 - Operation files import the named exports — pure-`$ref` body/response wrappers (e.g. `PetCreateBody`) are skipped so consumers import the component schema directly.
 - `$ref` siblings: `nullable`, `default`, `description` chain onto the named ref (e.g. `Pet.nullable().describe(...)`). `properties`, `example`, and other non-chainable siblings fall back to inlining at that one site.
 - The `namingConvention` must produce valid JavaScript identifiers (`camelCase`, `PascalCase`, or `snake_case`). `kebab-case` is rejected with a clear error because it would emit dashed exports.
-- **Trade-off — `readOnly` on shared component schemas:** without this flag, request bodies generated from `$ref` schemas strip `readOnly: true` properties so they don't appear in input validators. With this flag on, request and response endpoints share the same exported schema, so `readOnly` properties remain in body validators too. Either avoid `readOnly` on component schemas you share between requests and responses, or split into separate request/response schemas in the OpenAPI source.
+- **Trade-off — `readOnly` and `writeOnly` on shared component schemas:** without this flag, request bodies generated from `$ref` schemas strip `readOnly: true` properties and responses strip `writeOnly: true` properties. With this flag on, request and response endpoints share the same exported schema, so `readOnly` properties remain in body validators and required `writeOnly` properties stay required in response validators. Either avoid `readOnly` and `writeOnly` on component schemas you share between requests and responses, or split into separate request/response schemas in the OpenAPI source.
 
 ### generateMeta
 
@@ -3383,6 +3409,18 @@ Raw expression passed to `HttpResourceOptions.injector`.
 
 Raw expression passed to `HttpResourceOptions.equal`.
 
+#### mutator
+
+**Type:** `String | Object`
+
+Takes the same values as [`override.mutator`](#mutator). The function gets the
+request as its only argument and returns the request that Angular sends.
+
+`httpResource` functions use this option instead of `override.mutator`. The
+`HttpClient` service keeps `override.mutator`. It can be set globally, per tag
+or per operation, and has no effect with `retrievalClient: 'httpClient'`. See
+[Mutator compatibility](/docs/guides/angular#mutator-compatibility).
+
 ### baseUrl
 
 **Type:** `Object`
@@ -3988,12 +4026,12 @@ touches only the schema-declared `format: date`/`date-time` fields.
 
 ### runtimeValidation
 
-**Type:** `boolean | { strategy?: 'throw' | 'both'; standardSchema?: boolean; errorResponses?: boolean }`
+**Type:** `boolean | { strategy?: 'throw' | 'both'; standardSchema?: boolean; errorResponses?: boolean; streamEvents?: boolean }`
 **Default:** `false`
 
 Enable runtime validation for fetch client responses, through Zod by default. Requires `schemas: { type: 'zod' }`, `{ type: 'valibot' }` or `{ type: 'effect' }`. Valibot and Effect schemas always validate through [`standardSchema`](#standardschema): failures throw a `StandardSchemaError` with an `issues` array instead of a `ZodError`, and the Zod calls, errors and `zod.output` types below do not apply to them. When enabled, 2xx JSON responses are validated against the success schema according to the configured strategy (`Schema.parse()` for the default `throw`) before being returned. A non-2xx body is returned as parsed, without validation, so a declared error response such as a `404` with a `Problem` body resolves as its typed branch. [`errorResponses`](#errorresponses) validates those bodies too.
 
-This covers every client whose request function is the fetch one: `client: 'fetch'`, and `react-query`, `vue-query`, `svelte-query`, `solid-query`, `swr` and `pinia-colada` under `httpClient: 'fetch'`. Skipped for `void`/`unknown` responses, non-JSON responses and ndjson streams. Inline scalar JSON responses are validated through a generated schema.
+This covers every client whose request function is the fetch one: `client: 'fetch'`, and `react-query`, `vue-query`, `svelte-query`, `solid-query`, `swr` and `pinia-colada` under `httpClient: 'fetch'`. Skipped for `void`/`unknown` responses, non-JSON responses and streams; [`streamEvents`](#streamevents) validates what a stream yields. Inline scalar JSON responses are validated through a generated schema.
 
 The boolean form is preserved for backward compatibility: `true` ≡ `{ strategy: 'throw' }`. With `{ strategy: 'both' }` an invalid response is first logged through `console.error('[orval] <operation> response validation failed', error)` with the raw `ZodError`, then re-thrown (rejecting the returned promise) — giving production visibility into contract drift while still failing fast.
 
@@ -4014,6 +4052,23 @@ It applies to operations whose success response has a named schema, even when th
 override: {
   fetch: {
     runtimeValidation: { errorResponses: true },
+  },
+}
+```
+
+#### streamEvents
+
+**Type:** `boolean`
+**Default:** `false`
+
+Also validates each [SSE](/docs/guides/stream-sse) event and [NDJSON](/docs/guides/stream-ndjson) line before it is yielded, and types it with the schema's output alias. An invalid one ends the stream with the validation error, without a reconnect.
+
+Only events typed as a named schema, or as an array or union of named schemas, are validated. A stream declared only as `default`, or under several success statuses or media types, is yielded as parsed. So is NDJSON from a custom mutator or from an operation that can also return JSON.
+
+```ts
+override: {
+  fetch: {
+    runtimeValidation: { streamEvents: true },
   },
 }
 ```
@@ -4047,6 +4102,21 @@ Limits:
 - Orval generates Zod, Valibot and Effect schemas. Other validators need your own schema values.
 - Inline array responses use `zod.array`, `valibot.array` with `schemas: { type: 'valibot' }`, or `S.Array` with `schemas: { type: 'effect' }`, so that library stays a runtime dependency there.
 - Angular `requestBodies` encodes a body with [`formatType`](#formattype) codecs back through `zod.encode`.
+
+### sseEvent
+
+**Type:** `'data' | 'full'`
+**Default:** `'data'`
+
+What the stream of a `text/event-stream` operation yields for each event. `'data'` yields only its decoded `data`. `'full'` yields `{ event, data, id }`, so named events can be told apart. See [Event name and ID](/docs/guides/stream-sse#event-name-and-id).
+
+```ts
+override: {
+  fetch: {
+    sseEvent: 'full',
+  },
+}
+```
 
 ### arrayFormat
 
@@ -4287,7 +4357,7 @@ configured.
 |--------|------------|--------|-------|
 | `angular` | `override.angular.runtimeValidation` | ✅ | Validates JSON body responses via `Schema.parse()`, including `observe: 'events'/'response'`; types them as the schema's `zod.output` alias; skips `void`/`unknown` and custom mutator paths. [`requestBodies`](#requestbodies) also parses JSON request bodies before sending |
 | `angular-query` | `override.query.runtimeValidation` | ✅ | Validates eligible responses via `Schema.parse()` in RxJS pipeline; types them as the schema's `zod.output` alias; skips `void`/`unknown` and custom mutator paths |
-| `fetch` | `override.fetch.runtimeValidation` | ✅ | Validates JSON responses via `Schema.parse()`; types them as the schema's `zod.output` alias; skips `void`/`unknown`, ndjson and custom mutator paths |
+| `fetch` | `override.fetch.runtimeValidation` | ✅ | Validates JSON responses via `Schema.parse()`; types them as the schema's `zod.output` alias; skips `void`/`unknown`, streams (unless [`streamEvents`](#streamevents) is on) and custom mutator paths other than SSE streams |
 | any client with custom mutator | varies | ⚠️ | Runtime validation may be bypassed depending on mutator path and signature (see [#2858](https://github.com/orval-labs/orval/issues/2858)). For the `fetch` client, [`override.includeSchemaInArguments`](#includeschemainarguments) passes the schema to the mutator so it can validate the response itself |
 
 Runtime validation is **disabled by default** (`false`). When enabled, all three supporting clients accept the object form `{ strategy: 'throw' | 'both' }`, and `true` is shorthand for `{ strategy: 'throw' }`. The `throw` strategy parses and throws; `both` additionally `console.error`s the raw `ZodError` before re-throwing, for production observability without giving up fail-fast behaviour.
@@ -5634,7 +5704,8 @@ a union.
 
 Success responses with different JSON bodies are converted as a `oneOf` of them
 is, so a property they declare differently is skipped. An operation whose
-success responses have several media types is not converted.
+success responses have several media types is only converted by an Angular
+`httpResource` helper, which converts each JSON media type by its own schema.
 
 Current limitations: a request body with several media types, several JSON media
 types, or a blob body generates no serializer, since there is no single JSON
@@ -5683,7 +5754,8 @@ mutator resolves with is converted. An inferred custom mutator gets no response
 conversion at all — its return type is unknown to orval and may not even be a
 promise, so there's nothing to chain the conversion onto; its request body is
 still serialized. ndjson and blob responses are not converted either: a stream
-is handed to the caller unparsed, and a blob has no parsed fields to walk.
+is handed to the caller unparsed, and a blob has no parsed fields to walk. With
+[`streamEvents`](#streamevents), ndjson lines are converted before validation.
 
 ### formatType
 
@@ -5818,7 +5890,14 @@ Type OpenAPI `int64` and `uint64` formats as `bigint` instead of `number` in gen
 
 This changes the types; response values are not converted at runtime. Plain `JSON.parse` returns these fields as `number` and loses precision beyond `Number.MAX_SAFE_INTEGER`, so preserving exact 64-bit values requires a bigint-aware JSON parser. Zod schemas (`schemas: { type: 'zod' }` or the `zod` client) keep validating these fields with `zod.int()`, so their inferred types stay `number`. Valibot schemas do the same, with `v.integer()`, and `schemas: { type: 'valibot' }` and `{ type: 'effect' }` reject this option.
 
-`JSON.stringify` throws on a `bigint`, so the `fetch` request builder and the `solid-start` client convert the `bigint` values of a JSON request to `number`. The Angular clients do the same inside the objects and arrays of query parameters declared with `content: application/json`. Values beyond `Number.MAX_SAFE_INTEGER` lose precision.
+`JSON.stringify` throws on a `bigint`, so the `fetch` request builder and the `solid-start` client convert the `bigint` values of a JSON request to `number`. Values beyond `Number.MAX_SAFE_INTEGER` lose precision.
+
+The `angular` and `angular-query` clients send every digit of a `bigint`, in query parameters and in JSON:
+
+- JSON bodies, and query parameters declared with `content: application/json`, use [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON). A runtime without it gets a `number`, which loses precision beyond `Number.MAX_SAFE_INTEGER`.
+- The generated code serializes the JSON body itself, so interceptors and `httpResource` request mutators receive a string. It sets the `Content-Type` that the spec declares, unless the caller, a header parameter or `requestOptions.headers` sets one. The caller's `options.headers` replace a generated header of the same name in any letter case. An `httpResource` request mutator or `request` option that replaces the whole header set must keep `Content-Type` or set it again, because Angular labels a string body `text/plain` without it.
+- An `HttpClient` mutator receives the body unserialized and has to serialize a `bigint` itself.
+- TanStack Query cannot hash a query key that contains a `bigint`. Set `queryKeyHashFn` for queries that take `bigint` parameters.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -5865,6 +5944,8 @@ getUser(user.id); // OK
 **Type:** `Object | Boolean`
 
 Configure or remove request options. Set to `false` to remove entirely.
+
+With the `angular` client, the object form also sets defaults for generated `httpResource` functions. They only use the keys that Angular's `HttpResourceRequest` has, see [Request headers and HttpContext](/docs/guides/angular#request-headers-and-httpcontext).
 
 When you use a [`mutator`](#mutator), the object form sets default values for the mutator's options argument. That's the second argument for most clients, such as `axios`, and the third argument for the `angular` client, whose second argument is the `HttpClient`. Callers can still pass their own options, which override these defaults:
 

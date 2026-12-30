@@ -8,3 +8,4 @@
 
 export * from './imageMetadata';
 export * from './item';
+export * from './itemSummaryResponse';

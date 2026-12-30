@@ -10,9 +10,11 @@ import {
   getRefInfo,
   getUnnamedValueContext,
   hasNarrowedPropertyNames,
+  isBinaryResponseType,
   isPlainStringFormatType,
   isSchemaParameter,
 } from '../getters';
+import { getGlobalTypeNames } from '../getters/scalar';
 import { resolveRef } from '../resolvers/ref';
 import {
   getProjectedDiscriminatorMember,
@@ -31,10 +33,14 @@ import type {
   OpenApiReferenceObject,
   OpenApiRequestBodyObject,
   OpenApiSchemaObject,
+  ResReqTypesValue,
 } from '../types';
 import {
+  getBaseMediaType,
+  getMediaTypeKind,
   getUniqueName,
   isInlineSchema,
+  isJsonOrNdjsonContentType,
   logger,
   pascal,
   toObjectSchema,
@@ -1149,6 +1155,11 @@ interface DateTransformMode {
    * schemas: emit nothing rather than wrong code.
    */
   dropArrayObjectConflict: boolean;
+  /**
+   * Leaves an absent property absent, even a required one, since the body may
+   * be of another media type.
+   */
+  guardsRequired?: boolean;
   /** Set when recursive schemas are converted, see {@link RecursionScope}. */
   recursion?: RecursionScope;
   /**
@@ -1721,6 +1732,7 @@ const buildPropertiesStatements = ({
       // in one variant says nothing about the others.
       const needsGuard =
         presenceGuarded ||
+        mode.guardsRequired ||
         !requiredSet.has(key) ||
         nullable ||
         !writesToAccessorItself(property, context);
@@ -3451,6 +3463,10 @@ const buildWithRecursion = (
   }
 };
 
+/** Whether `json` occurs anywhere in the media type, parameters included. */
+const mentionsJson = (contentType: string) =>
+  contentType.toLowerCase().includes('json');
+
 /**
  * Resolves a request body down to its single JSON content schema. Returns
  * undefined for non-JSON bodies and for bodies offering several JSON media
@@ -3469,7 +3485,7 @@ const resolveJsonBodySchema = (
   if (!content) return undefined;
 
   const jsonEntries = Object.entries(content).filter(([mediaType]) =>
-    mediaType.toLowerCase().includes('json'),
+    mentionsJson(mediaType),
   );
   if (jsonEntries.length !== 1) return undefined;
 
@@ -3561,8 +3577,10 @@ export const generateRequestDateSerializer = ({
   // exactly one body type survived, and is `''` otherwise. A JSON-shaped
   // walk cannot be typed against that union, so bail out symmetrically with
   // `generateResponseDateDeserializer`'s single-success-type guard below.
+  // Angular sends an object as JSON whatever its media type, so a parameter
+  // that names JSON counts here.
   // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (!body.contentType?.toLowerCase().includes('json')) return undefined;
+  if (!mentionsJson(body.contentType ?? '')) return undefined;
 
   const bodyView = getReadonlyRequestBodyView(body.originalSchema, context);
   const requestContext = bodyView.context;
@@ -3675,7 +3693,193 @@ ${indent(result.statements).join('\n')}
 export interface GeneratedDateDeserializer {
   name: string;
   implementation: string;
+  /**
+   * The deserializer picks the conversion by the response's `Content-Type`,
+   * its optional second argument.
+   */
+  takesContentType?: boolean;
 }
+
+/** The `Content-Type` in a plain object of headers, whose casing can vary. */
+export const getContentTypeExpression = (headers: string) =>
+  `Object.entries(${headers} ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]`;
+
+/** Splits a content type on each `;` outside quotes. */
+const MEDIA_TYPE_PARTS_REGEX = /(?:"(?:\\.|[^"\\])*"|[^";])+/g;
+
+/** A parameter whose value needs no quotes: `a = "b"` equals `a=b`. */
+const TOKEN_PARAMETER_REGEX = /^([^\s=]+)\s*=\s*("?)([^\s";\\]*)\2$/;
+
+/** The media type, then its parameters. `charset` says nothing of the body. */
+const getMediaTypeParts = ({ contentType }: ResReqTypesValue) =>
+  (contentType.toLowerCase().match(MEDIA_TYPE_PARTS_REGEX) ?? [])
+    .map((part) => part.trim().replace(TOKEN_PARAMETER_REGEX, '$1=$3'))
+    .filter((part) => part && !part.startsWith('charset='));
+
+/**
+ * The deserializer of a referenced response with several media types. It takes
+ * the response's alias, which joins them, converts a JSON body as its own type
+ * and returns any other body as it is.
+ */
+const generateRepresentationsDeserializer = ({
+  operationName,
+  name,
+  response,
+  representations,
+  context,
+  isParsed,
+}: {
+  operationName: string;
+  name: string;
+  response: GetterResponse;
+  representations: ResReqTypesValue[];
+  context: ContextSpec;
+  /** Whether the client parses a body of this media type as JSON. */
+  isParsed: (contentType: string) => boolean;
+}): GeneratedDateDeserializer | undefined => {
+  const aliasType = response.definition.success;
+  const isJson = (type: ResReqTypesValue) =>
+    isParsed(type.contentType) &&
+    getMediaTypeKind(type.contentType) !== 'ndjson' &&
+    !isBinaryResponseType(type);
+  const others = representations.filter((type) => !isJson(type));
+  const binaryCheck = others.some((type) => isBinaryResponseType(type))
+    ? ` || body instanceof ${getGlobalTypeNames(context).blob} || ArrayBuffer.isView(body) || (body as unknown) instanceof ArrayBuffer`
+    : '';
+
+  const convert = ({
+    value: bodyType,
+    originalSchema: schema = {},
+  }: ResReqTypesValue) => {
+    const { result, declarations } = buildWithRecursion(
+      { ...responseMode, guardsRequired: true },
+      {
+        operationName,
+        typeNames: response.imports.map(({ name }) => name),
+        helperTypes: [aliasType, bodyType],
+        context,
+      },
+      (mode) =>
+        buildStatements({
+          schema,
+          accessor: 'data',
+          context,
+          visitedRefs: new Set(),
+          depth: 0,
+          mode,
+          typePath: bodyType,
+        }),
+    );
+    const convertsRoot = writesToAccessorItself(schema, context);
+    return {
+      convertsRoot,
+      converts: result.statements.length > 0,
+      lines:
+        result.statements.length === 0
+          ? ['return body;']
+          : [
+              `${convertsRoot ? 'let' : 'const'} data = body as ${bodyType};`,
+              `if (${convertsRoot ? 'data == null' : "typeof data !== 'object' || data === null"}${binaryCheck}) return body;`,
+              ...declarations.flatMap((it) => it.split('\n')),
+              ...result.statements,
+              // Anything but the root is converted in place.
+              `return ${convertsRoot ? 'data' : 'body'};`,
+            ],
+    };
+  };
+
+  // JSON media types with the same schema share a conversion.
+  const groups = [
+    ...Map.groupBy(representations.filter(isJson), ({ originalSchema }) =>
+      JSON.stringify(originalSchema),
+    ).values(),
+  ];
+  const conversions = groups.map(([type]) => convert(type));
+  if (!conversions.some(({ converts }) => converts)) return undefined;
+
+  const takesContentType =
+    groups.length > 1 ||
+    others.some(
+      (type) =>
+        // A string can be a root value as well as a text body, and axios
+        // parses an ndjson body of one line.
+        !isBinaryResponseType(type) &&
+        (conversions[0].convertsRoot ||
+          getMediaTypeKind(type.contentType) === 'ndjson'),
+    );
+  let { lines } = conversions[0];
+  if (takesContentType) {
+    const jsonTypes = groups.flatMap((types, index) =>
+      types.map((type) => ({
+        parts: getMediaTypeParts(type),
+        body: conversions[index].lines,
+      })),
+    );
+    // Types that only a parameter such as `profile` tells apart, the most
+    // specific one first.
+    const parameterized = jsonTypes
+      .filter(({ parts: [base], body }) =>
+        jsonTypes.some(
+          (other) => other.parts[0] === base && other.body !== body,
+        ),
+      )
+      .toSorted((a, b) => b.parts.length - a.parts.length);
+    // Not every client knows the media type, a header can lack the parameter,
+    // and a mocked response calls JSON `text/plain`. Then the first JSON type
+    // applies.
+    const bodies = new Map([['', lines]]);
+    for (const type of jsonTypes) {
+      const label = parameterized.includes(type)
+        ? type.parts.join(';')
+        : type.parts[0];
+      if (!bodies.has(label)) bodies.set(label, type.body);
+    }
+    for (const { parts } of parameterized) {
+      if (!bodies.has(parts[0])) bodies.set(parts[0], lines);
+    }
+    const known = [
+      `type.includes('json')`,
+      ...new Set(
+        others
+          .map(({ contentType }) => getBaseMediaType(contentType))
+          .filter((type) => !type.includes('json'))
+          .map((type) => `type === ${JSON.stringify(type)}`),
+      ),
+    ].join(' || ');
+    lines = [
+      ...(parameterized.length > 0
+        ? [
+            `const parts = (String(contentType ?? '').toLowerCase().match(${MEDIA_TYPE_PARTS_REGEX}) ?? []).map((it) => it.trim().replace(${TOKEN_PARAMETER_REGEX}, '$1=$3'));`,
+            `const declared = ${JSON.stringify(parameterized.map(({ parts }) => parts))};`,
+            `const type = declared.find((it) => it.every((part) => parts.includes(part)))?.join(';') ?? parts[0] ?? '';`,
+          ]
+        : [
+            `const type = String(contentType ?? '').replace(/;.*/, '').trim().toLowerCase();`,
+          ]),
+      `switch (${known} ? type : '') {`,
+      ...indent([
+        ...[...Map.groupBy(bodies, ([, body]) => body)].flatMap(
+          ([body, entries]) => [
+            `${entries.map(([label]) => `case ${JSON.stringify(label)}:`).join(' ')} {`,
+            ...indent(body),
+            '}',
+          ],
+        ),
+        'default: return body;',
+      ]),
+      '}',
+    ];
+  }
+
+  return {
+    name,
+    implementation: `const ${name} = (body: ${aliasType}${takesContentType ? ', contentType?: unknown' : ''}): ${aliasType} => {
+${indent(lines).join('\n')}
+};
+`,
+    takesContentType,
+  };
+};
 
 /**
  * Builds a `deserialize{Op}Response` function converting schema-declared
@@ -3683,36 +3887,63 @@ export interface GeneratedDateDeserializer {
  * there is nothing to transform, so callers emit no code.
  *
  * Success responses with different bodies are walked as a union, since not
- * every client passes the status on.
+ * every client passes the status on. The media types of a referenced response
+ * are told apart instead, see {@link generateRepresentationsDeserializer}.
  */
 export const generateResponseDateDeserializer = ({
   operationName,
   response,
   context,
   props,
+  name = getDateHelperNames(operationName, props).deserializer,
   eventStream = false,
+  parsesJsonParameters = false,
+  parsesJsonBranch = false,
 }: {
   operationName: string;
   response: GetterResponse;
   context: ContextSpec;
   /** See {@link getDateHelperNames}. */
   props?: GetterProps;
+  /** For a client that declares several deserializers for one operation. */
+  name?: string;
   /**
-   * Builds the deserializer for one `text/event-stream` event instead of the
-   * whole body: the schema of the single event-stream success response
-   * describes each event's `data`, so the client calls it once per event.
+   * Builds the deserializer for one `text/event-stream` event or ndjson line
+   * instead of the whole body: the schema of the single streamed success
+   * response describes each of them, so the client calls it once per event.
    */
   eventStream?: boolean;
+  /**
+   * For the fetch client, which also parses a body as JSON when only a
+   * parameter of its media type names JSON, as in `text/plain; profile=json`.
+   */
+  parsesJsonParameters?: boolean;
+  /**
+   * For a client that dispatches on `Accept` and parses the JSON branch of a
+   * referenced response as JSON even when another media type is listed
+   * first. Other clients read the body as the first media type.
+   */
+  parsesJsonBranch?: boolean;
 }): GeneratedDateDeserializer | undefined => {
-  if (response.isBlob && !eventStream) return undefined;
+  // A binary media type listed first makes the whole response `isBlob`, but
+  // a client that dispatches on `Accept` still parses the JSON branch of a
+  // referenced response. A `default`-only response has no further media
+  // types left here and is read as the Blob it starts with (#5053).
+  const parsesReferencedJsonBranch =
+    parsesJsonBranch &&
+    response.types.success.some(
+      (type) => type.representations && type.additionalRepresentations?.length,
+    );
+  if (response.isBlob && !eventStream && !parsesReferencedJsonBranch) {
+    return undefined;
+  }
 
   // A bodyless success status yields no value and no events, so only the
   // entries with a body count.
   const { success } = response.types;
   const successTypes = success.filter(({ value, contentType }) =>
     eventStream
-      ? contentType.split(';', 1)[0].trim().toLowerCase() ===
-        'text/event-stream'
+      ? ['event-stream', 'ndjson'].includes(getMediaTypeKind(contentType))
       : value !== 'void' && contentType !== '',
   );
   if (successTypes.length === 0) return undefined;
@@ -3720,13 +3951,26 @@ export const generateResponseDateDeserializer = ({
   const [successType] = successTypes;
   const { originalSchema, contentType } = successType;
   const isShared = !eventStream && success.length > 1;
+  const isParsed = parsesJsonParameters
+    ? mentionsJson
+    : isJsonOrNdjsonContentType;
+  // A client that parses the JSON branch converts a referenced response by
+  // representation below, whatever media type is listed first (#5053).
+  const byRepresentation =
+    !eventStream &&
+    parsesJsonBranch &&
+    !!successType.representations &&
+    !!successType.additionalRepresentations?.length;
   if (
-    !originalSchema ||
+    (!originalSchema && !byRepresentation) ||
     (eventStream && successTypes.length > 1) ||
-    (!eventStream && !contentType.toLowerCase().includes('json')) ||
-    // The client reads each media type its own way, and ndjson as text.
+    (!eventStream && !isParsed(contentType) && !byRepresentation) ||
+    // The client reads each media type its own way, and ndjson as text. A
+    // bodyless sibling (a 204) leaves the one referenced response to
+    // convert by representation, as without it.
     (isShared &&
-      (/nd-?json/i.test(contentType) ||
+      !(byRepresentation && successTypes.length === 1) &&
+      (getMediaTypeKind(contentType) === 'ndjson' ||
         successTypes.some(
           (type) =>
             type.contentType !== contentType ||
@@ -3734,6 +3978,17 @@ export const generateResponseDateDeserializer = ({
         )))
   ) {
     return undefined;
+  }
+
+  if (!eventStream && successType.representations) {
+    return generateRepresentationsDeserializer({
+      operationName,
+      name,
+      response,
+      representations: successType.representations,
+      context,
+      isParsed,
+    });
   }
 
   // Types of the same name can still differ in the `format` they decode.
@@ -3746,7 +4001,7 @@ export const generateResponseDateDeserializer = ({
   const isUnion = schemas.size > 1;
   const schema: SchemaOrRef = isUnion
     ? { anyOf: [...schemas.values()] }
-    : originalSchema;
+    : (originalSchema ?? {});
   const dataType = eventStream
     ? successType.value || 'unknown'
     : response.definition.success || 'unknown';
@@ -3786,7 +4041,6 @@ export const generateResponseDateDeserializer = ({
     : writesToAccessorItself(schema, context)
       ? '!data'
       : "typeof data !== 'object' || data === null";
-  const name = getDateHelperNames(operationName, props).deserializer;
   const implementation = `const ${name} = (data: ${dataType}): ${dataType} => {
   if (${skipped}) return data;
 ${indent([...declarations.flatMap((it) => it.split('\n')), ...result.statements]).join('\n')}

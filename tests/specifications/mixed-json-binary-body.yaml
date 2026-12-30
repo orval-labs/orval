@@ -1,0 +1,28 @@
+openapi: 3.0.3
+info:
+  title: Request bodies that are JSON or binary
+  version: 1.0.0
+paths:
+  /containers:
+    post:
+      operationId: createContainer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContainerConfig'
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: No content
+components:
+  schemas:
+    ContainerConfig:
+      type: object
+      properties:
+        image:
+          type: string

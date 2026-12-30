@@ -15,12 +15,14 @@ import {
   getDelimitedParameters,
   getFormObjectParameters,
   getFormObjectParametersDeclaration,
+  getGlobalTypeNames,
   getJsonParameters,
   getJsonReplacerArgument,
   getFormObjectQueryImplementation,
   getIsBodyVerb,
   getQueryDelimiter,
   getQueryParamsEncoding,
+  getRawBodyCheck,
   getStandardSchemaLibrary,
   GetterPropType,
   isDateTimeParam,
@@ -30,6 +32,7 @@ import {
   jsStringLiteralEscape,
   type OpenApiParameterObject,
   type OpenApiParameterWithSchemaObject,
+  type OpenApiPathItemObject,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
   pascal,
@@ -269,8 +272,9 @@ const generateImplementation = (
   // Detect explode parameters from the OpenAPI spec
   // Merge path-item and operation-level parameters per the OpenAPI spec:
   // operation-level parameters override path-level ones with the same (in, name).
-  const pathItem = context.spec.paths?.[pathRoute];
-  const operation = pathItem && verb !== 'query' ? pathItem[verb] : undefined;
+  const pathItem: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
+  const operation = pathItem?.[verb];
   const mergedParameters = [
     ...(pathItem?.parameters ?? []),
     ...(operation?.parameters ?? []),
@@ -499,37 +503,48 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   // casing, since fetch would combine both into one header. Header parameters
   // can be numbers, booleans or arrays and optional ones can be undefined,
   // which fetch would send as "undefined", so they are stringified first.
+  const { promise, record } = getGlobalTypeNames(context);
   const requestHeadersCode = headers
-    ? `const requestHeaders: Record<string, string> = Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));\n    `
+    ? `const requestHeaders: ${record}<string, string> = Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));\n    `
     : '';
   const headersWithoutContentType = `Object.fromEntries(Object.entries(requestHeaders).filter(([key]) => key.toLowerCase() !== 'content-type'))`;
   // A JSON body is encoded and a binary or string body is sent as it is. A
   // body of another media type with a named schema (which may be a string,
   // such as an XML payload, or an object) is encoded only when it isn't a string
-  const mediaType = body.contentType.split(';')[0].trim().toLowerCase();
+  const { nonBlobBody } = body;
+  const { contentType, definition } = nonBlobBody ?? body;
+  const isBlobBody = body.isBlob && !nonBlobBody;
+  const mediaType = contentType.split(';')[0].trim().toLowerCase();
   const bodyEncoding =
-    !body.isBlob && (!mediaType || mediaType.includes('json'))
+    !isBlobBody && (!mediaType || mediaType.includes('json'))
       ? 'json'
-      : body.isBlob || body.definition === 'string'
+      : isBlobBody || definition === 'string'
         ? 'raw'
         : 'stringOrJson';
   const defaultContentType = jsStringLiteralEscape(
-    bodyEncoding === 'json' ? 'application/json' : body.contentType,
+    bodyEncoding === 'json' && !nonBlobBody?.contentType
+      ? 'application/json'
+      : contentType,
   );
+  // In a body that is only sometimes binary, a `Blob` brings its own type
+  const blobCheck = nonBlobBody
+    ? `${getRawBodyCheck(body.implementation, nonBlobBody, context)} ? `
+    : '';
+  const defaultHeaders = `${blobCheck && `${blobCheck}{} : `}{ 'Content-Type': '${defaultContentType}' }`;
   const headersCode = isFormDataBody
     ? `headers: ${headers ? headersWithoutContentType : '{}'}`
     : isFormUrlEncodedBody
       ? `headers: { 'Content-Type': '${jsStringLiteralEscape(body.contentType)}'${headers ? `, ...${headersWithoutContentType}` : ''} }`
       : headers
-        ? `headers: Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type') ? requestHeaders : { 'Content-Type': '${defaultContentType}', ...requestHeaders }`
-        : `headers: { 'Content-Type': '${defaultContentType}' }`;
+        ? `headers: Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type') ? requestHeaders : { ${blobCheck ? `...(${defaultHeaders})` : `'Content-Type': '${defaultContentType}'`}, ...requestHeaders }`
+        : `headers: ${defaultHeaders}`;
 
   // Build body code
   const jsonBody = `JSON.stringify(${body.implementation}${getJsonReplacerArgument(useBigInt)})`;
   const bodyCode =
     isBodyVerb && body.implementation
       ? `,
-      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : ${jsonBody}` : jsonBody}`
+      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : `${blobCheck && `${blobCheck}${body.implementation} : `}${bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : ${jsonBody}` : jsonBody}`}`
       : '';
 
   const functionName = isGetVerb ? 'query' : 'action';
@@ -554,8 +569,14 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
       ? `${isJsonResponse} ? JSON.parse(responseBody) : responseBody`
       : 'responseBody'
     : 'JSON.parse(responseBody)';
+  // Unparsed text can't be asserted to a type other than `string` directly
+  // (TS2352), such as an event stream's item type. `JSON.parse` returns `any`.
+  const textCast =
+    hasTextContent && !hasJsonContent && dataType !== 'string'
+      ? 'as unknown as'
+      : 'as';
   const readBody = `const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();
-    return (responseBody ? ${parsedBody} : undefined) as ${dataType};`;
+    return (responseBody ? ${parsedBody} : undefined) ${textCast} ${dataType};`;
   const isTextResponse = [
     ...(hasJsonContent ? [isJsonResponse] : []),
     ...(hasTextContent ? [`${responseContentType}.startsWith('text/')`] : []),
@@ -563,15 +584,15 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   // A binary response can also be declared next to a JSON or text one
   const returnCode = response.isBlob
     ? `if ([204, 205, 304].includes(response.status)) {
-      return undefined as ${dataType};
+      return undefined as unknown as ${dataType};
     }
     ${
       isTextResponse
         ? `if (!(${isTextResponse})) {
-      return response.blob() as Promise<${dataType}>;
+      return response.blob() as ${promise}<${dataType}>;
     }
     ${readBody}`
-        : `return response.blob() as Promise<${dataType}>;`
+        : `return response.blob() as ${promise}<${dataType}>;`
     }`
     : readBody;
 

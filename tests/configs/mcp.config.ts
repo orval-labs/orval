@@ -170,4 +170,53 @@ export default defineConfig({
       },
     },
   },
+  contentQueryParamsAndRawBodies: {
+    input: '../specifications/content-query-params-and-raw-bodies.yaml',
+    output: {
+      target:
+        '../generated/mcp/content-query-params-and-raw-bodies/handlers.ts',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+    },
+  },
+  recursiveSchemas: {
+    input: '../specifications/mcp-recursive-schemas.yaml',
+    output: {
+      target: '../generated/mcp/recursive-schemas/handlers.ts',
+      schemas: '../generated/mcp/recursive-schemas/http-schemas',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+    },
+  },
+  jsonInputs: {
+    input: '../specifications/mcp-json-inputs.yaml',
+    output: {
+      target: '../generated/mcp/json-inputs/handlers.ts',
+      schemas: '../generated/mcp/json-inputs/http-schemas',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useDates: true,
+      },
+    },
+  },
+  queryMethod: {
+    output: {
+      target: '../generated/mcp/query-method/handlers.ts',
+      schemas: '../generated/mcp/query-method/http-schemas',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
+    },
+  },
 });

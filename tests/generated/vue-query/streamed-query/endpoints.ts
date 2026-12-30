@@ -113,7 +113,7 @@ const getHeaders = (
 const createEventStream = (() => {
   const failedAttempts = new globalThis.WeakMap<object, number>();
   return globalThis.Object.assign(
-    <T>(
+    <T, TEvent = T>(
       initialResponse: Response,
       fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
       url: string,
@@ -137,7 +137,8 @@ const createEventStream = (() => {
         | 'auto'
         | Partial<Record<string, 'json' | 'text' | 'auto'>> = 'json',
       transformEvent?: (data: T) => T,
-    ): AsyncIterable<T> => ({
+      isFullEvent?: boolean,
+    ): AsyncIterable<TEvent> => ({
       async *[Symbol.asyncIterator]() {
         const g = globalThis as unknown as {
           TextDecoder: new () => {
@@ -400,7 +401,8 @@ const createEventStream = (() => {
             const data = dataLines.join('\n');
             dataLines = [];
             dataLength = 0;
-            if (data === '' && parseMode === 'json') return undefined;
+            if (data === '' && parseMode === 'json' && !isFullEvent)
+              return undefined;
             return { data, event: type };
           };
 
@@ -498,10 +500,11 @@ const createEventStream = (() => {
                     receivedEvent = true;
                     currentDelay = Math.min(baseDelay, maxDelay);
                     attempt = 0;
-                    let parsed: T;
+                    const hasData = event.data !== '' || parseMode !== 'json';
+                    let parsed: T | undefined;
                     if (parseMode === 'text') {
                       parsed = event.data as T;
-                    } else {
+                    } else if (hasData) {
                       // The reviver only runs once the text is valid JSON, so
                       // an error after it was called is fatal even in auto mode.
                       let reviverCalled = false;
@@ -528,15 +531,23 @@ const createEventStream = (() => {
                         }
                       }
                     }
-                    if (transformEvent) {
+                    if (transformEvent && hasData) {
                       try {
-                        parsed = transformEvent(parsed);
+                        parsed = transformEvent(parsed as T);
                       } catch (err) {
                         isFatal = true;
                         throw err;
                       }
                     }
-                    yield parsed;
+                    yield (
+                      isFullEvent
+                        ? {
+                            event: event.event,
+                            data: parsed,
+                            ...(hasServerEventId ? { id: lastEventId } : {}),
+                          }
+                        : parsed
+                    ) as TEvent;
                     if (signal?.aborted) return;
                   }
                 }
@@ -701,9 +712,14 @@ const createEventStream = (() => {
 const toNdJsonStream = <T>(
   response: Response,
   reviver?: (key: string, value: unknown) => unknown,
+  transformEntry?: (entry: T) => T,
 ): Response & AsyncIterable<T> =>
   globalThis.Object.assign(response, {
     async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
+      const parseLine = (line: string): T => {
+        const entry = JSON.parse(line, reviver) as T;
+        return transformEntry ? transformEntry(entry) : entry;
+      };
       if (!response.ok) {
         const text = await response.text();
         let info: unknown = text;
@@ -735,26 +751,55 @@ const toNdJsonStream = <T>(
       const reader = body.getReader();
       const decoder = new TextDecoder();
       let pending: string[] = [];
+      let separator = '\n';
+      let depth = 0;
+      let scanned = 0;
       let isDone = false;
       try {
         while (!isDone) {
           const chunk = await reader.read();
           isDone = chunk.done;
-          const lines = (
-            isDone
-              ? decoder.decode()
-              : decoder.decode(chunk.value, { stream: true })
-          ).split('\n');
+          const text = isDone
+            ? decoder.decode()
+            : decoder.decode(chunk.value, { stream: true });
+          // Records of a JSON text sequence (RFC 7464) start with 0x1E and
+          // may contain newlines. JSON itself never contains a raw 0x1E.
+          if (text.includes('\x1e')) separator = '\x1e';
+          const lines = text.split(separator);
           const rest = lines.pop() ?? '';
           for (const end of lines) {
             const line = [...pending, end].join('');
             pending = [];
-            if (line.trim()) yield JSON.parse(line, reviver) as T;
+            depth = 0;
+            scanned = 0;
+            if (line.trim()) yield parseLine(line);
           }
           if (rest) pending.push(rest);
+          // The next 0x1E can be long in coming, so a record that a newline
+          // completes is yielded without waiting for it. A JSON string has no
+          // raw newline, so the brackets of each new part can be counted
+          // apart, which parses a record of many lines only once.
+          if (separator === '\x1e' && rest.endsWith('\n')) {
+            const part = pending.slice(scanned).join('');
+            scanned = pending.length;
+            let isString = false;
+            for (const token of part.match(/\\.|["[\]{}]/g) ?? []) {
+              if (token === '"') isString = !isString;
+              else if (!isString && token.length === 1) {
+                depth += token === '{' || token === '[' ? 1 : -1;
+              }
+            }
+            if (depth <= 0) {
+              const record = pending.join('');
+              pending = [];
+              depth = 0;
+              scanned = 0;
+              if (record.trim()) yield parseLine(record);
+            }
+          }
         }
         const line = pending.join('');
-        if (line.trim()) yield JSON.parse(line, reviver) as T;
+        if (line.trim()) yield parseLine(line);
       } finally {
         // Not awaited: a cloned body settles its cancel only once the
         // sibling is cancelled too.
@@ -792,6 +837,19 @@ const $toQueryStream = async <T>(
   }
   return (async function* (): AsyncGenerator<$StreamedQueryChunk<T>> {})();
 };
+
+type $StreamedQueryOptions<T extends (...args: never) => unknown> = {
+  refetchMode?: 'append' | 'reset' | 'replace';
+} & (
+  | {
+      reducer: (
+        acc: $StreamedQueryData<T>,
+        chunk: $StreamedQueryData<T>[number],
+      ) => $StreamedQueryData<T>;
+      initialValue: $StreamedQueryData<T>;
+    }
+  | { reducer?: never; initialValue?: never }
+);
 
 export type listLogsResponse200 = {
   stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
@@ -844,7 +902,7 @@ export const listLogs = async (
   if (
     !stream.ok &&
     stream.status === 404 &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -903,6 +961,7 @@ export const getListLogsQueryOptions = <
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof listLogs>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listLogs>;
     fetch?: RequestInit;
   },
 ) => {
@@ -921,6 +980,7 @@ export const getListLogsQueryOptions = <
             ...fetchOptions,
           }),
         ),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -954,6 +1014,7 @@ export function useListLogs<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof listLogs>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listLogs>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
@@ -1070,7 +1131,7 @@ export const getArchive = async (
   if (
     !stream.ok &&
     (stream.status === 400 || stream.status === 404 || stream.status === 500) &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -1143,6 +1204,7 @@ export const getGetArchiveQueryOptions = <
   query?: Partial<
     UseQueryOptions<$StreamedQueryData<typeof getArchive>, TError, TData>
   >;
+  streamedQuery?: $StreamedQueryOptions<typeof getArchive>;
   fetch?: RequestInit;
 }) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
@@ -1155,6 +1217,7 @@ export const getGetArchiveQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(getArchive({ signal, ...fetchOptions })),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
@@ -1186,6 +1249,7 @@ export function useGetArchive<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof getArchive>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getArchive>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
@@ -1382,6 +1446,7 @@ export const getWatchEventsQueryOptions = <
   query?: Partial<
     UseQueryOptions<$StreamedQueryData<typeof watchEvents>, TError, TData>
   >;
+  streamedQuery?: $StreamedQueryOptions<typeof watchEvents>;
   fetch?: RequestInit;
 }) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
@@ -1394,6 +1459,7 @@ export const getWatchEventsQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(watchEvents({ signal, ...fetchOptions })),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -1428,6 +1494,7 @@ export function useWatchEvents<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof watchEvents>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof watchEvents>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
@@ -1716,14 +1783,18 @@ export const getReport = async (
 
   const data: getReportResponse['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+      !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
+        contentType,
+      )
       ? JSON.parse(body)
       : body
     : body !== null &&
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+          !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
+            contentType,
+          )
         )
       ? body
       : {};
@@ -1906,6 +1977,7 @@ export const getGetDefaultQueryOptions = <
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getDefault>;
     fetch?: RequestInit;
   },
 ) => {
@@ -1921,6 +1993,7 @@ export const getGetDefaultQueryOptions = <
         $toQueryStream(
           getDefault(toValue(context), { signal, ...fetchOptions }),
         ),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -1953,6 +2026,7 @@ export function useGetDefault<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getDefault>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
@@ -2048,7 +2122,7 @@ export const listContext = async (
   if (
     !stream.ok &&
     stream.status === 500 &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -2103,6 +2177,7 @@ export const getListContextQueryOptions = <
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listContext>;
     fetch?: RequestInit;
   },
 ) => {
@@ -2118,6 +2193,7 @@ export const getListContextQueryOptions = <
         $toQueryStream(
           listContext(toValue(context), { signal, ...fetchOptions }),
         ),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -2154,6 +2230,7 @@ export function useListContext<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listContext>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
@@ -2244,7 +2321,7 @@ export const getMixed = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2302,7 +2379,7 @@ export const getMixedSame = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2365,7 +2442,7 @@ export const getMixedRef = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2430,7 +2507,7 @@ export const getMixedRefJson = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2506,7 +2583,7 @@ export const getMixedDefault = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2521,14 +2598,18 @@ export const getMixedDefault = async (
 
   const data: Extract<getMixedDefaultResponse, { data: unknown }>['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+      !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
+        contentType,
+      )
       ? JSON.parse(body)
       : body
     : (body !== null || !(res.status === 404)) &&
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+          !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
+            contentType,
+          )
         )
       ? (body ?? '')
       : {};

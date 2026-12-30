@@ -25,39 +25,8 @@ export const ListPetsHeader = zod.object({
   'X-EXAMPLE': zod.enum(['ONE', 'TWO', 'THREE']).describe('Header parameters'),
 });
 
-export const ListPetsResponseItem = zod
-  .union([
-    zod
-      .union([
-        zod
-          .object({
-            cuteness: zod.number().int(),
-            breed: zod.enum(['Labradoodle']),
-          })
-          .strict(),
-        zod
-          .object({
-            length: zod.number().int(),
-            breed: zod.enum(['Dachshund']),
-          })
-          .strict(),
-      ])
-      .and(
-        zod
-          .object({
-            barksPerMinute: zod.number().int().optional(),
-            type: zod.enum(['dog']),
-          })
-          .strict(),
-      ),
-    zod
-      .object({
-        petsRequested: zod.number().int().optional(),
-        type: zod.enum(['cat']),
-      })
-      .strict(),
-  ])
-  .and(
+export const ListPetsResponseItem = zod.union([
+  zod.union([
     zod
       .object({
         '@id': zod.string().optional(),
@@ -67,9 +36,42 @@ export const ListPetsResponseItem = zod
         email: zod.string().email().optional(),
         callingCode: zod.enum(['+33', '+420']).optional(),
         country: zod.enum(["People's Republic of China", 'Uruguay']).optional(),
+        barksPerMinute: zod.number().int().optional(),
+        type: zod.enum(['dog']),
+        cuteness: zod.number().int(),
+        breed: zod.enum(['Labradoodle']),
       })
       .strict(),
-  );
+    zod
+      .object({
+        '@id': zod.string().optional(),
+        id: zod.number().int(),
+        name: zod.string(),
+        tag: zod.string().optional(),
+        email: zod.string().email().optional(),
+        callingCode: zod.enum(['+33', '+420']).optional(),
+        country: zod.enum(["People's Republic of China", 'Uruguay']).optional(),
+        barksPerMinute: zod.number().int().optional(),
+        type: zod.enum(['dog']),
+        length: zod.number().int(),
+        breed: zod.enum(['Dachshund']),
+      })
+      .strict(),
+  ]),
+  zod
+    .object({
+      '@id': zod.string().optional(),
+      id: zod.number().int(),
+      name: zod.string(),
+      tag: zod.string().optional(),
+      email: zod.string().email().optional(),
+      callingCode: zod.enum(['+33', '+420']).optional(),
+      country: zod.enum(["People's Republic of China", 'Uruguay']).optional(),
+      petsRequested: zod.number().int().optional(),
+      type: zod.enum(['cat']),
+    })
+    .strict(),
+]);
 export const ListPetsResponse = zod.array(ListPetsResponseItem);
 
 /**
@@ -98,39 +100,8 @@ export const CreatePetsBody = zod
   })
   .strict();
 
-export const CreatePetsResponse = zod
-  .union([
-    zod
-      .union([
-        zod
-          .object({
-            cuteness: zod.number().int(),
-            breed: zod.enum(['Labradoodle']),
-          })
-          .strict(),
-        zod
-          .object({
-            length: zod.number().int(),
-            breed: zod.enum(['Dachshund']),
-          })
-          .strict(),
-      ])
-      .and(
-        zod
-          .object({
-            barksPerMinute: zod.number().int().optional(),
-            type: zod.enum(['dog']),
-          })
-          .strict(),
-      ),
-    zod
-      .object({
-        petsRequested: zod.number().int().optional(),
-        type: zod.enum(['cat']),
-      })
-      .strict(),
-  ])
-  .and(
+export const CreatePetsResponse = zod.union([
+  zod.union([
     zod
       .object({
         '@id': zod.string().optional(),
@@ -140,9 +111,42 @@ export const CreatePetsResponse = zod
         email: zod.string().email().optional(),
         callingCode: zod.enum(['+33', '+420']).optional(),
         country: zod.enum(["People's Republic of China", 'Uruguay']).optional(),
+        barksPerMinute: zod.number().int().optional(),
+        type: zod.enum(['dog']),
+        cuteness: zod.number().int(),
+        breed: zod.enum(['Labradoodle']),
       })
       .strict(),
-  );
+    zod
+      .object({
+        '@id': zod.string().optional(),
+        id: zod.number().int(),
+        name: zod.string(),
+        tag: zod.string().optional(),
+        email: zod.string().email().optional(),
+        callingCode: zod.enum(['+33', '+420']).optional(),
+        country: zod.enum(["People's Republic of China", 'Uruguay']).optional(),
+        barksPerMinute: zod.number().int().optional(),
+        type: zod.enum(['dog']),
+        length: zod.number().int(),
+        breed: zod.enum(['Dachshund']),
+      })
+      .strict(),
+  ]),
+  zod
+    .object({
+      '@id': zod.string().optional(),
+      id: zod.number().int(),
+      name: zod.string(),
+      tag: zod.string().optional(),
+      email: zod.string().email().optional(),
+      callingCode: zod.enum(['+33', '+420']).optional(),
+      country: zod.enum(["People's Republic of China", 'Uruguay']).optional(),
+      petsRequested: zod.number().int().optional(),
+      type: zod.enum(['cat']),
+    })
+    .strict(),
+]);
 
 /**
  * @summary Info for a specific pet
@@ -151,39 +155,8 @@ export const ShowPetByIdParams = zod.object({
   petId: zod.string().describe('The id of the pet to retrieve'),
 });
 
-export const ShowPetByIdResponse = zod
-  .union([
-    zod
-      .union([
-        zod
-          .object({
-            cuteness: zod.number().int(),
-            breed: zod.enum(['Labradoodle']),
-          })
-          .strict(),
-        zod
-          .object({
-            length: zod.number().int(),
-            breed: zod.enum(['Dachshund']),
-          })
-          .strict(),
-      ])
-      .and(
-        zod
-          .object({
-            barksPerMinute: zod.number().int().optional(),
-            type: zod.enum(['dog']),
-          })
-          .strict(),
-      ),
-    zod
-      .object({
-        petsRequested: zod.number().int().optional(),
-        type: zod.enum(['cat']),
-      })
-      .strict(),
-  ])
-  .and(
+export const ShowPetByIdResponse = zod.union([
+  zod.union([
     zod
       .object({
         '@id': zod.string().optional(),
@@ -193,9 +166,42 @@ export const ShowPetByIdResponse = zod
         email: zod.string().email().optional(),
         callingCode: zod.enum(['+33', '+420']).optional(),
         country: zod.enum(["People's Republic of China", 'Uruguay']).optional(),
+        barksPerMinute: zod.number().int().optional(),
+        type: zod.enum(['dog']),
+        cuteness: zod.number().int(),
+        breed: zod.enum(['Labradoodle']),
       })
       .strict(),
-  );
+    zod
+      .object({
+        '@id': zod.string().optional(),
+        id: zod.number().int(),
+        name: zod.string(),
+        tag: zod.string().optional(),
+        email: zod.string().email().optional(),
+        callingCode: zod.enum(['+33', '+420']).optional(),
+        country: zod.enum(["People's Republic of China", 'Uruguay']).optional(),
+        barksPerMinute: zod.number().int().optional(),
+        type: zod.enum(['dog']),
+        length: zod.number().int(),
+        breed: zod.enum(['Dachshund']),
+      })
+      .strict(),
+  ]),
+  zod
+    .object({
+      '@id': zod.string().optional(),
+      id: zod.number().int(),
+      name: zod.string(),
+      tag: zod.string().optional(),
+      email: zod.string().email().optional(),
+      callingCode: zod.enum(['+33', '+420']).optional(),
+      country: zod.enum(["People's Republic of China", 'Uruguay']).optional(),
+      petsRequested: zod.number().int().optional(),
+      type: zod.enum(['cat']),
+    })
+    .strict(),
+]);
 
 /**
  * @summary Deletes a specific pet
@@ -222,39 +228,8 @@ export const ShowPetWithOwnerResponse = zod
   .object({
     tag: zod.string(),
     pet: zod.union([
-      zod
-        .union([
-          zod
-            .union([
-              zod
-                .object({
-                  cuteness: zod.number().int(),
-                  breed: zod.enum(['Labradoodle']),
-                })
-                .strict(),
-              zod
-                .object({
-                  length: zod.number().int(),
-                  breed: zod.enum(['Dachshund']),
-                })
-                .strict(),
-            ])
-            .and(
-              zod
-                .object({
-                  barksPerMinute: zod.number().int().optional(),
-                  type: zod.enum(['dog']),
-                })
-                .strict(),
-            ),
-          zod
-            .object({
-              petsRequested: zod.number().int().optional(),
-              type: zod.enum(['cat']),
-            })
-            .strict(),
-        ])
-        .and(
+      zod.union([
+        zod.union([
           zod
             .object({
               '@id': zod.string().optional(),
@@ -266,9 +241,46 @@ export const ShowPetWithOwnerResponse = zod
               country: zod
                 .enum(["People's Republic of China", 'Uruguay'])
                 .optional(),
+              barksPerMinute: zod.number().int().optional(),
+              type: zod.enum(['dog']),
+              cuteness: zod.number().int(),
+              breed: zod.enum(['Labradoodle']),
             })
             .strict(),
-        ),
+          zod
+            .object({
+              '@id': zod.string().optional(),
+              id: zod.number().int(),
+              name: zod.string(),
+              tag: zod.string().optional(),
+              email: zod.string().email().optional(),
+              callingCode: zod.enum(['+33', '+420']).optional(),
+              country: zod
+                .enum(["People's Republic of China", 'Uruguay'])
+                .optional(),
+              barksPerMinute: zod.number().int().optional(),
+              type: zod.enum(['dog']),
+              length: zod.number().int(),
+              breed: zod.enum(['Dachshund']),
+            })
+            .strict(),
+        ]),
+        zod
+          .object({
+            '@id': zod.string().optional(),
+            id: zod.number().int(),
+            name: zod.string(),
+            tag: zod.string().optional(),
+            email: zod.string().email().optional(),
+            callingCode: zod.enum(['+33', '+420']).optional(),
+            country: zod
+              .enum(["People's Republic of China", 'Uruguay'])
+              .optional(),
+            petsRequested: zod.number().int().optional(),
+            type: zod.enum(['cat']),
+          })
+          .strict(),
+      ]),
       zod.null(),
     ]),
   })

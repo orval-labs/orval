@@ -667,6 +667,31 @@ describe('getResponse', () => {
     });
   });
 
+  describe('hasUntypedJson', () => {
+    const read = (content: NonNullable<OpenApiResponseObject['content']>) =>
+      getResponse({
+        responses: { '200': { description: 'ok', content } },
+        operationName: 'readX',
+        context,
+      });
+
+    it('is set for JSON without a schema', () => {
+      expect(read({ 'application/json': {} }).hasUntypedJson).toBe(true);
+    });
+
+    it.each(['application/x-ndjson', 'text/plain; profile=json'])(
+      'is not set for %s without a schema',
+      (contentType) => {
+        const response = read({
+          [contentType]: {},
+          'text/plain': { schema: { type: 'string' } },
+        });
+
+        expect(response.hasUntypedJson).toBeUndefined();
+      },
+    );
+  });
+
   describe('content type filter on a $ref to components/responses', () => {
     const refContext: ContextSpec = {
       ...context,
@@ -717,5 +742,93 @@ describe('getResponse', () => {
       expect(result.definition.success).toBe('PetResponse');
       expect(result.contentTypes).toEqual(['application/json']);
     });
+
+    it('resolves the types that the alias joins only when asked', () => {
+      const options = {
+        responses,
+        operationName: 'getPet',
+        context: refContext,
+        contentType: { exclude: ['application/xml'] },
+      };
+      const plain = getResponse(options);
+      expect(plain.types.success[0].representations).toBeUndefined();
+      expect(plain.imports).toHaveLength(1);
+
+      // The alias still joins a media type that the filter leaves out.
+      const resolved = getResponse({
+        ...options,
+        resolveRepresentations: true,
+      });
+      expect(resolved.types.success[0].representations).toMatchObject([
+        { contentType: 'application/json', value: 'Pet' },
+      ]);
+      expect(resolved.imports.map(({ name }) => name)).toEqual([
+        'PetResponse',
+        'Pet',
+      ]);
+    });
+
+    // A `default`-only response is read as the success one, so its date
+    // deserializer needs the same representations (#5053).
+    it('resolves the representations of a default response', () => {
+      const resolved = getResponse({
+        responses: {
+          default: { $ref: '#/components/responses/PetResponse' },
+        },
+        operationName: 'getPet',
+        context: refContext,
+        resolveRepresentations: true,
+      });
+
+      expect(resolved.types.errors[0].representations).toMatchObject([
+        { contentType: 'application/json', value: 'Pet' },
+        { contentType: 'application/xml', value: 'Pet' },
+      ]);
+    });
+  });
+
+  it('stops on allOf cycles through a bound generic alias for text responses', () => {
+    const cycleContext: ContextSpec = {
+      ...context,
+      spec: {
+        ...context.spec,
+        components: {
+          ...context.spec.components,
+          schemas: {
+            ...context.spec.components?.schemas,
+            Template: {
+              $defs: { item: { $dynamicAnchor: 'item', not: {} } },
+              allOf: [{ $ref: '#/components/schemas/Alias' }],
+            },
+            Alias: {
+              $ref: '#/components/schemas/Template',
+              $defs: {
+                item: {
+                  $dynamicAnchor: 'item',
+                  $ref: '#/components/schemas/Pet',
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const result = getResponse({
+      responses: {
+        '200': {
+          description: 'Text',
+          content: {
+            'text/plain': {
+              schema: { $ref: '#/components/schemas/Template' },
+            },
+          },
+        },
+      },
+      operationName: 'getCycleText',
+      context: cycleContext,
+    });
+
+    expect(result.isBlob).toBe(false);
   });
 });

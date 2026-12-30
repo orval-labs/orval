@@ -7,6 +7,7 @@ import type {
   ZodVariantOption,
   OpenApiDocument,
   OpenApiParameterObject,
+  OpenApiPathItemObject,
   OpenApiReferenceObject,
   OpenApiResponsesObject,
   OpenApiSchemaObject,
@@ -3943,7 +3944,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
 
       expect(result).toEqual({
         functions: [
-          ['enumObject', enumObject],
+          ['numberEnumObject', enumObject],
           ['optional', undefined],
         ],
         consts: [],
@@ -4003,7 +4004,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
 
       expect(result).toEqual({
         functions: [
-          ['enumObject', enumObject],
+          ['numberEnumObject', enumObject],
           ['optional', undefined],
         ],
         consts: [],
@@ -7336,6 +7337,29 @@ describe('generateZodValidationSchemaDefinition`', () => {
     expect(regexpConst).toContain(String.raw`new RegExp('^(0|[1-9]\\d*)$')`);
   });
 
+  it.each([
+    [String.raw`^https:\/\/`, String.raw`new RegExp('^https:\\/\\/')`],
+    ['^/', "new RegExp('^/')"],
+    ['/v1', "new RegExp('/v1')"],
+    ['/^[a-z]+$/', "new RegExp('^[a-z]+$')"],
+  ])(
+    'strips only the slashes that delimit the pattern %s',
+    (pattern, regexp) => {
+      for (const format of [undefined, 'link']) {
+        const { consts } = generateZodValidationSchemaDefinition(
+          { type: 'string', pattern, ...(format && { format }) },
+          createTestContextSpec(),
+          'link',
+          false,
+          true,
+          { required: true },
+        );
+
+        expect(consts).toEqual([`export const linkRegExp = ${regexp};\n`]);
+      }
+    },
+  );
+
   it('adds the u flag when a pattern uses a Unicode property escape (#3841)', () => {
     const schema: OpenApiSchemaObject = {
       type: 'string',
@@ -8912,6 +8936,40 @@ const arrayQueryApiSchema = createTestGeneratorOptions({
   },
 });
 describe('generatePartOfSchemaGenerateZod', () => {
+  it('reads a QUERY operation from the path item', async () => {
+    const options = structuredClone(basicApiSchema);
+    const cats: OpenApiPathItemObject | undefined =
+      options.context.spec.paths?.['/cats'];
+    if (cats) {
+      cats.query = cats.post;
+      delete cats.post;
+    }
+    const all = {
+      param: true,
+      query: true,
+      header: true,
+      body: true,
+      response: true,
+    };
+    const verbOptions = createTestGeneratorVerbOptions({
+      pathRoute: '/cats',
+      verb: 'query',
+      operationName: 'test',
+      typeName: 'test',
+      override: { zod: { generate: all } },
+    });
+    const { implementation } = await generateZod(
+      verbOptions,
+      options,
+      testOutput,
+    );
+
+    expect(implementation).toContain('export const TestParams = zod.object(');
+    expect(implementation).toContain('export const TestBody = zod.object(');
+    expect(implementation).toContain('export const TestResponse = zod.object(');
+    expect(isObjectResponseSchema(verbOptions, options.context)).toBe(true);
+  });
+
   it('Default Config', async () => {
     const result = await generateZod(
       createTestGeneratorVerbOptions({
@@ -11051,6 +11109,53 @@ describe('generateZodWithMultiTypeArray', () => {
       'zod.union([zod.string(),zod.number(),zod.boolean()]).nullable()',
     );
   });
+
+  it.each([
+    [{ type: ['null'] }, true, 'zod.null()'],
+    [{ type: ['null'] }, false, 'zod.null().optional()'],
+    [{ type: ['null'], default: null }, false, 'zod.null().default(idDefault)'],
+    [
+      { type: 'array', items: { type: ['null'] } },
+      true,
+      'zod.array(zod.null())',
+    ],
+    // Swashbuckle writes a nullable `$ref` this way.
+    [
+      { type: ['null'], oneOf: [{ type: 'string' }] },
+      true,
+      'zod.string().nullable()',
+    ],
+    [
+      { type: ['null'], oneOf: [{ type: 'string' }] },
+      false,
+      'zod.string().nullish()',
+    ],
+  ])(
+    "generates a schema for `type: ['null']`: %j, required %s",
+    (schema, required, expected) => {
+      const context = createTestContextSpec();
+      for (const isZodV4 of [true, false]) {
+        const result = generateZodValidationSchemaDefinition(
+          schema as OpenApiSchemaObject,
+          context,
+          'id',
+          false,
+          isZodV4,
+          { required },
+        );
+
+        expect(
+          parseZodValidationSchemaDefinition(
+            result,
+            context,
+            false,
+            false,
+            isZodV4,
+          ).zod,
+        ).toBe(expected);
+      }
+    },
+  );
 
   it.each([
     [
@@ -15186,13 +15291,16 @@ describe('$dynamicRef / $dynamicAnchor', () => {
     },
   };
 
-  function makeApiSchema(paths: OpenApiDocument['paths']) {
+  function makeApiSchema(
+    paths: OpenApiDocument['paths'],
+    schemas = petstoreComponents,
+  ) {
     return createTestGeneratorOptions({
       pathRoute: Object.keys(paths ?? {})[0] ?? '/',
       context: {
         spec: {
           paths,
-          components: { schemas: petstoreComponents },
+          components: { schemas },
         },
         output: {
           propertySortOrder: PropertySortOrder.ALPHABETICAL,
@@ -15774,6 +15882,67 @@ describe('$dynamicRef / $dynamicAnchor', () => {
       expect(result.implementation).toContain('"playmates"');
     });
 
+    it('validates array items bound by a $ref sibling in a response alias', async () => {
+      const spec = makeApiSchema(
+        {
+          '/pets': {
+            get: {
+              operationId: 'listPets',
+              responses: {
+                '200': {
+                  description: 'OK',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/PaginatedPets' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        {
+          Pet: {
+            type: 'object',
+            required: ['id'],
+            properties: { id: { type: 'integer' } },
+          },
+          Page: {
+            $defs: { itemType: { $dynamicAnchor: 'itemType', not: {} } },
+            type: 'object',
+            properties: {
+              items: { type: 'array', items: { $dynamicRef: '#itemType' } },
+            },
+          },
+          PaginatedPets: {
+            $ref: '#/components/schemas/Page',
+            $defs: {
+              itemType: {
+                $dynamicAnchor: 'itemType',
+                $ref: '#/components/schemas/Pet',
+              },
+            },
+          },
+        },
+      );
+
+      const result = await generateZod(
+        createTestGeneratorVerbOptions({
+          pathRoute: '/pets',
+          verb: 'get',
+          operationName: 'listPets',
+          typeName: 'listPets',
+          override: { zod: makeZodOverride() },
+        }),
+        spec,
+        testOutput,
+      );
+
+      expect(result.implementation).toContain(
+        '"items": zod.array(zod.object({\n  "id": zod.int()\n}))',
+      );
+    });
+
     it('emits zod.unknown() for missing anchor', async () => {
       const baseContext = createTestContextSpec({
         output: {
@@ -16321,6 +16490,22 @@ describe('discriminated unions (#1907, #2085)', () => {
     const result = render(catDogUnion);
     expect(result).toContain("zod.discriminatedUnion('type', [");
     expect(result).not.toContain('zod.union(');
+  });
+
+  it('keeps a plain union when a discriminator lists only objects (#4997)', () => {
+    const result = render({
+      ...catDogUnion,
+      oneOf: [
+        ...catDogBranches,
+        {
+          type: 'object',
+          properties: { type: { type: 'object', enum: [{}] } },
+          required: ['type'],
+        },
+      ],
+    });
+    expect(result).toContain('zod.union([');
+    expect(result).not.toContain('zod.discriminatedUnion');
   });
 
   it('supports anyOf discriminators, not just oneOf', () => {
@@ -18651,7 +18836,19 @@ describe('oneOf as zod.xor', () => {
     ).toContain('zod.xor([');
   });
 
+  it('demotes a branch whose enum of objects is left out', () => {
+    expect(
+      render(
+        { oneOf: [{ type: 'string' }, { type: 'object', enum: [{}] }] },
+        true,
+      ),
+    ).toContain('zod.union([');
+  });
+
   it('keeps zod.xor for an empty `not`, which renders as zod.never()', () => {
+    expect(
+      render({ oneOf: [{ type: 'string' }, { not: {}, enum: [{}] }] }, true),
+    ).toBe('zod.xor([zod.string(),zod.never()])');
     expect(render({ oneOf: [{ type: 'string' }, { not: {} }] }, true)).toBe(
       'zod.xor([zod.string(),zod.never()])',
     );
@@ -19099,6 +19296,39 @@ describe.each([
       expect(render({ type: 'string', enum: ['a', 'b'], const: 'a' })).toBe(
         `${pure}zod.enum(['a'])`,
       );
+    });
+
+    it('checks the type when an enum lists only objects (#4997)', () => {
+      expect(render({ type: 'boolean', enum: [{}] })).toBe(
+        `${pure}zod.boolean()`,
+      );
+      expect(render({ enum: [{}] })).toBe(`${pure}zod.unknown()`);
+      expect(
+        render({
+          type: 'object',
+          properties: { a: { type: 'string' } },
+          required: ['a'],
+          enum: [{ a: 'x' }],
+        }),
+      ).toBe(
+        render({
+          type: 'object',
+          properties: { a: { type: 'string' } },
+          required: ['a'],
+        }),
+      );
+    });
+
+    it('checks the type when an object const goes with an enum of objects', () => {
+      const object = render({ type: 'object' });
+      expect(render({ type: 'object', const: {}, enum: [{}] })).toBe(object);
+      expect(render({ type: 'object', const: 'a', enum: [{}] })).toBe(
+        `${pure}zod.never()`,
+      );
+    });
+
+    it('emits never for an empty enum (#4997)', () => {
+      expect(render({ type: 'string', enum: [] })).toBe(`${pure}zod.never()`);
     });
 
     it('emits never when const conflicts with enum or when a schema is unsatisfiable', () => {

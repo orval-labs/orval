@@ -105,4 +105,48 @@ describe('getProps', () => {
     expect(props[0].implementation).toContain('version = null');
     expect(props[0].implementation).toContain('}: ListPetsPathParameters = {}');
   });
+
+  it('applies defaultDecode to named path parameter defaults (#5046)', () => {
+    const context = createTestContextSpec({
+      output: {
+        optionsParamRequired: false,
+        allParamsOptional: false,
+      },
+      override: {
+        useNamedParameters: true,
+      },
+    });
+
+    const props = getProps({
+      context,
+      operationName: 'putA',
+      params: [
+        {
+          name: 'price',
+          definition: 'price?: Money',
+          implementation: "price: Money = decodeMoney('100')",
+          default: '100',
+          defaultDecode: 'decodeMoney',
+          required: true,
+          imports: [{ name: 'Money' }],
+        },
+        {
+          name: 'discount',
+          definition: 'discount?: Money',
+          implementation: "discount: Money = ((v) => new Money(v))('5')",
+          default: '5',
+          defaultDecode: '(v) => new Money(v)',
+          required: true,
+          imports: [{ name: 'Money' }],
+        },
+      ],
+      body: createTestGeneratorVerbOptions().body,
+    });
+
+    expect(props).toHaveLength(1);
+    expect(props[0].type).toBe('namedPathParams');
+    expect(props[0].implementation).toBe(
+      "{ price = decodeMoney('100'), discount = ((v) => new Money(v))('5') }: PutAPathParameters = {}",
+    );
+  });
 });

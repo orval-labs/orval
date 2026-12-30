@@ -240,13 +240,17 @@ export function listMultiContentResource(
 ): HttpResourceRef<ItemOutput[] | undefined>;
 export function listMultiContentResource(
   accept: 'text/plain',
-  options?: OrvalHttpResourceOptions<string, string, true>,
+  options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
+export function listMultiContentResource(
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<ItemOutput[], unknown, true>,
+): HttpResourceRef<ItemOutput[] | undefined>;
 export function listMultiContentResource(
   accept: ListMultiContentAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemOutput[], unknown, true>
-    | OrvalHttpResourceOptions<string, string, true>,
+    | OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<ItemOutput[] | string | undefined> {
   const buildRequest = (): HttpResourceRequest | undefined => {
     const request = `/multi-content`;
@@ -268,7 +272,7 @@ export function listMultiContentResource(
     return httpResource.text<string>(buildRequest, {
       debugName: 'listMultiContent',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<string, string, true>);
+    } as unknown as OrvalHttpResourceOptions<string, string, false>);
   }
 
   return httpResource<ItemOutput[]>(buildRequest, {
@@ -285,7 +289,7 @@ export type GetItemResourceResult = NonNullable<ItemOutput>;
 export type ListMultiContentResourceResult = NonNullable<ItemOutput[] | string>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

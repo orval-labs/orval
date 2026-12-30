@@ -25,6 +25,7 @@ await describeApiGenerationSnapshots({
     generated('mcp'),
     generated('mock'),
     generated('multi-files'),
+    generated('pinia-colada'),
     generated('react-query'),
     generated('runtime-validation'),
     generated('solid-query'),
@@ -136,15 +137,13 @@ test('angular issue-3326 keeps the default filter type-safe (no passthrough)', a
 });
 
 test('angular issue-3326 passes object params through to a paramsSerializer', async () => {
-  // With a paramsSerializer that can consume the raw object, the schema-
-  // declared object param survives the built-in filter via the passthrough
-  // set instead of being dropped. See #3326.
+  // A paramsSerializer gets the object param as it is, without the built-in
+  // filter. See #3326.
   const file = generated('angular', 'issue-3326-serializer', 'endpoints.ts');
   const content = await readFile(file, 'utf8');
 
-  expect(content).toContain('function filterParams(');
-  expect(content).toContain("new Set<string>(['filters'])");
-  expect(content).toContain('customParamsSerializer(');
+  expect(content).not.toContain('function filterParams(');
+  expect(content).toMatch(/customParamsSerializer\(\s*Object\.fromEntries\(/);
 });
 
 test('angular issue-3326 paramsFilter replaces the built-in filter', async () => {
@@ -242,7 +241,7 @@ test('angular issue-3712 still passes literal null to a configured paramsSeriali
   const file = generated('angular', 'issue-3712-serializer', 'endpoints.ts');
   const content = await readFile(file, 'utf8');
 
-  expect(content).toMatch(/new Set<string>\(\['cursor'\]\),\s*true,/);
+  expect(content).toMatch(/value === null && \['cursor'\]\.includes\(key\)/);
   expect(content).toContain('customParamsSerializer(');
 });
 

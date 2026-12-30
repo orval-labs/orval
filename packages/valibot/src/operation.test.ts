@@ -26,6 +26,7 @@ describe('operations', () => {
       requestBody,
       content,
       responses,
+      verb = 'get',
     }: {
       code?: string;
       contentType?: string;
@@ -34,6 +35,7 @@ describe('operations', () => {
       requestBody?: OpenApiRequestBodyObject;
       content?: OpenApiResponseObject['content'];
       responses?: Record<string, OpenApiResponseObject>;
+      verb?: 'get' | 'query';
     } = {},
   ) => {
     const context = createTestContextSpec({
@@ -41,7 +43,7 @@ describe('operations', () => {
         components: { schemas: components },
         paths: {
           '/pets': {
-            get: {
+            [verb]: {
               parameters,
               requestBody,
               responses: responses ?? {
@@ -58,7 +60,7 @@ describe('operations', () => {
     const { implementation } = await generateValibot(
       {
         typeName: 'listPets',
-        verb: 'get',
+        verb,
         override: {
           ...context.output.override,
           valibot: {
@@ -97,6 +99,21 @@ describe('operations', () => {
     expect(await run({ type: 'string' })).toContain(
       'export const ListPetsResponse = v.string()',
     );
+  });
+
+  it('reads a QUERY operation from the path item', async () => {
+    const implementation = await run(
+      { type: 'string' },
+      {
+        verb: 'query',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'number' } } },
+        },
+      },
+    );
+    expect(implementation).toContain('export const ListPetsBody = v.number()');
+    expect(implementation).toContain('ListPetsResponse = v.string()');
   });
 
   it('validates a +json vendor type and a 201 response', async () => {

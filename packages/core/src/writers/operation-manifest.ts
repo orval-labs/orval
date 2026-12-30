@@ -458,10 +458,7 @@ export function buildOperationManifest(
     const renderedTypes = renderTypes(types);
     // A body with readOnly props is typed `NonReadonly<T>`, a helper each
     // generated file declares locally rather than exports, so declare it here too.
-    const helperTypes = generateOrvalHelperTypes(
-      renderedTypes,
-      output.override.useReadonlyArrays,
-    );
+    const helperTypes = generateOrvalHelperTypes(renderedTypes, context);
     implementation += `${helperTypes ? `\n${helperTypes.trimEnd()}\n` : ''}\n${renderedTypes}`;
   }
 

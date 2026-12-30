@@ -9,6 +9,7 @@ import {
   type GeneratorMutator,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   type GetterParams,
   type GetterProp,
   type GetterProps,
@@ -19,6 +20,7 @@ import {
   jsDoc,
   OutputHttpClient,
   pascal,
+  resolveErrorSchemaAlias,
   stringify,
   type SwrOptions,
   toObjectString,
@@ -671,7 +673,7 @@ export const ${swrKeyFnName} = (${queryKeyProps}) => [\`${route}\`${
       if (!Array.isArray(responseData) && !(typeof responseData === 'object' && 'data' in responseData)) return null
     }
 
-    return [\`${route}\`${queryParams ? ', ...(params ? [{...params,page}]: [{page}])' : ''}${
+    return [\`${route}\`${queryParams ? ', params ? {...params,page} : {page}' : ''}${
       body.implementation ? `, ${body.implementation}` : ''
     }] as const;
   }
@@ -751,6 +753,7 @@ export const ${swrKeyFnName} = (${queryKeyProps}) => [\`${route}\`${
       override.fetch.includeHttpResponseReturnType,
       typeName,
       mutator,
+      getGlobalTypeNames(context).promise,
     );
     const swrMutationFetcherOptionType = getSwrMutationFetcherOptionType(
       httpClient,
@@ -952,7 +955,10 @@ export const generateSwr: ClientBuilder = (verbOptions, options) => {
       }
     : verbOptions;
 
-  const imports = generateVerbImports(normalizedVerbOptions);
+  const imports = generateVerbImports(
+    normalizedVerbOptions,
+    resolveErrorSchemaAlias(options.context),
+  );
   const functionImplementation = generateSwrRequestFunction(
     normalizedVerbOptions,
     options,

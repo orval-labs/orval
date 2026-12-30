@@ -325,6 +325,18 @@ export default defineConfig({
       target: '../specifications/bigint-json.yaml',
     },
   },
+  mixedJsonBinaryBody: {
+    output: {
+      target: '../generated/fetch/mixed-json-binary-body/endpoints.ts',
+      schemas: '../generated/fetch/mixed-json-binary-body/model',
+      client: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/mixed-json-binary-body.yaml',
+    },
+  },
   typedHeaderParametersShared: {
     output: {
       target: '../generated/fetch/typed-header-parameters-shared/endpoints.ts',
@@ -1857,6 +1869,20 @@ export default defineConfig({
     },
     input: {
       target: '../specifications/issue-4855-reserved-param-names.yaml',
+    },
+  },
+  // Schemas named `Promise`, `Record` and `Blob` next to the built-ins (#5001).
+  schemasNamedLikeGlobals: {
+    output: {
+      target: '../generated/fetch/schemas-named-like-globals/endpoints.ts',
+      client: 'fetch',
+      mock: { generators: [{ type: 'msw' }] },
+      override: { mock: { required: true, nonNullable: true } },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/schemas-named-like-globals.yaml',
     },
   },
 });

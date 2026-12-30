@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { generateDependencyImports } from '../generators';
+import { getGlobalTypeNames, qualifyTemplate } from '../getters/scalar';
 import type {
   ContextSpec,
   GeneratorImport,
@@ -15,6 +16,7 @@ import {
 } from '../utils';
 import { writeGeneratedFile } from './file';
 import { generateImportsForBuilder } from './generate-imports-for-builder';
+import { generateOrvalHelperTypes } from './implementation-parts';
 import { getFakerEntry, getMockDir } from './mock-utils';
 import {
   getManifestOperations,
@@ -122,25 +124,25 @@ export function getFixtureRoutes(
   );
 }
 
-const renderRoutes = (routes: FixtureRouteEntry[]) => {
+const renderRoutes = (routes: FixtureRouteEntry[], record: string) => {
   const lines = routes.map(
     ({ route, operation, mock, status, seed }) =>
       `  ${JSON.stringify(route)}: { operation: ${JSON.stringify(operation)}, mock: ${mock ?? 'null'}, status: ${status}, seed: ${seed} },`,
   );
-  return `const routes: Record<string, { operation: string; mock: (() => unknown) | null; status: number; seed: number }> = {
+  return `const routes: ${record}<string, { operation: string; mock: (() => unknown) | null; status: number; seed: number }> = {
 ${lines.join('\n')}
 };
 `;
 };
 
-const renderTypes = (routes: FixtureRouteEntry[]) => {
+const renderTypes = (routes: FixtureRouteEntry[], record: string) => {
   const lines = routes.map(
     (entry) =>
       `  ${JSON.stringify(entry.route)}: {\n` +
       `    operation: ${JSON.stringify(entry.operation)};\n` +
       `    method: ${JSON.stringify(entry.method)};\n` +
       `    path: ${JSON.stringify(entry.path)};\n` +
-      `    params: ${entry.params.length > 0 ? `{ ${entry.params.map((key) => `${JSON.stringify(key)}: string`).join('; ')} }` : 'Record<string, never>'};\n` +
+      `    params: ${entry.params.length > 0 ? `{ ${entry.params.map((key) => `${JSON.stringify(key)}: string`).join('; ')} }` : `${record}<string, never>`};\n` +
       `    pathParams: ${entry.pathParams};\n` +
       `    query: ${entry.query};\n` +
       `    body: ${entry.body};\n` +
@@ -727,7 +729,11 @@ export function buildFixtures(
   const locale = getFakerEntry(output.mock)?.locale;
   const mocks = routes.flatMap(({ mock }) => (mock ? [mock] : []));
 
-  const implementation = `${renderRoutes(routes)}\n${renderTypes(routes)}${HELPERS}`;
+  const context = { spec: builder.spec, output };
+  const { record } = getGlobalTypeNames(context);
+  const renderedTypes = renderTypes(routes, record);
+  const helperTypes = generateOrvalHelperTypes(renderedTypes, context);
+  const implementation = `${renderRoutes(routes, record)}\n${helperTypes ? `\n${helperTypes.trimEnd()}\n` : ''}${renderedTypes}${qualifyTemplate(HELPERS, context)}`;
   const typeImports = generateDependencyImports(
     implementation,
     generateImportsForBuilder(

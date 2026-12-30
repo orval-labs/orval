@@ -5,6 +5,7 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   OpenApiParameterObject,
+  OpenApiPathItemObject,
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '@orval/core';
@@ -204,6 +205,35 @@ describe('generateSolidStart — query string serialization', () => {
     );
     expect(implementation).toContain('value.forEach((v) => {');
     expect(implementation).toContain('normalizedParams.append(key,');
+  });
+
+  it('reads the parameters of a QUERY operation', async () => {
+    const context = createTestContextSpec({
+      spec: {
+        paths: {
+          '/pets': {
+            query: {
+              parameters: [
+                {
+                  name: 'country',
+                  in: 'query',
+                  explode: true,
+                  schema: { type: 'array', items: { type: 'string' } },
+                },
+              ],
+              responses: { '200': { description: 'OK' } },
+            },
+          } as OpenApiPathItemObject,
+        },
+      },
+    });
+
+    const implementation = await generateImplementation(
+      makeVerbOptions({ verb: Verbs.QUERY, queryParams: STUB_QUERY_PARAMS }),
+      makeOptions(context),
+    );
+
+    expect(implementation).toContain('const explodeParameters = ["country"]');
   });
 
   it('does NOT generate explode logic for an array param with explode:false', async () => {
@@ -1270,6 +1300,66 @@ describe('generateSolidStart — form bodies', () => {
     },
   );
 
+  it('sends a body that is binary for some media types as a Blob or as JSON', async () => {
+    const body = {
+      contentType: '',
+      definition: 'CreatePetBodyOne | Blob',
+      isBlob: true,
+      nonBlobBody: {
+        contentType: 'application/json',
+        definition: 'CreatePetBodyOne',
+      },
+    };
+    const contentType =
+      "createPetBody instanceof Blob ? {} : { 'Content-Type': 'application/json' }";
+
+    const implementation = await generateCreatePet(body);
+
+    expect(implementation).toContain(
+      'body: createPetBody instanceof Blob ? createPetBody : JSON.stringify(createPetBody)',
+    );
+    expect(implementation).toContain(`headers: ${contentType}`);
+    expect(await generateCreatePet(body, { headers: headerParams })).toContain(
+      `{ ...(${contentType}), ...requestHeaders }`,
+    );
+  });
+
+  it('names the JSON type of a body that is binary for some media types', async () => {
+    const implementation = await generateCreatePet({
+      contentType: '',
+      definition: 'CreatePetBodyOne | Blob',
+      isBlob: true,
+      nonBlobBody: {
+        contentType: 'application/vnd.api+json',
+        definition: 'CreatePetBodyOne',
+      },
+    });
+
+    expect(implementation).toContain(
+      "headers: createPetBody instanceof Blob ? {} : { 'Content-Type': 'application/vnd.api+json' }",
+    );
+  });
+
+  it('sends a text as it is when a body can be text, JSON or binary', async () => {
+    const implementation = await generateCreatePet({
+      contentType: '',
+      definition: 'CreatePetBodyOne | string | Blob',
+      isBlob: true,
+      nonBlobBody: {
+        contentType: '',
+        definition: 'CreatePetBodyOne | string',
+        rawString: true,
+      },
+    });
+
+    expect(implementation).toContain(
+      "body: createPetBody instanceof Blob || typeof createPetBody === 'string' ? createPetBody : JSON.stringify(createPetBody)",
+    );
+    expect(implementation).toContain(
+      "headers: createPetBody instanceof Blob || typeof createPetBody === 'string' ? {} : { 'Content-Type': 'application/json' }",
+    );
+  });
+
   it('defaults to the Content-Type of a raw body when header params are present', async () => {
     const implementation = await generateCreatePet(
       {
@@ -1604,6 +1694,23 @@ describe('generateSolidStart — response body parsing', () => {
     expect(implementation).not.toContain('JSON.parse');
   });
 
+  it.each(['Tick', '(number | string | boolean)[]'])(
+    'asserts the text of an event stream to its item type %s (#5005)',
+    async (value) => {
+      const implementation = await generate({
+        definition: { success: value, errors: '' },
+        contentTypes: ['text/event-stream'],
+        types: {
+          success: [{ key: '200', value, contentType: 'text/event-stream' }],
+        },
+      });
+
+      expect(implementation).toContain(
+        `return (responseBody ? responseBody : undefined) as unknown as ${value};`,
+      );
+    },
+  );
+
   it('parses JSON by the response Content-Type when text is also possible', async () => {
     const implementation = await generate({
       definition: { success: 'Pet | string', errors: '' },
@@ -1664,7 +1771,9 @@ describe('generateSolidStart — response body parsing', () => {
       'if ([204, 205, 304].includes(response.status)) {',
     );
     expect(noContent).toBeGreaterThan(-1);
-    expect(implementation).toContain('return undefined as Blob | void;');
+    expect(implementation).toContain(
+      'return undefined as unknown as Blob | void;',
+    );
     expect(noContent).toBeLessThan(implementation.indexOf('response.blob()'));
   });
 
@@ -1714,7 +1823,7 @@ describe('generateSolidStart — response body parsing', () => {
       "if (!(response.headers.get('content-type')?.toLowerCase().startsWith('text/'))) {",
     );
     expect(implementation).toContain(
-      'return (responseBody ? responseBody : undefined) as string | Blob;',
+      'return (responseBody ? responseBody : undefined) as unknown as string | Blob;',
     );
   });
 

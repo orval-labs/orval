@@ -60,6 +60,26 @@ describe('imports generator helpers', () => {
       });
     });
 
+    it('uses a custom errorAlias when ErrorSchema would collide (#4975)', () => {
+      const verbOptions = createTestGeneratorVerbOptions({
+        response: {
+          imports: [{ name: 'Error', values: true }],
+        },
+        body: {
+          imports: [],
+        },
+      });
+
+      const result = generateVerbImports(verbOptions, 'ErrorSchema2');
+
+      expect(result).toContainEqual({ name: 'Error', values: undefined });
+      expect(result).toContainEqual({
+        name: 'Error',
+        alias: 'ErrorSchema2',
+        values: true,
+      });
+    });
+
     it('does not re-alias Error when it already has an alias or is type-only', () => {
       const verbOptions = createTestGeneratorVerbOptions({
         response: {
@@ -347,6 +367,62 @@ export type MyError = Error;
       expect(result).not.toMatch(/import (type )?Foo/);
     });
 
+    it('does not import names that appear only in a URL, comment or string', () => {
+      const result = generateDependencyImports(
+        [
+          '// map computed Signal',
+          "export const get = () => fetch('/HttpParams/HttpContext/map');",
+          'export const label = "computed Signal";',
+          'export const path = `/computed/${id}`;',
+        ].join('\n'),
+        [
+          {
+            dependency: '@angular/common/http',
+            exports: [{ name: 'HttpParams' }, { name: 'HttpContext' }],
+          },
+          { dependency: 'rxjs', exports: [{ name: 'map', values: true }] },
+          {
+            dependency: 'vue',
+            exports: [{ name: 'computed', values: true }, { name: 'Signal' }],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toBe('');
+    });
+
+    it('imports a name used in a template expression', () => {
+      const result = generateDependencyImports(
+        'export const get = (id: string) => `/pets/${encode(id)}`;',
+        [
+          {
+            dependency: './encode',
+            exports: [{ name: 'encode', values: true }],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("from './encode'");
+    });
+
+    it('imports a name used after a regex literal in a for-of head', () => {
+      const result = generateDependencyImports(
+        'for (const x of /["]/.source) { Foo(); } const re = /"/;',
+        [{ dependency: './foo', exports: [{ name: 'Foo', values: true }] }],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("from './foo'");
+    });
+
     it('binds a default import with an empty alias under its name', () => {
       const result = generateDependencyImports(
         'new Foo();',
@@ -510,6 +586,41 @@ export type MyError = Error;
           mutators: [{ ...mutator, name: 'rialiser' }],
           implementation:
             'export const getPets = (params) => sérialiser(params);',
+        }),
+      ).toBe('');
+    });
+
+    it('emits an aliased import and matches the alias in implementation', () => {
+      const named = {
+        ...makeMutator('./helpers'),
+        name: 'applyOrvalRequestExtension',
+        localAlias: 'applyOrvalRequestExtension2',
+      };
+      const defaultMutator = {
+        ...makeMutator('./default-helper'),
+        name: 'applyOrvalRequestExtension',
+        localAlias: 'applyOrvalRequestExtension2',
+        default: true,
+      };
+
+      expect(
+        generateMutatorImports({
+          mutators: [named],
+          implementation: 'applyOrvalRequestExtension2(req);',
+        }),
+      ).toBe(
+        "import { applyOrvalRequestExtension as applyOrvalRequestExtension2 } from './helpers';\n",
+      );
+      expect(
+        generateMutatorImports({
+          mutators: [defaultMutator],
+          implementation: 'applyOrvalRequestExtension2(req);',
+        }),
+      ).toBe("import applyOrvalRequestExtension2 from './default-helper';\n");
+      expect(
+        generateMutatorImports({
+          mutators: [named],
+          implementation: 'applyOrvalRequestExtension(req);',
         }),
       ).toBe('');
     });

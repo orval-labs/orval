@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -21,6 +22,7 @@ import {
   OutputMockType,
   type OutputMode,
   type OutputOptions,
+  type OverrideOutput,
   setLogLevel,
   setProjectName,
   withGeneratedFileCheck,
@@ -373,6 +375,113 @@ const QUERY_METHOD_SPEC = {
 const createTempWorkspace = async () => {
   return mkdtemp(path.join(os.tmpdir(), 'orval-gen-spec-'));
 };
+
+it.each([
+  ['both', true],
+  ['both', false],
+  ['httpResource', true],
+] as const)(
+  'avoids path argument collisions in the %s client (named: %s)',
+  async (retrievalClient, useNamedParameters) => {
+    const workspace = await createTempWorkspace();
+    const money = { name: 'Money', importPath: './money' };
+    const amount = { type: 'string', format: 'decimal' } as const;
+    const text = { type: 'string' } as const;
+    const responses = { 200: { description: 'OK' } };
+    const spec: OpenApiDocument = {
+      openapi: '3.0.3',
+      info: { title: 'Prices', version: '1' },
+      paths: {
+        '/prices/{headers}/{headers2}/{encodedParams}/{filterParams}': {
+          parameters: [
+            { in: 'path', name: 'headers', required: true, schema: text },
+            { in: 'path', name: 'headers2', required: true, schema: text },
+            { in: 'path', name: 'filterParams', required: true, schema: text },
+            {
+              in: 'path',
+              name: 'encodedParams',
+              required: true,
+              schema: amount,
+            },
+          ],
+          get: {
+            operationId: 'readPrice',
+            parameters: [
+              { in: 'header', name: 'X-Tenant', schema: text },
+              { in: 'query', name: 'min', schema: amount },
+            ],
+            responses,
+          },
+          post: { operationId: 'savePrice', responses },
+        },
+      },
+    };
+    try {
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            client: 'angular',
+            target: './api.ts',
+            mode: 'split',
+            baseUrl: {
+              runtime: 'filterParams2',
+              imports: [{ name: 'filterParams2', importPath: './config' }],
+            },
+            headers: true,
+            override: {
+              angular: { retrievalClient },
+              useNamedParameters,
+              requestOptions: false,
+              formatType: {
+                decimal: {
+                  type: 'Money',
+                  import: money,
+                  encode: 'Money.encode',
+                  encodeImport: money,
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const read = (file: string) =>
+        fs.readFileSync(path.join(workspace, file), 'utf8');
+      const service = read('api.service.ts');
+      const resource =
+        retrievalClient === 'both' ? read('api.resource.ts') : service;
+      expect(resource).toContain('${filterParams2}/prices/');
+      if (retrievalClient === 'both') {
+        expect(resource).toMatch(/import \{\s*Money\s*\} from '\.\/money'/);
+        expect(service).toContain(
+          'const filteredParams = filterParams(encodedParams,',
+        );
+        expect(service).toContain(
+          useNamedParameters
+            ? '{ headers: headers3, headers2, encodedParams: encodedParams2, filterParams: filterParams3 }: ReadPricePathParameters'
+            : 'filterParams3: string',
+        );
+        expect(service).toContain(
+          '${filterParams2}/prices/${headers3}/${headers2}/${Money.encode(encodedParams2)}/${filterParams3}',
+        );
+      }
+      if (useNamedParameters) {
+        expect(resource).toMatch(/pathParams\(\w*\)\?\.headers\}/);
+        expect(resource).toMatch(
+          /Money\.encode\(pathParams\(\w*\)!\.encodedParams\)/,
+        );
+        expect(resource).toMatch(/pathParams\(\w*\)\?\.filterParams\}/);
+        expect(service).toContain(
+          '{ headers, headers2, encodedParams, filterParams }: SavePricePathParameters',
+        );
+      }
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  },
+);
 
 it('imports a formatType used only by inline models in single mode (#4739)', async () => {
   const workspace = await createTempWorkspace();
@@ -1860,7 +1969,7 @@ describe('generateSpec - per-operation mutators', () => {
       try {
         await outputFile(
           path.join(workspace, 'transport.ts'),
-          'export const petTransport = (config: { url: string }) => Promise.resolve(config.url);',
+          'export const petTransport = (config: { url: string }, _http?: unknown) => Promise.resolve(config.url);',
         );
         const options = await normalizeOptions(
           {
@@ -4237,6 +4346,258 @@ describe('generateSpec - zod schemas with a custom fileExtension', () => {
 });
 
 describe('generateSpec - zod schemas for shared responses and request bodies (#4316)', () => {
+  it.each(['inline', 'directory', 'collision'])(
+    'distinguishes reusable component aliases from duplicate declarations (%s)',
+    async (mode) => {
+      const workspace = await createTempWorkspace();
+      const json = (name: string) => ({
+        content: {
+          'application/json': {
+            schema: { $ref: `#/components/schemas/${name}` },
+          },
+        },
+      });
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                ...PETSTORE_SPEC,
+                components: {
+                  schemas: {
+                    ...PETSTORE_SPEC.components?.schemas,
+                    PetResponse: { type: 'string' },
+                    DataBody: { $ref: '#/components/schemas/Pet' },
+                    Bytes: { type: 'string', format: 'binary' },
+                  },
+                  responses: {
+                    Pet: {
+                      description: 'Pet',
+                      ...json(mode === 'collision' ? 'Pet' : 'PetResponse'),
+                    },
+                  },
+                  requestBodies: {
+                    Data: { $ref: '#/components/requestBodies/Shared' },
+                    Shared: json('DataBody'),
+                    Upload: { $ref: '#/components/requestBodies/Mixed' },
+                    Mixed: {
+                      content: {
+                        ...json('Pet').content,
+                        'application/octet-stream': {
+                          schema: { $ref: '#/components/schemas/Bytes' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            output: {
+              client: 'zod',
+              target: './api.ts',
+              schemas: mode === 'inline' ? undefined : './model',
+              override: { zod: { generateReusableSchemas: true } },
+            },
+          },
+          workspace,
+        );
+        if (mode === 'collision') {
+          await expect(generateSpec(workspace, options)).rejects.toThrow(
+            'both resolve to the export name "PetResponse"',
+          );
+          return;
+        }
+        await generateSpec(workspace, options);
+        const files = Object.values(await readFilesRecursively(workspace)).join(
+          '\n',
+        );
+        expect(
+          files.match(/export const PetResponse = zod\.string\(/g),
+        ).toHaveLength(1);
+        expect(files.match(/export const DataBody = Pet\b/g)).toHaveLength(1);
+        expect(files).toContain('UploadBody = zod.union([Bytes,Pet])');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([
+    { generateReusableSchemas: false, schema: undefined, binary: false },
+    { generateReusableSchemas: true, schema: undefined, binary: false },
+    { generateReusableSchemas: true, schema: {}, binary: false },
+    { generateReusableSchemas: false, schema: undefined, binary: true },
+    { generateReusableSchemas: true, schema: {}, binary: true },
+    { generateReusableSchemas: true, schema: { title: 'File' }, binary: true },
+  ])(
+    'matches component exports and MSW body types (binary: $binary, reusable: $generateReusableSchemas, schema: $schema)',
+    async ({ generateReusableSchemas, schema, binary }) => {
+      const workspace = await createTempWorkspace();
+      const contentType = binary
+        ? 'application/octet-stream'
+        : 'application/json';
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                ...PETSTORE_SPEC,
+                paths: {
+                  '/pets': {
+                    get: {
+                      operationId: 'downloadPets',
+                      responses: {
+                        '200': { $ref: '#/components/responses/Download' },
+                      },
+                    },
+                    post: {
+                      operationId: 'createPet',
+                      requestBody: { $ref: '#/components/requestBodies/Data' },
+                      responses: {
+                        '204': { $ref: '#/components/responses/Empty' },
+                      },
+                    },
+                    put: {
+                      operationId: 'uploadFile',
+                      requestBody: { $ref: '#/components/requestBodies/File' },
+                      responses: { '204': { description: 'Uploaded' } },
+                    },
+                    patch: {
+                      operationId: 'uploadTemplate',
+                      requestBody: {
+                        $ref: '#/components/requestBodies/Template',
+                      },
+                      responses: { '204': { description: 'Uploaded' } },
+                    },
+                  },
+                },
+                components: {
+                  schemas: {
+                    FileBody: {},
+                    Bytes: { type: 'string', format: 'binary' },
+                    Attachment: {
+                      $ref: '#/components/schemas/FileBody',
+                      description: 'Attachment',
+                    },
+                  },
+                  requestBodies: {
+                    Data: { content: { [contentType]: { schema } } },
+                    File: {
+                      content: {
+                        'image/png': {},
+                        'application/octet-stream': {
+                          schema: { $ref: '#/components/schemas/FileBody' },
+                        },
+                        'application/pdf': {
+                          schema: { $ref: '#/components/schemas/Bytes' },
+                        },
+                      },
+                    },
+                    Template: {
+                      required: true,
+                      content: {
+                        'image/png': {},
+                        'application/octet-stream': {
+                          schema: {
+                            $ref: '#/components/schemas/Attachment',
+                            default: 'sample',
+                          },
+                        },
+                        'application/pdf': { schema: { default: 'alternate' } },
+                      },
+                    },
+                    Upload: { $ref: '#/components/requestBodies/Mixed' },
+                    Mixed: {
+                      content: {
+                        'application/json': { schema: { type: 'object' } },
+                        'image/png': {},
+                      },
+                    },
+                  },
+                  responses: {
+                    Empty: { description: 'No content' },
+                    Download: {
+                      description: 'File',
+                      content: { 'application/octet-stream': { schema } },
+                    },
+                    Fallback: {
+                      description: 'File with a default value',
+                      content: {
+                        'application/octet-stream': {
+                          schema: { default: 'sample' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            output: {
+              client: 'fetch',
+              target: './api.ts',
+              mode: 'tags-operations-split',
+              schemas: { type: 'zod', path: './model' },
+              mock: true,
+              override: {
+                fetch: { runtimeValidation: true },
+                zod: { generateReusableSchemas },
+              },
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const files = await readFilesRecursively(workspace);
+        for (const [file, name, validator] of [
+          ['emptyResponse', 'EmptyResponse', 'unknown()'],
+          ['downloadResponse', 'DownloadResponse', 'instanceof(Blob)'],
+          [
+            'fallbackResponse',
+            'FallbackResponse',
+            'union([zod.instanceof(Blob),zod.undefined().transform(',
+          ],
+          ['dataBody', 'DataBody', binary ? 'instanceof(Blob)' : 'unknown()'],
+        ]) {
+          const model = files[`model/${file}.zod.ts`];
+          expect(model).toContain(`export const ${name} = zod.${validator}`);
+          expect(model).toContain(
+            `export type ${name}Output = zod.output<typeof ${name}>`,
+          );
+        }
+        const template = files['model/templateBody.zod.ts'];
+        // The first matching union member supplies the default.
+        expect(template).toMatch(/`sample`.*`alternate`/s);
+        expect(template).toContain('zod.undefined().transform(');
+        expect(template).toContain(".describe('Attachment')");
+        expect(files['default/upload-template.msw.ts']).toContain(
+          "http.patch<PathParams, Blob>('*/pets'",
+        );
+        expect(files['model/uploadBody.zod.ts']).toContain(
+          'zod.union([zod.instanceof(Blob),',
+        );
+        const operation = files['default/create-pet.ts'];
+        expect(operation).toContain('EmptyResponse.parse(');
+        expect(operation).toMatch(
+          /import \{\s*EmptyResponse\s*\} from '\.\.\/model'/,
+        );
+        expect(files['default/create-pet.msw.ts']).toContain(
+          binary
+            ? "http.post<PathParams, DataBody>('*/pets'"
+            : "http.post('*/pets'",
+        );
+        expect(files['default/download-pets.faker.ts']).toContain('new Blob(');
+        const fileBody = files['model/fileBody.zod.ts'];
+        expect(fileBody.match(/export const FileBody =/g)).toHaveLength(1);
+        expect(fileBody).toContain('FileBody = zod.unknown()');
+        expect(files['default/upload-file.msw.ts']).toContain(
+          "http.put<PathParams, Blob>('*/pets'",
+        );
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('writes a zod schema for every shared component the client imports', async () => {
     const workspace = await createTempWorkspace();
     try {
@@ -4382,11 +4743,12 @@ describe('generateSpec - zod schemas for false content schemas (#4323)', () => {
   } as unknown as OpenApiDocument;
 
   it.each([
-    { mode: 'split' as const, schemasPath: './model' },
-    { mode: 'single' as const, schemasPath: './model.zod.ts' },
+    { mode: 'split' as const, schemasPath: './model', reusable: false },
+    { mode: 'single' as const, schemasPath: './model.zod.ts', reusable: false },
+    { mode: 'single' as const, schemasPath: './model.zod.ts', reusable: true },
   ])(
-    'writes zod.never() schemas in $mode mode',
-    async ({ mode, schemasPath }) => {
+    'writes zod.never() schemas in $mode mode (reusable: $reusable)',
+    async ({ mode, schemasPath, reusable }) => {
       const workspace = await createTempWorkspace();
       try {
         const options = await normalizeOptions(
@@ -4396,6 +4758,7 @@ describe('generateSpec - zod schemas for false content schemas (#4323)', () => {
               target: './endpoints.ts',
               client: 'fetch',
               schemas: { path: schemasPath, type: 'zod', mode },
+              override: { zod: { generateReusableSchemas: reusable } },
             },
           },
           workspace,
@@ -7959,6 +8322,114 @@ describe('generateSpec - colliding operation names (#2685)', () => {
   });
 });
 
+describe('generateSpec - content-type overrides on operations and tags (#4988)', () => {
+  const uploadOperation = (tag: string) => ({
+    tags: [tag],
+    requestBody: {
+      content: {
+        'application/json': {
+          schema: {
+            type: 'object' as const,
+            properties: { name: { type: 'string' as const } },
+          },
+        },
+        'multipart/form-data': {
+          schema: {
+            type: 'object' as const,
+            properties: {
+              file: { type: 'string' as const, format: 'binary' },
+            },
+          },
+        },
+      },
+    },
+    responses: { '204': { description: 'ok' } },
+  });
+
+  const generateEndpoints = async (override: OverrideOutput) => {
+    const workspace = await createTempWorkspace();
+
+    try {
+      const spec: OpenApiDocument = {
+        openapi: '3.1.0',
+        info: { title: 'Uploads', version: '1.0.0' },
+        paths: {
+          '/pets': {
+            post: { operationId: 'createPet', ...uploadOperation('pets') },
+          },
+          '/photos': {
+            post: { operationId: 'uploadPhoto', ...uploadOperation('photos') },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            target: './endpoints.ts',
+            schemas: './model',
+            client: 'fetch',
+            override,
+          },
+        },
+        workspace,
+      );
+
+      await generateSpec(workspace, options);
+
+      return await fs.promises.readFile(
+        path.join(workspace, 'endpoints.ts'),
+        'utf-8',
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  };
+
+  it('accepts both options on operation and tag overrides', async () => {
+    const content = await generateEndpoints({
+      operations: {
+        uploadPhoto: {
+          splitByContentType: true,
+          contentType: {
+            include: ['application/json', 'multipart/form-data'],
+          },
+        },
+      },
+      tags: {
+        pets: {
+          contentType: { include: ['application/json'] },
+          splitByContentType: false,
+        },
+      },
+    });
+
+    const declarations = [
+      ...content.matchAll(
+        /^export const (createPet\w*|uploadPhoto\w*) = async/gm,
+      ),
+    ].map(([, name]) => name);
+
+    expect(declarations).toEqual([
+      'createPet',
+      'uploadPhotoWithJson',
+      'uploadPhotoWithFormData',
+    ]);
+
+    const createPetStart = content.indexOf('export const createPet =');
+    const createPetEnd = content.indexOf(
+      'export const uploadPhotoWithJson =',
+      createPetStart,
+    );
+    const createPet = content.slice(createPetStart, createPetEnd);
+    expect(createPet).toMatch(
+      /export const createPet = async \(createPetBodyOne\?: CreatePetBodyOne/,
+    );
+    expect(createPet).toContain('jsonRequestOptions');
+    expect(createPet).not.toContain('new FormData()');
+  });
+});
+
 describe('generateSpec - infinite helpers colliding with an operation (#4828)', () => {
   const getOperation = (
     operationId: string,
@@ -8970,4 +9441,953 @@ describe('generateSpec - formatType plain string opt-out under useDatesTransform
       }
     },
   );
+
+  it.each<{
+    label: string;
+    client: 'angular' | 'fetch';
+    retrievalClient?: 'httpClient' | 'httpResource';
+  }>([
+    {
+      label: 'angular (httpResource)',
+      client: 'angular',
+      retrievalClient: 'httpResource',
+    },
+    {
+      label: 'angular (httpClient)',
+      client: 'angular',
+      retrievalClient: 'httpClient',
+    },
+    { label: 'fetch', client: 'fetch' },
+  ])(
+    'applies formatType decoder and imports it for named path parameter defaults in $label (#5046)',
+    async ({ client, retrievalClient }) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                openapi: '3.1.0',
+                info: { title: 'Named FormatType Defaults', version: '1.0.0' },
+                paths: {
+                  '/a/{price}': {
+                    get: {
+                      operationId: 'getA',
+                      parameters: [
+                        {
+                          name: 'price',
+                          in: 'path',
+                          required: true,
+                          schema: {
+                            type: 'string',
+                            format: 'money',
+                            default: '100',
+                          },
+                        },
+                      ],
+                      responses: {
+                        '200': {
+                          description: 'ok',
+                          content: {
+                            'application/json': {
+                              schema: { type: 'string' },
+                            },
+                          },
+                        },
+                      },
+                    },
+                    put: {
+                      operationId: 'putA',
+                      parameters: [
+                        {
+                          name: 'price',
+                          in: 'path',
+                          required: true,
+                          schema: {
+                            type: 'string',
+                            format: 'money',
+                            default: '100',
+                          },
+                        },
+                      ],
+                      responses: {
+                        '200': {
+                          description: 'ok',
+                          content: {
+                            'application/json': {
+                              schema: { type: 'string' },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            output: {
+              target: './endpoints.ts',
+              client,
+              override: {
+                useNamedParameters: true,
+                ...(retrievalClient
+                  ? { angular: { retrievalClient } }
+                  : undefined),
+                formatType: {
+                  money: {
+                    type: 'Money',
+                    import: { name: 'Money', importPath: './money' },
+                    decode: 'decodeMoney',
+                    decodeImport: {
+                      name: 'decodeMoney',
+                      importPath: './money',
+                    },
+                    encode: 'encodeMoney',
+                    encodeImport: {
+                      name: 'encodeMoney',
+                      importPath: './money',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          workspace,
+        );
+
+        await generateSpec(workspace, options);
+        const generated = await fs.promises.readFile(
+          path.join(workspace, 'endpoints.ts'),
+          'utf8',
+        );
+
+        expect(generated).toMatch(
+          /import\s*\{[^}]*\bdecodeMoney\b[^}]*\}\s*from\s*['"]\.\/money['"]/,
+        );
+        expect(generated).toContain(
+          "{ price = decodeMoney('100') }: PutAPathParameters = {}",
+        );
+        if (retrievalClient !== 'httpResource') {
+          expect(generated).toContain(
+            "{ price = decodeMoney('100') }: GetAPathParameters = {}",
+          );
+        }
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
+describe('generateSpec - warnings for unsupported OpenAPI features (#5008)', () => {
+  const unsupportedSpec = {
+    openapi: '3.2.0',
+    info: { title: 'Unsupported Features', version: '1.0.0' },
+    paths: {
+      '/documents/{id}': {
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+          { $ref: '#/components/parameters/PathSessionCookie' },
+          {
+            name: 'pathRawQuery',
+            in: 'querystring',
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { type: 'object' },
+              },
+            },
+          },
+        ],
+        get: {
+          operationId: 'getDocument',
+          parameters: [
+            { name: 'opTheme', in: 'cookie', schema: { type: 'string' } },
+            { $ref: '#/components/parameters/OpRawFilter' },
+          ],
+          responses: {
+            '200': {
+              description: 'ok',
+              content: {
+                'application/json': { schema: { type: 'string' } },
+              },
+            },
+          },
+        },
+        additionalOperations: {
+          COPY: {
+            operationId: 'copyDocument',
+            responses: { '204': { description: 'Copied' } },
+          },
+        },
+      },
+    },
+    components: {
+      parameters: {
+        PathSessionCookie: {
+          name: 'session_id',
+          in: 'cookie',
+          schema: { type: 'string' },
+        },
+        OpRawFilter: {
+          name: 'rawFilter',
+          in: 'querystring',
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: { type: 'object' },
+            },
+          },
+        },
+      },
+    },
+  } as unknown as OpenApiDocument;
+
+  it('warns once per occurrence for cookie, querystring, and additionalOperations while generating supported operations', async () => {
+    const workspace = await createTempWorkspace();
+    const warn = vi.fn<(event: { message: string }) => void>();
+    try {
+      const options = await normalizeOptions(
+        {
+          input: { target: unsupportedSpec },
+          output: {
+            target: './api.ts',
+            client: 'fetch',
+            headers: true,
+          },
+        },
+        workspace,
+      );
+      await withReporter({ ...noopReporter, warn }, () =>
+        generateSpec(workspace, options),
+      );
+      const content = await fs.promises.readFile(
+        path.join(workspace, 'api.ts'),
+        'utf8',
+      );
+
+      expect(content).toContain('export const getDocument = async');
+      expect(content).not.toContain('copyDocument');
+
+      const messages = warn.mock.calls.map(([event]) => event.message);
+      expect(messages).toHaveLength(5);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('in: cookie') &&
+            m.includes('session_id') &&
+            m.includes('GET /documents/{id}') &&
+            m.includes('getDocument'),
+        ),
+      ).toBe(true);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('in: querystring') &&
+            m.includes('pathRawQuery') &&
+            m.includes('GET /documents/{id}') &&
+            m.includes('getDocument'),
+        ),
+      ).toBe(true);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('in: cookie') &&
+            m.includes('opTheme') &&
+            m.includes('GET /documents/{id}') &&
+            m.includes('getDocument'),
+        ),
+      ).toBe(true);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('in: querystring') &&
+            m.includes('rawFilter') &&
+            m.includes('GET /documents/{id}') &&
+            m.includes('getDocument'),
+        ),
+      ).toBe(true);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('additionalOperations') &&
+            m.includes('COPY') &&
+            m.includes('/documents/{id}') &&
+            m.includes('copyDocument'),
+        ),
+      ).toBe(true);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('produces no warnings for supported parameters and unrelated vendor extensions', async () => {
+    const workspace = await createTempWorkspace();
+    const warn = vi.fn();
+    try {
+      const controlSpec = {
+        openapi: '3.1.0',
+        info: { title: 'Control', version: '1.0.0' },
+        paths: {
+          '/items/{id}': {
+            'x-path-vendor-ext': { enabled: true },
+            get: {
+              operationId: 'getItem',
+              'x-op-vendor-ext': 'custom',
+              parameters: [
+                {
+                  name: 'id',
+                  in: 'path',
+                  required: true,
+                  schema: { type: 'string' },
+                },
+                { name: 'expand', in: 'query', schema: { type: 'boolean' } },
+                { name: 'X-Trace', in: 'header', schema: { type: 'string' } },
+              ],
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': { schema: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      } as unknown as OpenApiDocument;
+
+      const options = await normalizeOptions(
+        {
+          input: { target: controlSpec },
+          output: { target: './api.ts', client: 'fetch' },
+        },
+        workspace,
+      );
+      await withReporter({ ...noopReporter, warn }, () =>
+        generateSpec(workspace, options),
+      );
+
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('succeeds by default in the CLI and exits nonzero with --fail-on-warnings', async () => {
+    const workspace = await createTempWorkspace();
+    const cliPath = path.resolve(import.meta.dirname, '../dist/bin/orval.mjs');
+    try {
+      const specPath = path.join(workspace, 'spec.json');
+      const outputPath = path.join(workspace, 'api.ts');
+      await fs.promises.writeFile(
+        specPath,
+        JSON.stringify(unsupportedSpec, undefined, 2),
+      );
+
+      const defaultRun = spawnSync(
+        process.execPath,
+        [
+          cliPath,
+          '--input',
+          specPath,
+          '--output',
+          outputPath,
+          '--client',
+          'fetch',
+        ],
+        { cwd: workspace, encoding: 'utf8' },
+      );
+      expect(defaultRun.status).toBe(0);
+      const defaultOutput = `${defaultRun.stdout}\n${defaultRun.stderr}`;
+      expect(defaultOutput).toContain('in: cookie');
+      expect(defaultOutput).toContain('in: querystring');
+      expect(defaultOutput).toContain('additionalOperations');
+      const generated = await fs.promises.readFile(outputPath, 'utf8');
+      expect(generated).toContain('export const getDocument = async');
+
+      const strictRun = spawnSync(
+        process.execPath,
+        [
+          cliPath,
+          '--input',
+          specPath,
+          '--output',
+          outputPath,
+          '--client',
+          'fetch',
+          '--fail-on-warnings',
+        ],
+        { cwd: workspace, encoding: 'utf8' },
+      );
+      expect(strictRun.status).not.toBe(0);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('applies input.filters.schemas before warning about additionalOperations (#5008)', async () => {
+    const workspace = await createTempWorkspace();
+    const warn = vi.fn<(event: { message: string }) => void>();
+    const schemaFilteredSpec = {
+      openapi: '3.2.0',
+      info: { title: 'Schema Filter', version: '1.0.0' },
+      paths: {
+        '/documents': {
+          get: {
+            operationId: 'getKeep',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Keep' },
+                  },
+                },
+              },
+            },
+          },
+          additionalOperations: {
+            COPY: {
+              operationId: 'copyDrop',
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Drop' },
+                    },
+                  },
+                },
+              },
+            },
+            LOCK: {
+              operationId: 'lockKeep',
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Keep' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        '/custom-only': {
+          get: {
+            operationId: 'getDrop',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Drop' },
+                  },
+                },
+              },
+            },
+          },
+          additionalOperations: {
+            PURGE: {
+              operationId: 'purgeKeep',
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Keep' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Keep: { type: 'object', properties: { id: { type: 'string' } } },
+          Drop: { type: 'object', properties: { secret: { type: 'string' } } },
+        },
+      },
+    } as unknown as OpenApiDocument;
+
+    try {
+      const options = await normalizeOptions(
+        {
+          input: {
+            target: schemaFilteredSpec,
+            filters: { schemas: ['Keep'] },
+          },
+          output: { target: './api.ts', client: 'fetch' },
+        },
+        workspace,
+      );
+      await withReporter({ ...noopReporter, warn }, () =>
+        generateSpec(workspace, options),
+      );
+
+      const messages = warn.mock.calls.map(([event]) => event.message);
+      expect(messages).toHaveLength(2);
+      expect(
+        messages.some((m) => m.includes('LOCK') && m.includes('lockKeep')),
+      ).toBe(true);
+      expect(
+        messages.some((m) => m.includes('PURGE') && m.includes('purgeKeep')),
+      ).toBe(true);
+      expect(
+        messages.some((m) => m.includes('COPY') || m.includes('copyDrop')),
+      ).toBe(false);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('generateSpec - runtimeValidation Error/ErrorSchema alias collision (#4975)', () => {
+  const collidingSpec: OpenApiDocument = {
+    openapi: '3.0.3',
+    info: { title: 'Error Collision', version: '1.0.0' },
+    paths: {
+      '/x': {
+        get: {
+          operationId: 'readX',
+          responses: {
+            '200': {
+              description: 'ok',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Error' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/y': {
+        get: {
+          operationId: 'readY',
+          responses: {
+            '200': {
+              description: 'ok',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ErrorSchema' },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        Error: {
+          type: 'object',
+          properties: {
+            nested: { $ref: '#/components/schemas/ErrorSchema' },
+          },
+        },
+        ErrorSchema: {
+          type: 'object',
+          properties: { msg: { type: 'string' } },
+        },
+      },
+    },
+  };
+
+  it.each([
+    {
+      label: 'angular',
+      client: 'angular' as const,
+      override: { angular: { runtimeValidation: true } },
+    },
+    {
+      label: 'angular-query',
+      client: 'angular-query' as const,
+      override: { query: { runtimeValidation: true } },
+    },
+    {
+      label: 'fetch (inline)',
+      client: 'fetch' as const,
+      override: { fetch: { runtimeValidation: true } },
+    },
+    {
+      label: 'fetch (shared)',
+      client: 'fetch' as const,
+      override: {
+        fetch: {
+          runtimeValidation: true,
+          runtimeImplementationStyle: 'shared' as const,
+        },
+      },
+    },
+    {
+      label: 'swr',
+      client: 'swr' as const,
+      override: { fetch: { runtimeValidation: true } },
+    },
+  ])(
+    'aliases Error as ErrorSchema2 for $label when ErrorSchema also exists',
+    async ({ client, override }) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const options = await normalizeOptions(
+          {
+            input: { target: collidingSpec },
+            output: {
+              target: './api.ts',
+              client,
+              schemas: { type: 'zod', path: './model' },
+              override,
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const content = await fs.promises.readFile(
+          path.join(workspace, 'api.ts'),
+          'utf8',
+        );
+
+        expect(content).toContain('Error as ErrorSchema2');
+        expect(content).not.toContain('Error as ErrorSchema,');
+        expect(content).not.toContain('Error as ErrorSchema\n');
+        expect(content).toContain('ErrorSchema2.parse(');
+        expect(content).toContain('ErrorSchema.parse(');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('keeps Error as ErrorSchema when no colliding ErrorSchema exists', async () => {
+    const workspace = await createTempWorkspace();
+    const nonCollidingSpec: OpenApiDocument = {
+      openapi: '3.0.3',
+      info: { title: 'No Collision', version: '1.0.0' },
+      paths: {
+        '/x': {
+          get: {
+            operationId: 'readX',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Error' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Error: {
+            type: 'object',
+            properties: { msg: { type: 'string' } },
+          },
+        },
+      },
+    };
+    try {
+      const options = await normalizeOptions(
+        {
+          input: { target: nonCollidingSpec },
+          output: {
+            target: './api.ts',
+            client: 'fetch',
+            schemas: { type: 'zod', path: './model' },
+            override: { fetch: { runtimeValidation: true } },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const content = await fs.promises.readFile(
+        path.join(workspace, 'api.ts'),
+        'utf8',
+      );
+
+      expect(content).toContain('Error as ErrorSchema');
+      expect(content).not.toContain('ErrorSchema2');
+      expect(content).toContain('ErrorSchema.parse(');
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('forwards the collision-free alias to Angular multi-content JSON responses and httpResource mutations (#4975)', async () => {
+    const workspace = await createTempWorkspace();
+    const angularMultiSpec: OpenApiDocument = {
+      openapi: '3.0.3',
+      info: { title: 'Angular Multi + Mutation', version: '1.0.0' },
+      paths: {
+        '/multi': {
+          get: {
+            operationId: 'readMulti',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Error' },
+                  },
+                  'text/plain': { schema: { type: 'string' } },
+                },
+              },
+            },
+          },
+          post: {
+            operationId: 'createError',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Error' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Error: { type: 'object', properties: { msg: { type: 'string' } } },
+          ErrorSchema: {
+            type: 'object',
+            properties: { detail: { type: 'string' } },
+          },
+        },
+      },
+    };
+    try {
+      const httpClientOpts = await normalizeOptions(
+        {
+          input: { target: angularMultiSpec },
+          output: {
+            target: './client.ts',
+            client: 'angular',
+            schemas: { type: 'zod', path: './model' },
+            override: { angular: { runtimeValidation: true } },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, httpClientOpts);
+      const clientCode = await fs.promises.readFile(
+        path.join(workspace, 'client.ts'),
+        'utf8',
+      );
+      expect(clientCode).toContain('Error as ErrorSchema2');
+      expect(clientCode).toContain('ErrorSchema2.parse(');
+      expect(clientCode).not.toContain('ErrorSchema.parse(');
+
+      const resourceOpts = await normalizeOptions(
+        {
+          input: { target: angularMultiSpec },
+          output: {
+            target: './resource.ts',
+            client: 'angular',
+            schemas: { type: 'zod', path: './model' },
+            override: {
+              angular: {
+                retrievalClient: 'httpResource',
+                runtimeValidation: true,
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, resourceOpts);
+      const resourceCode = await fs.promises.readFile(
+        path.join(workspace, 'resource.ts'),
+        'utf8',
+      );
+      expect(resourceCode).toContain('Error as ErrorSchema2');
+      expect(resourceCode).toContain('ErrorSchema2.parse(');
+      expect(resourceCode).not.toContain('ErrorSchema.parse(');
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('avoids colliding with custom helper bindings such as paramsSerializer named ErrorSchema2 (#4975)', async () => {
+    const workspace = await createTempWorkspace();
+    try {
+      await fs.promises.writeFile(
+        path.join(workspace, 'serializer.ts'),
+        'export const ErrorSchema2 = (params: Record<string, unknown>) => "";\n',
+      );
+      const spec: OpenApiDocument = {
+        openapi: '3.0.3',
+        info: { title: 'Helper Collision', version: '1.0.0' },
+        paths: {
+          '/x': {
+            get: {
+              operationId: 'readX',
+              parameters: [
+                { name: 'q', in: 'query', schema: { type: 'string' } },
+              ],
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Error' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Error: { type: 'object', properties: { msg: { type: 'string' } } },
+            ErrorSchema: {
+              type: 'object',
+              properties: { detail: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            target: './api.ts',
+            client: 'fetch',
+            schemas: { type: 'zod', path: './model' },
+            override: {
+              fetch: { runtimeValidation: true },
+              paramsSerializer: {
+                path: './serializer.ts',
+                name: 'ErrorSchema2',
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const content = await fs.promises.readFile(
+        path.join(workspace, 'api.ts'),
+        'utf8',
+      );
+      expect(content).toContain('Error as ErrorSchema3');
+      expect(content).toContain('ErrorSchema3.parse(');
+      expect(content).toContain("import { ErrorSchema2 } from './serializer'");
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('reserves baseUrl runtime imports, formatType imports, and query helper bindings (#4975)', async () => {
+    const workspace = await createTempWorkspace();
+    try {
+      await fs.promises.writeFile(
+        path.join(workspace, 'query-key.ts'),
+        'export const ErrorSchema4 = (key: unknown[]) => key;\n',
+      );
+      const spec: OpenApiDocument = {
+        openapi: '3.0.3',
+        info: { title: 'Runtime Imports Collision', version: '1.0.0' },
+        paths: {
+          '/x/{id}': {
+            get: {
+              operationId: 'readX',
+              parameters: [
+                {
+                  name: 'id',
+                  in: 'path',
+                  required: true,
+                  schema: { type: 'string', format: 'customId' },
+                },
+              ],
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Error' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Error: { type: 'object', properties: { msg: { type: 'string' } } },
+            ErrorSchema: {
+              type: 'object',
+              properties: { detail: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            target: './api.ts',
+            client: 'react-query',
+            schemas: { type: 'zod', path: './model' },
+            baseUrl: {
+              runtime: 'ErrorSchema2',
+              imports: [{ name: 'ErrorSchema2', importPath: './config' }],
+            },
+            override: {
+              fetch: { runtimeValidation: true },
+              query: {
+                queryKey: { path: './query-key.ts', name: 'ErrorSchema4' },
+              },
+              formatType: {
+                customId: {
+                  type: 'string',
+                  encode: 'ErrorSchema3',
+                  encodeImport: {
+                    name: 'ErrorSchema3',
+                    importPath: './codec',
+                  },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const content = await fs.promises.readFile(
+        path.join(workspace, 'api.ts'),
+        'utf8',
+      );
+      expect(content).toContain('Error as ErrorSchema5');
+      expect(content).toContain('ErrorSchema5.parse(');
+      expect(content).toMatch(
+        /import\s*\{\s*ErrorSchema2\s*\}\s*from\s*'(\.\/config)'/,
+      );
+      expect(content).toMatch(
+        /import\s*\{\s*ErrorSchema3\s*\}\s*from\s*'(\.\/codec)'/,
+      );
+      expect(content).toMatch(
+        /import\s*\{\s*ErrorSchema4\s*\}\s*from\s*'(\.\/query-key)'/,
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
 });

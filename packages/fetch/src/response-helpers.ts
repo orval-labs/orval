@@ -3,37 +3,43 @@ import {
   filterByContentType,
   type GeneratedDateDeserializer,
   generateResponseDateDeserializer,
+  getArrayResponseSchema,
+  getContentTypeExpression,
   getResponseStatusCondition,
   type GeneratorOptions,
   type GeneratorVerbOptions,
   type GetterResponse,
   getSchemaLibrary,
+  getSchemaOutputTypeRef,
+  getSchemaValueRef,
   getStandardSchemaLibrary,
+  getUnionSchema,
+  hasSchemaImport,
   isBinaryResponseType,
   type OpenApiOperationObject,
   type OpenApiReferenceObject,
   type OpenApiResponseObject,
   OutputClient,
+  resolveErrorSchemaAlias,
   resolveRef,
   type ResReqTypesValue,
+  SSE_JSON_MARKER,
 } from '@orval/core';
 
 /**
- * Whether a response media type is an ndjson stream, in any letter case.
+ * Whether a response media type is an ndjson or sequential JSON stream, in any letter case.
  */
 export const isContentTypeNdJson = (contentType: string) =>
-  [
-    'application/x-ndjson',
-    'application/ndjson',
-    'application/nd-json',
-  ].includes(normalizeMediaType(contentType));
+  /^(application\/(x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+\/[^/;\s]+\+json-seq)$/.test(
+    normalizeMediaType(contentType),
+  );
 
 /**
  * Emitted regular expression matching the same `content-type` values as
  * `isContentTypeNdJson`, so a parameter naming ndjson doesn't count.
  */
 export const NDJSON_CONTENT_TYPE_REGEX =
-  '/^application[/](x-ndjson|nd-?json)\\s*(;|$)/i';
+  '/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\\s]+[/][^/;\\s]+\\+json-seq)\\s*(;|$)/i';
 
 /**
  * Whether a response media type is a Server-Sent Events stream, in any letter
@@ -186,6 +192,28 @@ const combineSseParseModes = (modes: SseDataParseMode[]): SseDataParseMode => {
   return modes.every((mode) => mode === 'json') ? 'json' : 'auto';
 };
 
+/** Whether the spec declares the `data` of an entry's events as JSON. */
+const declaresSseJson = (
+  { key, contentType }: Pick<ResReqTypesValue, 'key' | 'contentType'>,
+  response: GeneratorVerbOptions['response'],
+  context: ContextSpec | undefined,
+): boolean => {
+  const declared: unknown = response.originalSchema?.[key];
+  if (typeof declared !== 'object' || declared === null) return false;
+  if ('$ref' in declared && !context) return false;
+  const { content } =
+    '$ref' in declared && context
+      ? resolveRef<OpenApiResponseObject>(
+          declared as OpenApiReferenceObject,
+          context,
+        ).schema
+      : (declared as OpenApiResponseObject);
+  const mediaType = content?.[contentType] as
+    | Record<string, unknown>
+    | undefined;
+  return mediaType?.[SSE_JSON_MARKER] === true;
+};
+
 /**
  * Determines how SSE `data:` payloads should be decoded for an operation:
  * - `'text'`: every event is declared as a string (a `string`, a string enum
@@ -194,7 +222,7 @@ const combineSseParseModes = (modes: SseDataParseMode[]): SseDataParseMode => {
  * - `'auto'`: schema-less `unknown`/`any`, or a union that admits a string
  *   next to JSON values; invalid JSON falls back to the raw text
  * - `'json'`: typed JSON schema (throws on invalid JSON instead of yielding a
- *   mistyped string)
+ *   mistyped string), or any type when the event declares its `data` as JSON
  *
  * When success statuses declare event types that decode differently, the
  * result maps each status key (`'200'`, `'2XX'`) to its own mode, so the
@@ -204,8 +232,8 @@ export const getSseDataParseMode = (
   response: GeneratorVerbOptions['response'],
   context?: ContextSpec,
 ): SseDataParseMode | Record<string, SseDataParseMode> => {
-  const sseEntries: SseEntry[] = response.types.success.filter(
-    ({ contentType }) => isContentTypeEventStream(contentType),
+  const sseEntries = response.types.success.filter(({ contentType }) =>
+    isContentTypeEventStream(contentType),
   );
   if (sseEntries.length === 0) {
     return getSseEntryParseMode(
@@ -219,7 +247,9 @@ export const getSseDataParseMode = (
     const status = entry.key.toUpperCase();
     modesByStatus.set(status, [
       ...(modesByStatus.get(status) ?? []),
-      getSseEntryParseMode(entry, context),
+      declaresSseJson(entry, response, context)
+        ? 'json'
+        : getSseEntryParseMode(entry, context),
     ]);
   }
   const statusModes = [...modesByStatus].map(
@@ -246,6 +276,30 @@ export const formatSseDataParseMode = (
             `${/^\d+$/.test(status) ? status : `'${status}'`}: '${statusMode}'`,
         )
         .join(', ')} }`;
+
+/**
+ * The type an SSE stream yields for an event with `dataType` as its data: the
+ * data alone, or with `sseEvent: 'full'` the whole event. An empty `data` is no
+ * JSON value, so there it is `undefined`. Without a `status` the type covers
+ * the events of every success status.
+ */
+export const getSseYieldType = (
+  dataType: string,
+  { response, override }: Pick<GeneratorVerbOptions, 'response' | 'override'>,
+  context: ContextSpec,
+  status?: string,
+): string => {
+  if (override.fetch.sseEvent !== 'full') return dataType;
+  const parseMode = getSseDataParseMode(response, context);
+  const isJson =
+    typeof parseMode === 'string'
+      ? parseMode === 'json'
+      : status
+        ? parseMode[status.toUpperCase()] === 'json'
+        : Object.values(parseMode).includes('json');
+  const readonly = override.useReadonly ? 'readonly ' : '';
+  return `{ ${readonly}event: string; ${readonly}data: ${dataType}${isJson ? ' | undefined' : ''}; ${readonly}id?: string }`;
+};
 
 const isBodylessNoContentEntry = ({
   key,
@@ -586,6 +640,165 @@ export const isIterableStream = (
       verbOptions.override,
       getSuccessEntries(verbOptions.response),
     ));
+
+/** Whether the response type a request resolves to leaves out the errors. */
+export const returnsOnlySuccess = ({
+  response,
+  override,
+}: Pick<GeneratorVerbOptions, 'response' | 'override'>): boolean =>
+  override.fetch.forceSuccessResponse &&
+  override.fetch.includeHttpResponseReturnType &&
+  response.types.success.length > 0;
+
+/** Whether a successful response of an operation can be a stream. */
+export const canStreamSuccess = (
+  verbOptions: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context?: ContextSpec,
+): boolean =>
+  isStreamingEventStream(verbOptions, context) ||
+  getNdJsonMode(verbOptions.response) !== undefined;
+
+/**
+ * How the `stream` of an operation's response type is read, or `undefined` when
+ * the type has none. `ndjson` includes the unread `Response` of a failed
+ * request, and of a custom mutator, whose lines are not iterable.
+ */
+export const getStreamFormat = (
+  verbOptions: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context?: ContextSpec,
+): 'sse' | 'ndjson' | undefined => {
+  if (isStreamingEventStream(verbOptions, context)) return 'sse';
+  const { success, errors } = verbOptions.response.types;
+  const entries = returnsOnlySuccess(verbOptions)
+    ? success
+    : [...success, ...errors];
+  return splitNdJsonEntries(entries).some((entry) =>
+    isNdJsonStreamEntry(verbOptions, entry),
+  )
+    ? 'ndjson'
+    : undefined;
+};
+
+/** The schema each event of a stream is validated with. */
+export interface StreamEventValidation {
+  /** Declared type of one event, e.g. `Progress`. */
+  eventType: string;
+  /** Expression to validate with, e.g. `Progress` or `zod.union([A, B])`. */
+  schemaRef: string;
+  /** Type of a validated event, e.g. `ProgressOutput`. */
+  outputTypeRef: string;
+  /** Schemas the expression refers to, which become value imports. */
+  schemaImportNames: readonly string[];
+  /** Whether the expression calls the schema library's own namespace. */
+  composesZod: boolean;
+}
+
+/**
+ * How `runtimeValidation.streamEvents` validates an operation's SSE events or
+ * ndjson lines, or `undefined` when they are yielded as parsed. One gate for
+ * the parse, the types and the imports, so they never disagree. The generated
+ * client reads an SSE stream itself, whichever issues the request, so a custom
+ * mutator's events are validated too. A stream of several success statuses is
+ * left alone, as it is for date conversion.
+ */
+export const getStreamEventValidation = (
+  {
+    response,
+    mutator,
+    override,
+  }: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context: ContextSpec,
+): StreamEventValidation | undefined => {
+  const { enabled, streamEvents } = override.fetch.runtimeValidation;
+  if (!enabled || !streamEvents || !getSchemaLibrary(context.output)) {
+    return undefined;
+  }
+  const isEventStream = isStreamingEventStream(
+    { response, mutator, override },
+    context,
+  );
+  if (
+    !isEventStream &&
+    (mutator !== undefined || getNdJsonMode(response) !== 'stream')
+  ) {
+    return undefined;
+  }
+
+  const isStreamed = isEventStream
+    ? isContentTypeEventStream
+    : isContentTypeNdJson;
+  const streamed = response.types.success.filter(({ contentType }) =>
+    isStreamed(contentType),
+  );
+  if (streamed.length !== 1) return undefined;
+
+  const eventType = streamed[0].value;
+  // The type of a `formatType` has an `importPath`, and no generated schema.
+  const imports = response.imports.filter(({ importPath }) => !importPath);
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
+  if (hasSchemaImport(imports, eventType)) {
+    return {
+      eventType,
+      schemaRef: toValueRef(eventType),
+      outputTypeRef: getSchemaOutputTypeRef(eventType),
+      schemaImportNames: [eventType],
+      composesZod: false,
+    };
+  }
+  const arraySchema = getArrayResponseSchema(
+    imports,
+    eventType,
+    toValueRef,
+    context.output,
+  );
+  if (arraySchema) {
+    return {
+      eventType,
+      schemaRef: arraySchema.schemaRef,
+      outputTypeRef: arraySchema.outputTypeRef,
+      schemaImportNames: arraySchema.elementNames,
+      composesZod: true,
+    };
+  }
+  // Streams often declare one schema per kind of event.
+  const unionSchema = getUnionSchema(
+    imports,
+    eventType,
+    toValueRef,
+    context.output,
+  );
+  return (
+    unionSchema && {
+      eventType,
+      schemaRef: unionSchema.schemaRef,
+      outputTypeRef: unionSchema.outputTypeRef,
+      schemaImportNames: unionSchema.memberNames,
+      composesZod: true,
+    }
+  );
+};
+
+/** Types the streamed events of `response` as what their validation returns. */
+export const withValidatedEventType = (
+  response: GeneratorVerbOptions['response'],
+  validation: StreamEventValidation | undefined,
+): GeneratorVerbOptions['response'] => {
+  if (!validation) return response;
+  const toOutput = (entry: ResReqTypesValue): ResReqTypesValue =>
+    entry.value === validation.eventType &&
+    (isContentTypeEventStream(entry.contentType) ||
+      isContentTypeNdJson(entry.contentType))
+      ? { ...entry, value: validation.outputTypeRef }
+      : entry;
+  return {
+    ...response,
+    types: {
+      success: response.types.success.map((entry) => toOutput(entry)),
+      errors: response.types.errors,
+    },
+  };
+};
 
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json') &&
@@ -947,9 +1160,18 @@ export const getResponseDateDeserializer = (
 ) => {
   // ndjson skips date deserialization: its media type contains `json`, but
   // the body is a stream of values. An SSE stream converts each event instead
-  // of the whole body.
+  // of the whole body, and so does an ndjson one whose lines are validated,
+  // since the schema expects a `Date`. A JSON body declared beside ndjson is
+  // still converted.
   const isEventStream = isEventStreamResponse(response, context, override);
-  const isNdJson = !isEventStream && getNdJsonMode(response) !== undefined;
+  const isValidatedNdJson =
+    !isEventStream &&
+    getStreamEventValidation({ response, mutator, override }, context) !==
+      undefined;
+  const isNdJson =
+    !isEventStream &&
+    !isValidatedNdJson &&
+    getNdJsonMode(response) === 'stream';
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps
@@ -962,7 +1184,8 @@ export const getResponseDateDeserializer = (
         operationName,
         response,
         context,
-        eventStream: isEventStream,
+        eventStream: isEventStream || isValidatedNdJson,
+        parsesJsonParameters: true,
       })
     : undefined;
 };
@@ -987,6 +1210,35 @@ export const getSuccessBodyCondition = (
 };
 
 /**
+ * The condition under which a mutator's response envelope `res` holds a body
+ * to convert. An ndjson response declared beside JSON has a `stream` instead of
+ * `data`.
+ */
+export const getEnvelopeDataCondition = (response: GetterResponse) => {
+  const condition = getSuccessBodyCondition(response, 'res.status');
+  return getNdJsonMode(response) === 'mixed'
+    ? `'data' in res && (${condition})`
+    : condition;
+};
+
+/**
+ * Converts what a mutator without a response envelope resolves to. For JSON
+ * declared beside ndjson that can be the unread `Response` of the stream, whose
+ * properties must not be converted.
+ */
+export const getBareMutatorDateTransform = (
+  response: GetterResponse,
+  { name }: GeneratedDateDeserializer,
+  isHook = false,
+) => {
+  const converted = `${name}(value as ${response.definition.success})`;
+  if (getNdJsonMode(response) === 'mixed') {
+    return `.then((value) => value instanceof globalThis.Response ? value : ${converted})`;
+  }
+  return isHook ? `.then((value) => ${converted})` : `.then(${name})`;
+};
+
+/**
  * Where a mutator's response envelope `res` takes the converted body. The
  * envelopes of several responses form a union, whose own `data` accepts only
  * what every one of them does.
@@ -1000,6 +1252,18 @@ export const getEnvelopeDataTarget = (
   }
   return useReadonly ? '(res as { data: typeof res.data }).data' : 'res.data';
 };
+
+/**
+ * The second argument of `deserializer` for a mutator's response envelope
+ * `res`. A mutator may leave out the headers.
+ */
+export const getEnvelopeContentTypeArgument = (
+  { takesContentType }: GeneratedDateDeserializer,
+  { fetch }: GeneratorVerbOptions['override'],
+) =>
+  takesContentType
+    ? `, ${fetch.serializeResponseHeaders ? getContentTypeExpression('res.headers') : "res.headers?.get?.('content-type')"}`
+    : '';
 
 /**
  * Wraps `schemaRef` so it converts dates with `deserializer` before it

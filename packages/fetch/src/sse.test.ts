@@ -736,6 +736,40 @@ void run;`;
     );
   });
 
+  it('decodes a string payload as JSON when the event declares it', () => {
+    const entry = sseSuccessType({
+      imports: [],
+      isRef: false,
+      type: 'string',
+      value: 'string',
+    });
+    const modeOf = (marker: Record<string, unknown>) =>
+      getSseDataParseMode(
+        makeVerbOptions({
+          response: {
+            definition: { success: 'string', errors: '' },
+            contentTypes: ['text/event-stream'],
+            imports: [],
+            types: { success: [entry], errors: [] },
+            originalSchema: {
+              [entry.key]: {
+                description: '',
+                content: {
+                  [entry.contentType]: {
+                    schema: { type: 'string' },
+                    ...marker,
+                  },
+                },
+              },
+            },
+          },
+        }).response,
+      );
+
+    expect(modeOf({ 'x-orval-sse-json': true })).toBe('json');
+    expect(modeOf({})).toBe('text');
+  });
+
   it('keeps raw text decoding for a oneOf with a $ref string enum alternative', () => {
     const response = makeVerbOptions({
       response: {
@@ -829,6 +863,34 @@ describe('OpenAPI 3.2 itemSchema and schema-less SSE (#4610)', () => {
     expect(types[0].value).toBe('unknown');
     expect(types[0].contentType).toBe('text/event-stream');
   });
+
+  it.each(['application/x-ndjson', 'application/ndjson'])(
+    'resolves itemSchema on %s responses (#5080)',
+    (contentType) => {
+      const context = makeContext('inline');
+      const types = getResReqTypes(
+        [
+          [
+            '200',
+            {
+              description: 'OK',
+              content: {
+                [contentType]: {
+                  itemSchema: { $ref: '#/components/schemas/GameState' },
+                } as never,
+              },
+            },
+          ],
+        ],
+        'getGameStateResponse',
+        context,
+      );
+
+      expect(types).toHaveLength(1);
+      expect(types[0].value).toBe('GameState');
+      expect(types[0].contentType).toBe(contentType);
+    },
+  );
 
   it('does not apply itemSchema fallback to non-SSE media types', () => {
     const context = makeContext('inline');

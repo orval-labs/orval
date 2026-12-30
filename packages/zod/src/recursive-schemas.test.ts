@@ -1,0 +1,1096 @@
+import vm from 'node:vm';
+
+import {
+  OutputClient,
+  type OpenApiReferenceObject,
+  type OpenApiSchemaObject,
+} from '@orval/core';
+import { describe, expect, it } from 'vite-plus/test';
+import * as zod4 from 'zod';
+import * as mini from 'zod/mini';
+import * as zod3 from 'zod/v3';
+
+import {
+  createTestGeneratorOptions,
+  createTestGeneratorVerbOptions,
+} from '../../core/src/test-utils';
+import { toScript } from '../../core/src/test-utils/typescript';
+import { generateZodSections } from './index';
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const content = (schema: OpenApiReferenceObject) => ({
+  'application/json': { schema },
+});
+
+const schemas = {
+  Node: {
+    type: 'object',
+    required: ['id', 'name'],
+    properties: {
+      id: { type: 'string', readOnly: true },
+      name: { type: 'string' },
+      parent: ref('Node'),
+      children: { type: 'array', items: ref('Node') },
+    },
+  },
+  A: { type: 'object', required: ['b'], properties: { b: ref('B') } },
+  B: {
+    type: 'object',
+    properties: { list: { type: 'array', items: ref('A') } },
+  },
+  Linked: {
+    type: 'object',
+    required: ['next'],
+    properties: { next: { oneOf: [ref('Linked'), { type: 'null' }] } },
+  },
+  Base: { type: 'object', properties: { next: ref('Base') } },
+  // Every level but the first requires `name`.
+  Required: {
+    type: 'object',
+    properties: {
+      name: { type: 'string' },
+      next: {
+        allOf: [ref('Required'), { type: 'object', required: ['name'] }],
+      },
+    },
+  },
+  Marked: {
+    type: 'object',
+    properties: {
+      next: ref('Marked'),
+      kind: { type: 'string', enum: ['__REF_Marked__', 'zod.lazy'] },
+    },
+  },
+} as unknown as Record<string, OpenApiSchemaObject>;
+
+const generate = (
+  name: string,
+  zod: object,
+  named = true,
+  components = schemas,
+  client?: OutputClient,
+  namingConvention = {},
+) => {
+  const override = {
+    namingConvention,
+    zod: { ...zod, generate: { body: true, response: true } },
+  };
+  return generateZodSections(
+    createTestGeneratorVerbOptions({
+      operationName: 'save',
+      typeName: 'save',
+      verb: 'post',
+      pathRoute: '/save',
+      override,
+    }),
+    createTestGeneratorOptions({
+      pathRoute: '/save',
+      override,
+      context: {
+        override,
+        ...(client && { output: { client } }),
+        spec: {
+          paths: {
+            '/save': {
+              post: {
+                operationId: 'save',
+                requestBody: { required: true, content: content(ref(name)) },
+                responses: {
+                  '200': { description: 'ok', content: content(ref(name)) },
+                },
+              },
+            },
+          },
+          components: { schemas: components },
+        },
+      },
+    }),
+    named ? (model, isBody) => (isBody ? `Body<${model}>` : model) : undefined,
+  );
+};
+
+interface Schema {
+  safeParse: (value: unknown) => { success: boolean; data?: unknown };
+}
+
+describe.each([
+  ['zod 4', zod4, { version: 4 }],
+  ['zod mini', mini, { version: 4, variant: 'mini' }],
+  ['zod 3', zod3, { version: 3 }],
+] as const)('recursive schemas, %s', (_, zod, options) => {
+  const load = async (name: string, named = true, components = schemas) => {
+    const { request, response } = await generate(
+      name,
+      options,
+      named,
+      components,
+    );
+    const evaluate = vm.runInThisContext(
+      `(zod) => {\n${toScript(`${request}\n${response}`)}\nreturn [SaveBody, SaveResponse];\n}`,
+    ) as (zod: unknown) => [Schema, Schema];
+    return evaluate(zod);
+  };
+
+  it.each([
+    [
+      'A',
+      { b: { list: [{ b: { list: [{ b: {} }] } }] } },
+      { b: { list: [{ b: { list: [{}] } }] } },
+    ],
+    [
+      'Linked',
+      { next: { next: { next: null } } },
+      { next: { next: { next: 1 } } },
+    ],
+    ['Base', { next: { next: {} } }, { next: { next: 1 } }],
+    [
+      'Required',
+      { next: { name: 'a', next: { name: 'b', next: { name: 'c' } } } },
+      { next: { name: 'a', next: { name: 'b', next: {} } } },
+    ],
+    [
+      'Marked',
+      { next: { next: { kind: '__REF_Marked__' } } },
+      { next: { next: { kind: 'other' } } },
+    ],
+  ])('validates every level of %s', async (name, valid, invalid) => {
+    for (const schema of await load(name)) {
+      expect(schema.safeParse(valid).success).toBe(true);
+      expect(schema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
+  describe('a `$dynamicRef` that reads itself without a property', () => {
+    const node = { $dynamicRef: '#node' };
+    const text = { type: 'string' };
+    const named = {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string' } },
+    };
+    const nodeWith = (schema: object, others = {}) =>
+      ({
+        Node: { $dynamicAnchor: 'node', ...schema },
+        ...others,
+      }) as unknown as typeof schemas;
+
+    it.each([
+      ['anyOf', nodeWith({ anyOf: [node, text] })],
+      ['oneOf', nodeWith({ oneOf: [node, text] })],
+      ['allOf', nodeWith({ allOf: [node, named] })],
+      ['a nested composition', nodeWith({ anyOf: [{ allOf: [node] }, text] })],
+      ['no composition', nodeWith(node)],
+      [
+        'a `$ref` to another component',
+        nodeWith({ anyOf: [ref('Other'), text] }, { Other: { anyOf: [node] } }),
+      ],
+      [
+        'a `$ref` back to the component',
+        nodeWith(
+          { anyOf: [{ $dynamicRef: '#other' }, text] },
+          { Other: { $dynamicAnchor: 'other', oneOf: [ref('Node')] } },
+        ),
+      ],
+      [
+        'a template',
+        nodeWith(
+          {
+            allOf: [
+              {
+                $defs: { item: { $dynamicAnchor: 'item', ...ref('Node') } },
+                ...ref('Template'),
+              },
+            ],
+          },
+          {
+            Template: {
+              $defs: { item: { $dynamicAnchor: 'item', not: {} } },
+              anyOf: [{ $dynamicRef: '#item' }, text],
+            },
+          },
+        ),
+      ],
+      [
+        'an item next to it',
+        nodeWith({ anyOf: [node, { type: 'array', items: node }] }),
+      ],
+    ])('is cut in %s', async (_, components) => {
+      const kept = await generate('Node', options, true, components);
+      const cut = await generate('Node', options, false, components);
+      expect(kept.request).toBe(cut.request);
+      expect(kept.response).toBe(cut.response);
+
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse({ name: 'a' }).success).toBe(true);
+      }
+    });
+
+    it('is cut in a component that extends it', async () => {
+      const components = {
+        Base: { $dynamicAnchor: 'node', anyOf: [node, named] },
+        Node: { $dynamicAnchor: 'node', allOf: [ref('Base'), named] },
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse({ name: 'a' }).success).toBe(true);
+        expect(schema.safeParse({}).success).toBe(false);
+      }
+    });
+
+    it.each([
+      ['first', (members: object[]) => members],
+      ['last', (members: object[]) => members.toReversed()],
+    ])('is found with the longest path %s', async (_, order) => {
+      const read = (name: string) => ({ anyOf: [ref(name)] });
+      const components = {
+        Leaf: { $dynamicAnchor: 'self', type: 'string' },
+        Node: {
+          $defs: { self: { $dynamicAnchor: 'self', ...ref('Node') } },
+          anyOf: order([{ ...ref('R'), ...read('X') }, ref('X')]),
+        },
+        R: { anyOf: [{ $dynamicRef: '#self' }, text] },
+        X: read('Y'),
+        Y: read('R'),
+      } as unknown as typeof schemas;
+
+      const kept = await generate('Node', options, true, components);
+      const cut = await generate('Node', options, false, components);
+      expect(kept.request).toBe(cut.request);
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse('a').success).toBe(true);
+      }
+    });
+
+    const list = { type: 'object', properties: { next: ref('List') } };
+
+    it.each([
+      [
+        'a node that also has a `$ref`',
+        nodeWith(
+          { anyOf: [{ ...ref('Named'), ...node }, text] },
+          { Named: named },
+        ),
+      ],
+      [
+        'a part of a component that is a ref itself',
+        nodeWith(
+          {
+            $defs: { Self: ref('Node') },
+            anyOf: [{ ...ref('List'), anyOf: [ref('Node/$defs/Self')] }, text],
+          },
+          { List: list },
+        ),
+      ],
+      [
+        'a part of a component that holds the ref',
+        nodeWith({
+          type: 'object',
+          properties: {
+            next: ref('Node'),
+            part: {
+              anyOf: [{ ...ref('Node'), anyOf: [ref('Node/properties/part')] }],
+            },
+          },
+        }),
+      ],
+    ])('is cut in %s', async (_, components) => {
+      for (const schema of await load('Node', true, components)) {
+        expect(() => schema.safeParse('a')).not.toThrow();
+        expect(schema.safeParse({ name: 'a', part: {} }).success).toBe(true);
+      }
+    });
+
+    // `List` has an end, but not with a composition next to it that reads `Node`.
+    it.each([
+      ['a `$ref`', ref('Node'), 'anyOf'],
+      ['a `$dynamicRef`', node, 'anyOf'],
+      ['a `$dynamicRef` in `allOf`', node, 'allOf'],
+    ])('is cut in %s next to another ref', async (_, member, keyword) => {
+      const next = { ...ref('List'), [keyword]: [member] };
+      const components = nodeWith({ anyOf: [next, text] }, { List: list });
+
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse('a').success).toBe(true);
+      }
+    });
+
+    it('is cut where its own component gives it another scope', async () => {
+      const inline = {
+        $dynamicAnchor: 'node',
+        anyOf: [{ ...ref('Holder'), allOf: [node] }],
+      };
+      const components = nodeWith(
+        { allOf: [inline, text] },
+        { Holder: { type: 'object', properties: { next: ref('Node') } } },
+      );
+
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse(1).success).toBe(false);
+      }
+    });
+
+    // Without a limit these searches take 2^25 or 30! steps, so they fail on
+    // any runner, and a slow runner still has time for a search with a limit.
+    const TIMEOUT = 30_000;
+    const LAYERS = 25;
+    const layers = Array.from({ length: LAYERS }, (_, layer) => layer);
+    const parts = Array.from({ length: 30 }, (_, index) => `Part${index}`);
+
+    it.each([
+      [
+        'layers of components',
+        Object.fromEntries(
+          layers.flatMap((layer) =>
+            ['A', 'B'].map((side): [string, object] => [
+              `Layer${layer}${side}`,
+              {
+                $dynamicAnchor: `layer${layer}${side}`,
+                oneOf: ['A', 'B']
+                  .filter(() => layer < LAYERS - 1)
+                  .map((next) => ref(`Layer${layer + 1}${next}`)),
+              },
+            ]),
+          ),
+        ),
+      ],
+      [
+        'components that all read each other',
+        Object.fromEntries(
+          parts.map((part) => [part, { allOf: parts.map((to) => ref(to)) }]),
+        ),
+      ],
+    ])(
+      'is looked for once in %s',
+      async (_, others) => {
+        const components = nodeWith({ properties: { next: node } }, others);
+
+        const { request } = await generate('Node', options, true, components);
+
+        expect(request).toContain('() => NodeSchema');
+      },
+      TIMEOUT,
+    );
+
+    // Each layer doubles the number of scopes.
+    const anchored = (name: string) => ({ $dynamicAnchor: name });
+    const inDefs = Object.fromEntries(
+      layers.flatMap((layer) =>
+        ['A', 'B'].map((side): [string, object] => [
+          `Layer${layer}${side}`,
+          {
+            ...anchored('shared'),
+            $defs: {
+              own: { ...anchored(`own${layer}${side}`), ...ref('Node') },
+            },
+            allOf: ['A', 'B']
+              .filter(() => layer < LAYERS - 1)
+              .map((next) => ref(`Layer${layer + 1}${next}`)),
+          },
+        ]),
+      ),
+    );
+    const inMembers = Object.fromEntries(
+      layers.map((layer): [string, object] => [
+        `Layer${layer}`,
+        {
+          oneOf: ['A', 'B'].map((side) => ({
+            ...anchored(`own${layer}${side}`),
+            oneOf: [layer < LAYERS - 1 ? ref(`Layer${layer + 1}`) : text],
+          })),
+        },
+      ]),
+    );
+    const readAll = {
+      All: {
+        properties: Object.fromEntries(
+          layers.flatMap((layer) =>
+            ['A', 'B'].map((side) => [
+              `${layer}${side}`,
+              { $dynamicRef: `#own${layer}${side}` },
+            ]),
+          ),
+        ),
+      },
+    };
+
+    it.each([
+      ['`$defs`', inDefs],
+      ['`$defs`, all in use', { ...inDefs, ...readAll }],
+      ['members', inMembers],
+      ['members, all in use', { ...inMembers, ...readAll }],
+    ])(
+      'is looked for in a bounded time with anchors in %s',
+      async (_, others) => {
+        const components = nodeWith({ properties: { next: node } }, others);
+
+        const { request } = await generate('Node', options, true, components);
+
+        expect(request).toContain('() => NodeSchema');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'is taken for granted when there are too many scopes to search',
+      async () => {
+        const components = nodeWith(
+          {
+            properties: {
+              next: ref('Node'),
+              layer: { ...ref('Node'), anyOf: [ref('Layer0')] },
+            },
+          },
+          { ...inMembers, ...readAll },
+        );
+
+        const kept = await generate('Node', options, true, components);
+
+        expect(kept.request).toContain('() => NodeSchema');
+        expect(kept.request).not.toContain('Variant');
+      },
+      TIMEOUT,
+    );
+
+    it('stays with another binding of the same template', async () => {
+      const bind = (name: string) => ({
+        $defs: { item: { $dynamicAnchor: 'item', ...ref(name) } },
+        ...ref('Template'),
+      });
+      const components = {
+        Template: {
+          $defs: { item: { $dynamicAnchor: 'item', not: {} } },
+          anyOf: [{ $dynamicRef: '#item' }, { type: 'number' }],
+        },
+        Node: {
+          allOf: [bind('Leaf')],
+          properties: { next: ref('Node') },
+        },
+        // It reads `Node`, which does not read it.
+        Outer: { allOf: [bind('Node')] },
+        Leaf: named,
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Node', true, components)) {
+        const nest = (next: unknown) => ({
+          name: 'a',
+          next: { name: 'b', next },
+        });
+        expect(schema.safeParse(nest({ name: 'c' })).success).toBe(true);
+        expect(schema.safeParse(nest({})).success).toBe(false);
+      }
+    });
+  });
+
+  describe('a circular ref next to a ref to a part of a component', () => {
+    const tagged = (others = {}) => ({
+      type: 'object',
+      required: ['tag'],
+      properties: { tag: { type: 'string' }, ...others },
+    });
+    const nodeNextTo = (members: object, parts: object) =>
+      ({
+        Node: {
+          type: 'object',
+          properties: {
+            label: { type: 'string' },
+            next: { ...ref('Node'), ...members },
+            own: tagged(),
+          },
+        },
+        Parts: { type: 'object', ...parts },
+      }) as unknown as typeof schemas;
+    const meta = { properties: { meta: tagged() } };
+    const toMeta = ref('Parts/properties/meta');
+
+    it.each([
+      ['in `allOf`', nodeNextTo({ allOf: [toMeta] }, meta)],
+      ['in `anyOf`', nodeNextTo({ anyOf: [toMeta] }, meta)],
+      ['in `oneOf`', nodeNextTo({ oneOf: [toMeta] }, meta)],
+      [
+        'of the component itself',
+        nodeNextTo({ allOf: [ref('Node/properties/own')] }, {}),
+      ],
+      [
+        'that has a property with the component',
+        nodeNextTo(
+          { allOf: [toMeta] },
+          { properties: { meta: tagged({ owner: ref('Node') }) } },
+        ),
+      ],
+      [
+        'that is a ref to another part',
+        nodeNextTo(
+          { allOf: [ref('Parts/$defs/Alias')] },
+          { ...meta, $defs: { Alias: toMeta } },
+        ),
+      ],
+    ])('stays with a part %s', async (_, components) => {
+      for (const schema of await load('Node', true, components)) {
+        const nest = (label: unknown) => ({
+          next: { tag: 'a', next: { tag: 'b', next: { tag: 'c', label } } },
+        });
+        expect(schema.safeParse(nest('d')).success).toBe(true);
+        expect(schema.safeParse(nest(1)).success).toBe(false);
+        const untagged = { next: { tag: 'a', next: { label: 'b' } } };
+        expect(schema.safeParse(untagged).success).toBe(false);
+      }
+    });
+
+    // A part with the same ref in it as `Node/properties/next`.
+    const members = { anyOf: [ref('Parts/$defs/Back')] };
+    const back = { anyOf: [{ ...ref('Node'), ...members }, tagged()] };
+
+    it.each([
+      ['directly', { Back: back }],
+      [
+        'through another part',
+        { Back: { anyOf: [ref('Parts/$defs/Next'), tagged()] }, Next: back },
+      ],
+    ])('is cut when the part leads back to it %s', async (_, $defs) => {
+      const components = nodeNextTo(members, { $defs });
+
+      for (const schema of await load('Node', true, components)) {
+        const value = { next: { next: { label: 'a' } } };
+        expect(schema.safeParse(value).success).toBe(true);
+      }
+    });
+  });
+
+  // A ref that stays is rendered without the scope around it.
+  describe('a ref to a component that reads the scope around it', () => {
+    const leaves = {
+      Text: { $dynamicAnchor: 'item', type: 'string' },
+      Count: { type: 'integer' },
+      Box: {
+        type: 'object',
+        properties: { value: { $dynamicRef: '#item' }, next: ref('Box') },
+      },
+    };
+    const bound = {
+      $defs: { item: { $dynamicAnchor: 'item', ...ref('Count') } },
+    };
+
+    it.each([
+      ['next to the ref', { allOf: [{ ...bound, ...ref('Box') }] }],
+      ['around the ref', { ...bound, allOf: [ref('Box')] }],
+    ])('accepts what an anchor %s points at', async (_, CountBox) => {
+      const components = { ...leaves, CountBox } as unknown as typeof schemas;
+
+      for (const schema of await load('CountBox', true, components)) {
+        expect(schema.safeParse({ value: 1 }).success).toBe(true);
+        expect(schema.safeParse({ value: 'a' }).success).toBe(false);
+        expect(schema.safeParse({ next: { value: 1 } }).success).toBe(true);
+      }
+    });
+
+    it('accepts what an anchor points at through a part of a component', async () => {
+      const components = {
+        ...leaves,
+        Envelope: { $defs: { Inner: { $dynamicRef: '#item' } } },
+        Box: {
+          type: 'object',
+          properties: { value: ref('Envelope/$defs/Inner'), next: ref('Box') },
+        },
+        CountBox: { ...bound, allOf: [ref('Box')] },
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('CountBox', true, components)) {
+        expect(schema.safeParse({ next: { value: 1 } }).success).toBe(true);
+      }
+    });
+
+    // Both keywords apply, so a value that is no `Child` is not valid.
+    it('stays next to a `$dynamicRef`', async () => {
+      const components = {
+        Text: leaves.Text,
+        Child: {
+          type: 'object',
+          properties: { child: { ...ref('Child'), $dynamicRef: '#item' } },
+        },
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Child', true, components)) {
+        expect(schema.safeParse({ child: 'a' }).success).toBe(false);
+      }
+    });
+
+    it('accepts what a `$dynamicRef` next to the ref points at', async () => {
+      const self = { $dynamicRef: '#self' };
+      const components = {
+        Leaf: { $dynamicAnchor: 'self', type: 'string' },
+        Tree: {
+          type: 'object',
+          properties: { parent: ref('Tree'), node: ref('Node') },
+        },
+        Node: {
+          $defs: { self: { $dynamicAnchor: 'self', ...ref('Node') } },
+          anyOf: [
+            {
+              ...ref('Tree'),
+              anyOf: [
+                self,
+                { type: 'object', required: ['k'], properties: { k: self } },
+              ],
+            },
+            { type: 'string' },
+          ],
+        },
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Tree', true, components)) {
+        const value = { node: { k: { k: 'a' } } };
+        expect(schema.safeParse(value).success).toBe(true);
+      }
+    });
+  });
+
+  it('gives each empty array constant of a circular schema a type', async () => {
+    const strings = { type: 'array', items: { type: 'string' } };
+    const components = {
+      Tree: {
+        type: 'object',
+        properties: {
+          tags: { ...strings, default: [] },
+          rows: { type: 'array', items: strings, default: [[]] },
+          children: { type: 'array', items: ref('Tree'), default: [] },
+          lists: ref('List'),
+        },
+      },
+      List: { type: 'array', items: ref('List'), default: [] },
+    } as unknown as typeof schemas;
+
+    const { request } = await generate('Tree', options, true, components);
+
+    expect(request).toContain('\nconst treeSchemaTagsDefault: never[] = [];');
+    expect(request).toContain(
+      '\nconst treeSchemaChildrenDefault: never[] = [];',
+    );
+    expect(request).toContain('\nconst listSchemaDefault: never[] = [];');
+    // The other constants have a type already.
+    expect(request).toContain('\nconst treeSchemaRowsDefault = [[]];');
+    expect(request).toContain('export const saveBodyTagsDefault = [];');
+    const empty = { tags: [], rows: [[]], children: [], lists: [] };
+    for (const schema of await load('Tree', true, components)) {
+      expect(schema.safeParse({ children: [{}] }).data).toEqual({
+        ...empty,
+        children: [empty],
+      });
+    }
+  });
+
+  it('leaves readOnly properties out of the body at every level', async () => {
+    const [body, response] = await load('Node');
+    const value = {
+      name: 'a',
+      children: [{ name: 'b', parent: { name: 'c' } }],
+    };
+
+    expect(body.safeParse(value).success).toBe(true);
+    expect(body.safeParse({ name: 'a', children: [{}] }).success).toBe(false);
+    expect(response.safeParse({ ...value, id: '1' }).success).toBe(false);
+    expect(response.safeParse({ id: '1', name: 'a' }).success).toBe(true);
+  });
+
+  it('leaves writeOnly properties out of the response at every level', async () => {
+    const components = {
+      Account: {
+        type: 'object',
+        required: ['name', 'secret'],
+        properties: {
+          name: { type: 'string' },
+          secret: { type: 'string', writeOnly: true },
+          children: { type: 'array', items: ref('Account') },
+        },
+      },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+    const [body, response] = await load('Account', true, components);
+    const value = { name: 'a', children: [{ name: 'b' }] };
+
+    expect(response.safeParse(value).success).toBe(true);
+    expect(body.safeParse(value).success).toBe(false);
+    expect(
+      body.safeParse({ name: 'a', secret: 's', children: [] }).success,
+    ).toBe(true);
+  });
+
+  it('leaves out a writeOnly property that refers to a cycle', async () => {
+    const components = {
+      Wrapper: {
+        type: 'object',
+        required: ['secret'],
+        properties: { secret: { ...ref('Secret'), writeOnly: true } },
+      },
+      Secret: { type: 'object', properties: { next: ref('Secret') } },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+    const [body, response] = await load('Wrapper', true, components);
+
+    expect(response.safeParse({}).success).toBe(true);
+    expect(body.safeParse({}).success).toBe(false);
+  });
+
+  // Without model names a cycle is cut to an unknown value, but the first
+  // level is complete, so it tells what the keywords next to a ref have to do.
+  it.each<[string, object]>([
+    ['nothing', {}],
+    ['required', { required: ['name'] }],
+    ['default', { default: { name: 'new' } }],
+    [
+      'properties',
+      { properties: { label: { type: 'string' } }, required: ['label'] },
+    ],
+    ['readOnly', { readOnly: true }],
+    ['type', { type: ['object', 'null'] }],
+    ['additionalProperties', { additionalProperties: false }],
+    [
+      'an additionalProperties schema',
+      { additionalProperties: { type: 'number' } },
+    ],
+    ['patternProperties', { patternProperties: { '^x': { type: 'number' } } }],
+    ['propertyNames', { propertyNames: { pattern: '^n' } }],
+    ['minProperties', { minProperties: 1 }],
+    ['maxProperties', { maxProperties: 1 }],
+    ['dependentRequired', { dependentRequired: { name: ['next'] } }],
+    ['enum', { enum: [{ name: 'a' }] }],
+    ['const', { const: { name: 'a' } }],
+    ['not', { not: { required: ['name'] } }],
+    ['allOf', { allOf: [{ type: 'object', required: ['name'] }] }],
+    [
+      'oneOf',
+      {
+        oneOf: [
+          {
+            type: 'object',
+            required: ['name'],
+            properties: { name: { type: 'string' } },
+          },
+          {
+            type: 'object',
+            required: ['label'],
+            properties: { label: { type: 'string' } },
+          },
+        ],
+      },
+    ],
+    [
+      'anyOf',
+      {
+        anyOf: [
+          {
+            type: 'object',
+            required: ['name'],
+            properties: { name: { type: 'string' } },
+          },
+          { type: 'null' },
+        ],
+      },
+    ],
+  ])('applies %s next to a circular ref', async (_keyword, siblings) => {
+    const components = {
+      Parent: {
+        type: 'object',
+        required: ['child'],
+        properties: { child: { ...ref('Child'), ...siblings } },
+      },
+      Child: {
+        type: 'object',
+        properties: { name: { type: 'string' }, next: ref('Child') },
+      },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+    const inputs = [
+      {},
+      ...[
+        null,
+        'a',
+        {},
+        { name: 'a' },
+        { name: 'b' },
+        { name: 1 },
+        { label: 'a' },
+        { label: 1 },
+        { x: 1 },
+        { x: 'a' },
+        { name: 'a', next: {} },
+      ].map((child) => ({ child })),
+    ];
+    const parse = async (named: boolean) =>
+      (await load('Parent', named, components)).map((schema) =>
+        inputs.map((input) => {
+          const { success, data } = schema.safeParse(input);
+          return { input, success, data };
+        }),
+      );
+
+    expect(await parse(true)).toEqual(await parse(false));
+  });
+
+  it('adds properties next to a circular ref to those of the component', async () => {
+    const components = {
+      Parent: {
+        type: 'object',
+        properties: {
+          child: {
+            ...ref('Child'),
+            properties: { label: { type: 'string' } },
+          },
+        },
+      },
+      Child: {
+        type: 'object',
+        properties: { name: { type: 'string' }, next: ref('Child') },
+      },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+    const value = { child: { name: 'a', label: 'b' } };
+
+    for (const schema of await load('Parent', true, components)) {
+      expect(schema.safeParse(value).data).toEqual(value);
+      expect(schema.safeParse({ child: { name: 1 } }).success).toBe(false);
+    }
+  });
+
+  it('keeps `required` next to a circular ref to a union in an `allOf`', async () => {
+    const components = {
+      Parent: {
+        type: 'object',
+        properties: {
+          child: { allOf: [{ ...ref('Union'), required: ['name'] }] },
+        },
+      },
+      Union: {
+        oneOf: [
+          {
+            type: 'object',
+            properties: { name: { type: 'string' }, next: ref('Union') },
+          },
+          { type: 'string' },
+        ],
+      },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+
+    for (const schema of await load('Parent', true, components)) {
+      expect(schema.safeParse({ child: { name: 'a' } }).success).toBe(true);
+      expect(schema.safeParse({ child: {} }).success).toBe(false);
+    }
+  });
+});
+
+it('types a request schema as its model', async () => {
+  const { request, response, recursiveModels } = await generate('Node', {});
+
+  expect(recursiveModels).toEqual(['Node']);
+  expect(request).toContain('const NodeSchema: zod.ZodType<Body<Node>> =');
+  expect(response).toContain('const NodeSchema: zod.ZodType<unknown> =');
+});
+
+it('cuts a cycle to an unknown value without model names', async () => {
+  const { request, recursiveModels } = await generate('Base', {}, false);
+
+  expect(recursiveModels).toEqual([]);
+  expect(request).toBe(
+    'export const SaveBody = zod.object({\n  "next": zod.unknown().optional()\n})',
+  );
+});
+
+it.each<[string, object]>([
+  ['once', {}],
+  ['once with the same keywords next to each ref', { required: ['A'] }],
+])('names each component of a dense graph %s', async (_, siblings) => {
+  const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const components = Object.fromEntries(
+    keys.map((key) => [
+      key,
+      {
+        type: 'object',
+        properties: Object.fromEntries(
+          keys.map((to) => [to, { ...ref(to), ...siblings }]),
+        ),
+      },
+    ]),
+  ) as Record<string, OpenApiSchemaObject>;
+  const { request } = await generate('A', {}, true, components);
+
+  expect(request?.match(/zod\.object\(/g)).toHaveLength(keys.length + 1);
+});
+
+it('keeps an `oneOf` with a circular member in error mode', async () => {
+  const { request } = await generate('Linked', { unsupported: 'error' });
+
+  expect(request).toContain('zod.lazy(() => LinkedSchema)');
+});
+
+it.each([OutputClient.ZOD, OutputClient.HONO, OutputClient.MCP])(
+  'treats the key of a circular ref in a document as any extension, %s',
+  async (client) => {
+    const { request } = await generate(
+      'Plain',
+      {},
+      client === OutputClient.MCP,
+      {
+        Plain: {
+          type: 'object',
+          properties: {
+            a: {
+              type: 'string',
+              'x-orval-circular-ref': { ref: '#/components/schemas/Plain' },
+            },
+          },
+        },
+      } as Record<string, OpenApiSchemaObject>,
+      client,
+    );
+
+    expect(request).toBe(
+      'export const SaveBody = zod.object({\n  "a": zod.string().optional()\n})',
+    );
+  },
+);
+
+describe('nested compositions in strict mode', () => {
+  const text = { type: 'string' };
+  const withExtra = (name: string) => ({
+    allOf: [
+      ref(name),
+      { type: 'object', required: ['ex_tra'], properties: { ex_tra: text } },
+    ],
+  });
+  const withTail = (tail: object) =>
+    ({
+      Root: {
+        allOf: [ref('Node'), { type: 'object', properties: { tail } }],
+      },
+      Node: { type: 'object', properties: { name: text, next: ref('Node') } },
+    }) as unknown as Record<string, OpenApiSchemaObject>;
+  const parse = async (
+    components: Record<string, OpenApiSchemaObject>,
+    version: 3 | 4,
+    value: unknown,
+    namingConvention?: object,
+  ) => {
+    const { request } = await generate(
+      'Root',
+      { version, strict: { body: true, response: true } },
+      true,
+      components,
+      undefined,
+      namingConvention,
+    );
+    const evaluate = vm.runInThisContext(
+      `(zod) => {\n${toScript(request ?? '')}\nreturn SaveBody;\n}`,
+    ) as (zod: unknown) => Schema;
+    return evaluate(version === 3 ? zod3 : zod4).safeParse(value);
+  };
+  const valid = { name: 'a', ex_tra: 'b' };
+
+  describe.each([3, 4] as const)('zod %i', (version) => {
+    it.each<[string, object, (value: object) => unknown]>([
+      ['a property', withExtra('Node'), (value) => value],
+      [
+        'an item',
+        { type: 'array', items: withExtra('Node') },
+        (value) => [value],
+      ],
+      [
+        'a tuple item',
+        { type: 'array', prefixItems: [withExtra('Node')] },
+        (value) => [value],
+      ],
+      [
+        'a record value',
+        { type: 'object', additionalProperties: withExtra('Node') },
+        (value) => ({ key: value }),
+      ],
+      [
+        'a union member',
+        { oneOf: [withExtra('Node'), text] },
+        (value) => value,
+      ],
+      [
+        'a union with properties',
+        { oneOf: [ref('Node')], properties: { ex_tra: text } },
+        (value) => value,
+      ],
+    ])('merges %s', async (_, tail, wrap) => {
+      const components = withTail(tail);
+      const check = async (value: object) =>
+        (await parse(components, version, { tail: wrap(value) })).success;
+
+      expect(await check(valid)).toBe(true);
+      expect(await check({ ...valid, other: 1 })).toBe(false);
+    });
+
+    it('merges those of an inlined component at every level', async () => {
+      const components = {
+        Root: withExtra('Tree'),
+        Tree: {
+          type: 'object',
+          properties: { name: text, tail: withExtra('Tree') },
+        },
+      } as unknown as Record<string, OpenApiSchemaObject>;
+      const nest = (value: object) => ({
+        ...valid,
+        tail: { ...valid, tail: { ...valid, tail: value } },
+      });
+
+      expect((await parse(components, version, nest(valid))).success).toBe(
+        true,
+      );
+      expect(
+        (await parse(components, version, nest({ name: 'a' }))).success,
+      ).toBe(false);
+    });
+
+    it('merges the items of an inlined array', async () => {
+      const components = {
+        Root: {
+          type: 'object',
+          properties: {
+            list: { allOf: [ref('List'), { type: 'array', minItems: 1 }] },
+          },
+        },
+        List: { type: 'array', items: withExtra('Node') },
+        Node: { type: 'object', properties: { name: text, list: ref('List') } },
+      } as unknown as Record<string, OpenApiSchemaObject>;
+      const check = async (value: unknown) =>
+        (await parse(components, version, value)).success;
+
+      expect(await check({ list: [{ ...valid, list: [valid] }] })).toBe(true);
+      expect(await check({ list: [{ ...valid, list: [{}] }] })).toBe(false);
+    });
+
+    it('renames the keys of all members', async () => {
+      const { data } = await parse(
+        withTail(withExtra('Node')),
+        version,
+        { tail: valid },
+        { properties: 'camelCase' },
+      );
+
+      expect(data).toEqual({ tail: { name: 'a', exTra: 'b' } });
+    });
+  });
+
+  it('grows with the number of compositions, not of paths', async () => {
+    const getObjectCount = async (size: number) => {
+      const keys = Array.from({ length: size }, (_, index) => `C${index}`);
+      const { request } = await generate(
+        'C0',
+        { version: 3, strict: { body: true, response: true } },
+        true,
+        Object.fromEntries(
+          keys.map((key) => [
+            key,
+            {
+              type: 'object',
+              properties: Object.fromEntries(
+                keys.map((to) => [to, withExtra(to)]),
+              ),
+            },
+          ]),
+        ) as unknown as Record<string, OpenApiSchemaObject>,
+      );
+      return request?.match(/zod\.object\(/g)?.length ?? 0;
+    };
+
+    // One for each property of each component, and at most as many at the root.
+    expect(await getObjectCount(6)).toBeLessThanOrEqual(6 * 6 * 2);
+  });
+});

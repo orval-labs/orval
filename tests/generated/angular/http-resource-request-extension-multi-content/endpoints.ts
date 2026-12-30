@@ -174,6 +174,12 @@ export function getItemEventsResource(
 export function getItemEventsResource(
   itemId: (ctx: ResourceParamsContext) => string | undefined,
   headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<ItemEvents, unknown>,
+): HttpResourceRef<ItemEvents | undefined>;
+export function getItemEventsResource(
+  itemId: (ctx: ResourceParamsContext) => string | undefined,
+  headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: GetItemEventsAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemEvents, unknown>
@@ -230,7 +236,7 @@ export function getItemEventsResource(
 export type GetItemEventsResourceResult = NonNullable<ItemEvents | string>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

@@ -181,6 +181,34 @@ export default defineConfig({
       target: './params-hooks.yaml',
     },
   },
+  // See `src/app/bigint-requests.spec.ts`.
+  bigintRequests: {
+    output: {
+      target: 'src/api/endpoints-bigint-requests/items.ts',
+      schemas: 'src/api/model-bigint-requests',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+        useDatesTransform: true,
+        operations: {
+          listItemsSerialized: { paramsSerializer },
+          createItemWithMutator: {
+            mutator: {
+              path: 'src/api/mutator/bigint-json-body.ts',
+              name: 'bigintJsonBody',
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/bigint-requests.yaml',
+    },
+  },
   nullableHeaders: {
     output: {
       target: 'src/api/endpoints-nullable-headers/items.ts',
@@ -210,6 +238,50 @@ export default defineConfig({
     },
     input: {
       target: '../../tests/specifications/nullable-header-parameters.yaml',
+    },
+  },
+  accept: {
+    output: {
+      target: 'src/api/endpoints-accept/reports.ts',
+      schemas: 'src/api/model-accept',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useDates: true,
+        useDatesTransform: true,
+        operations: {
+          getCsvFile: { query: { shouldSplitQueryKey: true } },
+          getNamedCsvFile: { query: { shouldSplitQueryKey: true } },
+          getDeclaredItem: {
+            query: {
+              queryKey: {
+                path: 'src/api/mutator/tenant-query-key.ts',
+                name: 'tenantQueryKey',
+              },
+            },
+          },
+          getNotes: {
+            query: {
+              queryOptions: {
+                path: 'src/api/mutator/append-tenant.ts',
+                name: 'appendTenant',
+                useHooks: false,
+              },
+            },
+          },
+        },
+        query: {
+          useInvalidate: true,
+          useGetQueryData: true,
+          useSetQueryData: true,
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/angular-query-accept.yaml',
     },
   },
 });

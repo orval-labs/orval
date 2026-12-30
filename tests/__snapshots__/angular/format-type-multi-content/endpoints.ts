@@ -254,7 +254,7 @@ export const SearchReportsAccept = {
 export function getReportResource(
   day: (ctx: ResourceParamsContext) => Dayjs | undefined,
   accept: 'application/json',
-  options?: OrvalHttpResourceOptions<Report, unknown>,
+  options?: OrvalHttpResourceOptions<Report, unknown, true>,
 ): HttpResourceRef<Report | undefined>;
 export function getReportResource(
   day: (ctx: ResourceParamsContext) => Dayjs | undefined,
@@ -263,9 +263,14 @@ export function getReportResource(
 ): HttpResourceRef<string | undefined>;
 export function getReportResource(
   day: (ctx: ResourceParamsContext) => Dayjs | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Report, unknown, true>,
+): HttpResourceRef<Report | undefined>;
+export function getReportResource(
+  day: (ctx: ResourceParamsContext) => Dayjs | undefined,
   accept: GetReportAccept = 'application/json',
   options?:
-    | OrvalHttpResourceOptions<Report, unknown>
+    | OrvalHttpResourceOptions<Report, unknown, true>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Report | string | undefined> {
   const buildRequest = (
@@ -283,7 +288,8 @@ export function getReportResource(
     return httpResource<Report>(buildRequest, {
       debugName: 'getReport',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<Report, unknown>);
+      parse: (raw: unknown) => deserializeGetReportResponse(raw as Report),
+    } as unknown as OrvalHttpResourceOptions<Report, unknown, true>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
@@ -296,7 +302,8 @@ export function getReportResource(
   return httpResource<Report>(buildRequest, {
     debugName: 'getReport',
     ...copyOrvalResourceOptions(options),
-  } as unknown as OrvalHttpResourceOptions<Report, unknown>);
+    parse: (raw: unknown) => deserializeGetReportResponse(raw as Report),
+  } as unknown as OrvalHttpResourceOptions<Report, unknown, true>);
 }
 
 export function searchReportsResource(
@@ -304,7 +311,7 @@ export function searchReportsResource(
   report: (ctx: ResourceParamsContext) => Report | undefined,
   params: (ctx: ResourceParamsContext) => SearchReportsParams | undefined,
   accept: 'application/json',
-  options?: OrvalHttpResourceOptions<Report[], unknown>,
+  options?: OrvalHttpResourceOptions<Report[], unknown, true>,
 ): HttpResourceRef<Report[] | undefined>;
 export function searchReportsResource(
   day: (ctx: ResourceParamsContext) => Dayjs | undefined,
@@ -317,9 +324,16 @@ export function searchReportsResource(
   day: (ctx: ResourceParamsContext) => Dayjs | undefined,
   report: (ctx: ResourceParamsContext) => Report | undefined,
   params: (ctx: ResourceParamsContext) => SearchReportsParams | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Report[], unknown, true>,
+): HttpResourceRef<Report[] | undefined>;
+export function searchReportsResource(
+  day: (ctx: ResourceParamsContext) => Dayjs | undefined,
+  report: (ctx: ResourceParamsContext) => Report | undefined,
+  params: (ctx: ResourceParamsContext) => SearchReportsParams | undefined,
   accept: SearchReportsAccept = 'application/json',
   options?:
-    | OrvalHttpResourceOptions<Report[], unknown>
+    | OrvalHttpResourceOptions<Report[], unknown, true>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Report[] | string | undefined> {
   const buildRequest = (
@@ -353,7 +367,9 @@ export function searchReportsResource(
     return httpResource<Report[]>(buildRequest, {
       debugName: 'searchReports',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<Report[], unknown>);
+      parse: (raw: unknown) =>
+        deserializeSearchReportsResponse(raw as Report[]),
+    } as unknown as OrvalHttpResourceOptions<Report[], unknown, true>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
@@ -366,7 +382,8 @@ export function searchReportsResource(
   return httpResource<Report[]>(buildRequest, {
     debugName: 'searchReports',
     ...copyOrvalResourceOptions(options),
-  } as unknown as OrvalHttpResourceOptions<Report[], unknown>);
+    parse: (raw: unknown) => deserializeSearchReportsResponse(raw as Report[]),
+  } as unknown as OrvalHttpResourceOptions<Report[], unknown, true>);
 }
 
 export function getReportSummaryResource(
@@ -404,6 +421,15 @@ export type GetReportResourceResult = NonNullable<Report | string>;
 export type SearchReportsResourceResult = NonNullable<Report[] | string>;
 export type GetReportSummaryResourceResult = NonNullable<Report>;
 
+const deserializeGetReportResponse = (data: Report): Report => {
+  if (data == null) return data;
+  data.createdAt =
+    typeof data.createdAt === 'string'
+      ? dayjs(data.createdAt as unknown as string)
+      : data.createdAt;
+  return data;
+};
+
 const serializeSearchReportsRequest = (data: Report): Report => {
   if (data == null) return data;
   const copy = { ...data };
@@ -412,6 +438,18 @@ const serializeSearchReportsRequest = (data: Report): Report => {
       ? copy.createdAt
       : (encodeDayjs(copy.createdAt) as unknown as typeof copy.createdAt);
   return copy;
+};
+
+const deserializeSearchReportsResponse = (data: Report[]): Report[] => {
+  if (data == null) return data;
+  for (let i0 = 0; i0 < data.length; i0++) {
+    const item0 = data[i0]!;
+    item0.createdAt =
+      typeof item0.createdAt === 'string'
+        ? dayjs(item0.createdAt as unknown as string)
+        : item0.createdAt;
+  }
+  return data;
 };
 
 const deserializeGetReportSummaryResponse = (data: Report): Report => {
@@ -424,7 +462,7 @@ const deserializeGetReportSummaryResponse = (data: Report): Report => {
 };
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

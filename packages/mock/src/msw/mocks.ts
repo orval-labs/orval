@@ -2,9 +2,12 @@ import {
   type ContextSpec,
   generalJSTypesWithArray,
   type GeneratorImport,
+  getGlobalTypeNames,
   type GlobalMockOptions,
+  isBinaryContentType,
   isBrandablePrimitiveSchema,
   isFunction,
+  isOctetStreamContentType,
   type MockOptions,
   type NormalizedOverrideOutput,
   type OpenApiDocument,
@@ -229,6 +232,69 @@ function unwrapExampleValue(example: unknown): unknown {
   return example;
 }
 
+/** Whether a value of the schema, or of any schema it composes, is an object or array. */
+function isStructuredSchema(
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+  seenRefs: ReadonlySet<string> = new Set(),
+): boolean {
+  const ref =
+    typeof schema === 'object' && '$ref' in schema ? schema.$ref : undefined;
+  if (typeof ref === 'string') {
+    if (seenRefs.has(ref)) {
+      return false;
+    }
+    seenRefs = new Set([...seenRefs, ref]);
+  }
+
+  const resolved = toObjectSchema(
+    resolveRef<OpenApiSchemaObject>(schema as OpenApiReferenceObject, context)
+      .schema,
+  );
+  const types = [resolved.type].flat();
+  return (
+    types.includes('object') ||
+    types.includes('array') ||
+    !!resolved.properties ||
+    !!resolved.additionalProperties ||
+    !!resolved.items ||
+    [resolved.allOf, resolved.oneOf, resolved.anyOf].some((members) =>
+      members?.some((member) => isStructuredSchema(member, context, seenRefs)),
+    )
+  );
+}
+
+/**
+ * Whether the response body is structured. Core types every schema under a
+ * binary media type as `Blob`, structured ones included, but those are still
+ * mocked field by field and served as JSON (#2962).
+ */
+export function isStructuredResponse(
+  { originalSchema }: ResReqTypesValue,
+  context: ContextSpec,
+): boolean {
+  return (
+    !!originalSchema &&
+    typeof originalSchema === 'object' &&
+    isStructuredSchema(originalSchema, context)
+  );
+}
+
+/**
+ * Whether core types the response as `Blob` and its body is raw binary data. A
+ * referenced response has its alias as value, so its media type decides.
+ */
+export function isTypedBlobResponse(
+  response: ResReqTypesValue,
+  context: ContextSpec,
+): boolean {
+  return (
+    (response.value === getGlobalTypeNames(context).blob ||
+      isBinaryContentType(response.contentType)) &&
+    !isStructuredResponse(response, context)
+  );
+}
+
 export function getResponsesMockDefinition({
   operationId,
   tags,
@@ -321,7 +387,12 @@ export function getResponsesMockDefinition({
       continue;
     }
 
-    if (!originalSchema && definition === 'Blob') {
+    if (
+      !originalSchema &&
+      // A response component can have the name `Blob` too.
+      (['Blob', getGlobalTypeNames(context).blob].includes(definition) ||
+        isTypedBlobResponse(response, context))
+    ) {
       originalSchema = { type: 'string', format: 'binary' };
     } else if (!originalSchema) {
       continue;
@@ -343,9 +414,26 @@ export function getResponsesMockDefinition({
     // oxlint-disable-next-line typescript/no-unnecessary-condition
     const responseImports = imports ? [...imports] : [];
     const importsBefore = responseImports.length;
+    const isBinaryMediaBlob =
+      isTypedBlobResponse(response, context) &&
+      !!response.contentType &&
+      isBinaryContentType(response.contentType);
+    const mockSchema =
+      isBinaryMediaBlob &&
+      resolvedSchema.format !== 'binary' &&
+      !(
+        isOctetStreamContentType(resolvedSchema.contentMediaType) &&
+        !resolvedSchema.contentEncoding
+      )
+        ? {
+            ...(resolvedSchema as Record<string, unknown>),
+            format: 'binary',
+          }
+        : (resolvedSchema as Record<string, unknown>);
+
     const scalar = getMockScalar({
       item: {
-        ...(resolvedSchema as Record<string, unknown>),
+        ...mockSchema,
         name: definition,
         ...(context.output.override.enumGenerationType === 'enum' && isRef
           ? { isRef: true }

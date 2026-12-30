@@ -289,6 +289,12 @@ export function listPetsResource(
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function listPetsResource(
+  accept?: 'application/json',
+  params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
+  options?: OrvalHttpResourceOptions<Pets, unknown>,
+): HttpResourceRef<Pets | undefined>;
+export function listPetsResource(
   accept: ListPetsAccept = 'application/json',
   params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   version?: (ctx: ResourceParamsContext) => number,
@@ -348,6 +354,12 @@ export function showPetByIdResource(
 export function showPetByIdResource(
   petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
+  version?: (ctx: ResourceParamsContext) => number,
+  options?: OrvalHttpResourceOptions<Pet, unknown>,
+): HttpResourceRef<Pet | undefined>;
+export function showPetByIdResource(
+  petId: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
   version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<Pet | undefined>;
@@ -470,7 +482,7 @@ export type ShowPetTextResourceResult = NonNullable<string>;
 export type DownloadFileResourceResult = NonNullable<Blob>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

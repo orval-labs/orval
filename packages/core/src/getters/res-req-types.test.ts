@@ -5,11 +5,13 @@ import { describe, expect, it } from 'vite-plus/test';
 import { createTestContextSpec, type TestOverride } from '../test-utils';
 import { toScript } from '../test-utils/typescript';
 import type {
+  OpenApiMediaTypeObject,
   ContextSpec,
   GetterResponse,
   OpenApiReferenceObject,
   OpenApiRequestBodyObject,
   OpenApiResponseObject,
+  OpenApiResponsesObject,
   OpenApiSchemaObject,
 } from '../types';
 import { isString } from '../utils';
@@ -22,6 +24,7 @@ import {
   getSuccessResponseType,
   isEffectivelyObjectSchema,
 } from './res-req-types';
+import { getResponse } from './response';
 
 // Simulates an OpenAPI schema with a readOnly property
 const schemaWithReadOnly: OpenApiSchemaObject = {
@@ -162,6 +165,227 @@ describe('getSuccessResponseType', () => {
       expect(getSuccessResponseType(responseWith(contentType))).toBe('text');
     },
   );
+
+  // A parameter does not make a text body JSON.
+  it.each([
+    ['alone', {}],
+    ['next to a 204', { '204': { description: 'empty' } }],
+  ])('requests text for text/plain; profile=json %s', (_, empty) => {
+    const response = getResponse({
+      responses: {
+        '200': {
+          description: 'ok',
+          content: {
+            'text/plain; profile=json': { schema: { type: 'string' } },
+          },
+        },
+        ...empty,
+      },
+      operationName: 'readX',
+      context,
+    });
+
+    expect(getSuccessResponseType(response)).toBe('text');
+  });
+
+  // The first media type of a `$ref` response decides how to read the body.
+  it.each(['text/plain', 'text/plain; profile=json'])(
+    'requests text for a $ref response with %s before JSON',
+    (textType) => {
+      const schema = { type: 'string' } as const;
+      const response = getResponse({
+        responses: { '200': { $ref: '#/components/responses/Name' } },
+        operationName: 'readX',
+        context: extendContext({
+          spec: {
+            components: {
+              responses: {
+                Name: {
+                  description: 'ok',
+                  content: {
+                    [textType]: { schema },
+                    'application/json': { schema },
+                  },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      expect(getSuccessResponseType(response)).toBe('text');
+    },
+  );
+
+  // NDJSON listed after text does not make the response JSON.
+  it.each<[string, OpenApiMediaTypeObject]>([
+    ['with', { schema: { type: 'string' } }],
+    ['without', {}],
+  ])(
+    'requests text for a $ref response with text before NDJSON %s a schema',
+    (_, ndjson) => {
+      const response = getResponse({
+        responses: { '200': { $ref: '#/components/responses/Name' } },
+        operationName: 'readX',
+        context: extendContext({
+          spec: {
+            components: {
+              responses: {
+                Name: {
+                  description: 'ok',
+                  content: {
+                    'text/plain': { schema: { type: 'string' } },
+                    'application/x-ndjson': ndjson,
+                  },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      expect(getSuccessResponseType(response)).toBe('text');
+    },
+  );
+
+  describe('next to a response without content (#4974)', () => {
+    const responseOf = (responses: OpenApiResponsesObject) =>
+      getResponse({ responses, operationName: 'readX', context });
+    const text = (schema: OpenApiSchemaObject) => ({
+      description: 'ok',
+      content: { 'text/plain': { schema } },
+    });
+    const empty = { description: 'empty' };
+
+    it.each(['201', '204'])('requests text for a string and a %s', (status) => {
+      expect(
+        getSuccessResponseType(
+          responseOf({ '200': text({ type: 'string' }), [status]: empty }),
+        ),
+      ).toBe('text');
+    });
+
+    // JSON parsing turns the text `42` into the declared number.
+    it('keeps the JSON default for text that is not a string', () => {
+      expect(
+        getSuccessResponseType(
+          responseOf({ '200': text({ type: 'integer' }), '204': empty }),
+        ),
+      ).toBeUndefined();
+    });
+
+    it('keeps the JSON default when a JSON response is declared', () => {
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': {
+              description: 'ok',
+              content: {
+                'text/plain': { schema: { type: 'string' } },
+                'application/json': { schema: { type: 'string' } },
+              },
+            },
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+    });
+
+    // `isTextContentType` accepts `text/json` too.
+    it('keeps the JSON default for text/json', () => {
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': {
+              description: 'ok',
+              content: { 'text/json': { schema: { type: 'string' } } },
+            },
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+    });
+
+    // A media type without a schema gets no type of its own.
+    it('keeps the JSON default when a JSON response has no schema', () => {
+      const jsonWithoutSchema = {
+        description: 'ok',
+        content: { 'application/json': {} },
+      };
+
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': {
+              description: 'ok',
+              content: {
+                ...text({ type: 'string' }).content,
+                ...jsonWithoutSchema.content,
+              },
+            },
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': text({ type: 'string' }),
+            '201': jsonWithoutSchema,
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+    });
+
+    it.each<[string, OpenApiSchemaObject, 'text' | undefined]>([
+      ['a string', { type: 'string' }, 'text'],
+      ['a string with properties', { type: 'string', properties: {} }, 'text'],
+      ['an object', { properties: { a: { type: 'string' } } }, undefined],
+      ['an enum', { type: 'string', enum: ['a', 'b'] }, undefined],
+      ['an integer', { type: 'integer' }, undefined],
+    ])('reads text whose named schema is %s', (_, Name, expected) => {
+      const response = getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+            },
+          },
+          '204': empty,
+        },
+        operationName: 'readX',
+        context: extendContext({ spec: { components: { schemas: { Name } } } }),
+      });
+
+      expect(response.definition.success).toBe('Name | void');
+      expect(getSuccessResponseType(response)).toBe(expected);
+    });
+
+    it('keeps the JSON default for a JSON body whose format maps to void', () => {
+      const response = getResponse({
+        responses: {
+          '200': text({ type: 'string' }),
+          '201': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { type: 'string', format: 'nothing' },
+              },
+            },
+          },
+        },
+        operationName: 'readX',
+        context: extendContext({
+          override: { formatType: { nothing: { type: 'void' } } },
+        }),
+      });
+
+      expect(response.definition.success).toBe('string | void');
+      expect(getSuccessResponseType(response)).toBeUndefined();
+    });
+  });
 });
 
 describe('getDefaultContentType', () => {
@@ -759,6 +983,331 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       expect(result.formUrlEncoded).not.toContain('Buffer');
       expect(result.formUrlEncoded).not.toContain('instanceof File');
     });
+
+    it('guards binary fields from a referenced schema so Blob values compile (#4989)', () => {
+      const refContext = extendContext({
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Photo: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  file: { type: 'string', format: 'binary' },
+                  raw: {
+                    type: 'string',
+                    contentMediaType: 'application/octet-stream',
+                  },
+                  nullableFile: {
+                    anyOf: [
+                      { type: 'string', format: 'binary' },
+                      { type: 'null' },
+                    ],
+                  },
+                  files: {
+                    type: 'array',
+                    items: { type: 'string', format: 'binary' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { $ref: '#/components/schemas/Photo' },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', refContext)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`title`, photo.title);',
+      );
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof photo.file === 'string') {\n formUrlEncoded.append(`file`, photo.file);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof photo.raw === 'string') {\n formUrlEncoded.append(`raw`, photo.raw);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "if(photo.nullableFile !== undefined && photo.nullableFile !== null) {\n if (typeof photo.nullableFile === 'string') {\n formUrlEncoded.append(`nullableFile`, photo.nullableFile);\n }\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "photo.files.forEach(value => { if (typeof value === 'string') { formUrlEncoded.append(`files`, value); } });",
+      );
+      expect(result.formUrlEncoded).not.toContain('Blob');
+      expect(result.formUrlEncoded).not.toContain('String(');
+    });
+
+    it('guards binary fields inherited via allOf $ref in url-encoded bodies (#4989)', () => {
+      const refContext = extendContext({
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              BinaryPart: {
+                type: 'object',
+                properties: {
+                  file: { type: 'string', format: 'binary' },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  allOf: [
+                    { $ref: '#/components/schemas/BinaryPart' },
+                    {
+                      type: 'object',
+                      properties: { title: { type: 'string' } },
+                    },
+                  ],
+                },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', refContext)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof uploadPhotoRequestBody.file === 'string') {\n formUrlEncoded.append(`file`, uploadPhotoRequestBody.file);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`title`, uploadPhotoRequestBody.title);',
+      );
+    });
+
+    it('preserves formatType.binary encoder on nullable binary fields in referenced schemas (#4989)', () => {
+      const refContext = extendContext({
+        override: {
+          formatType: {
+            binary: {
+              type: 'Uint8Array',
+              encode: 'encodeBinary',
+            },
+          },
+        },
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Photo: {
+                type: 'object',
+                properties: {
+                  file: {
+                    anyOf: [
+                      { type: 'string', format: 'binary' },
+                      { type: 'null' },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { $ref: '#/components/schemas/Photo' },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', refContext)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`file`, encodeBinary(photo.file));',
+      );
+      expect(result.formUrlEncoded).not.toContain(
+        "typeof photo.file === 'string'",
+      );
+    });
+
+    it('guards binary array items when an inline url-encoded body refs an array schema (#4989)', () => {
+      const refContext = extendContext({
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Files: {
+                type: 'array',
+                items: { type: 'string', format: 'binary' },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    files: { $ref: '#/components/schemas/Files' },
+                  },
+                },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadFiles', refContext)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        "uploadFilesRequestBody.files.forEach(value => { if (typeof value === 'string') { formUrlEncoded.append(`files`, value); } });",
+      );
+    });
+
+    it('preserves formatType encoder on direct binary and text-encoded url-encoded fields (#4989)', () => {
+      const directBinaryCtx = extendContext({
+        override: {
+          formatType: {
+            binary: {
+              type: 'Uint8Array',
+              encode: 'encodeBinary',
+            },
+            'date-time': {
+              type: 'string',
+              encode: 'toIso',
+            },
+          },
+        },
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Photo: {
+                type: 'object',
+                properties: {
+                  file: { type: 'string', format: 'binary' },
+                  when: { type: 'string', format: 'date-time' },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { $ref: '#/components/schemas/Photo' },
+                encoding: {
+                  when: { contentType: 'text/plain' },
+                },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', directBinaryCtx)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`file`, encodeBinary(photo.file));',
+      );
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`when`, toIso(photo.when));',
+      );
+      expect(result.formUrlEncoded).not.toContain('new Blob(');
+      expect(result.formUrlEncoded).not.toContain(
+        "typeof photo.file === 'string'",
+      );
+    });
+
+    it('guards mixed binary unions and allOf binary refs in referenced schemas (#4989)', () => {
+      const unionCtx = extendContext({
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Binary: { type: 'string', format: 'binary' },
+              Photo: {
+                type: 'object',
+                properties: {
+                  mixed: {
+                    anyOf: [
+                      { type: 'string', format: 'binary' },
+                      { type: 'string' },
+                    ],
+                  },
+                  allOfFile: {
+                    allOf: [{ $ref: '#/components/schemas/Binary' }],
+                  },
+                  arrayItemsAllOf: {
+                    type: 'array',
+                    items: {
+                      allOf: [{ $ref: '#/components/schemas/Binary' }],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { $ref: '#/components/schemas/Photo' },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', unionCtx)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof photo.mixed === 'string') {\n formUrlEncoded.append(`mixed`, photo.mixed);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof photo.allOfFile === 'string') {\n formUrlEncoded.append(`allOfFile`, photo.allOfFile);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "photo.arrayItemsAllOf.forEach(value => { if (typeof value === 'string') { formUrlEncoded.append(`arrayItemsAllOf`, value); } });",
+      );
+    });
   });
 
   describe('date fields with useDates', () => {
@@ -861,7 +1410,7 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       expect(result.formData).toContain(
         'formData.append(`startsAt`, eventRequestBody.startsAt)',
       );
-      expect(result.formData).not.toContain('toFormValue');
+      expect(result.formData).not.toContain('$toFormValue');
     });
 
     it('does not declare the helper when no value needs it', () => {
@@ -874,7 +1423,7 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
         useDatesContext,
       );
 
-      expect(result.formData).not.toContain('toFormValue');
+      expect(result.formData).not.toContain('$toFormValue');
     });
 
     it('stringifies the other types of a multi-type date field', () => {
@@ -1449,6 +1998,86 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       const importNames = result.imports.map((i) => i.name);
       expect(importNames).toContain('UploadDtoV1');
       expect(importNames).toContain('UploadDtoV2');
+    });
+
+    it('allOf with sibling properties appends each field once (#5020)', () => {
+      const ctx = extendContext({
+        spec: {
+          components: {
+            schemas: {
+              Base: {
+                type: 'object',
+                properties: { name: { type: 'string' } },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  allOf: [{ $ref: '#/components/schemas/Base' }],
+                  properties: { photo: { type: 'string' } },
+                },
+              },
+            },
+          },
+        ],
+      ];
+
+      const formData = getResReqTypes(reqBody, 'Upload', ctx)[0].formData;
+      if (!formData || !isString(formData)) {
+        throw new Error('Expected formData to be a defined string');
+      }
+
+      expect(formData.match(/formData\.append\(`name`/g)).toHaveLength(1);
+      expect(formData.match(/formData\.append\(`photo`/g)).toHaveLength(1);
+    });
+
+    it('allOf inline members share the camelCase collision scope of own properties (#5020)', () => {
+      const ctx = extendContext({
+        override: { namingConvention: { properties: 'camelCase' } },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  allOf: [
+                    {
+                      type: 'object',
+                      properties: { first_name: { type: 'string' } },
+                    },
+                  ],
+                  properties: { 'first-name': { type: 'string' } },
+                },
+              },
+            },
+          },
+        ],
+      ];
+
+      const formData = getResReqTypes(reqBody, 'Upload', ctx)[0].formData;
+      if (!formData || !isString(formData)) {
+        throw new Error('Expected formData to be a defined string');
+      }
+
+      expect(formData).toContain(
+        'formData.append(`first_name`, uploadRequestBody.first_name)',
+      );
+      expect(formData).toContain(
+        "formData.append(`first-name`, uploadRequestBody['first-name'])",
+      );
     });
 
     it('allOf: FormData still emits per-field appends (no regression)', () => {
@@ -3207,7 +3836,7 @@ describe('getResReqTypes (formatType form values)', () => {
     expect(result.formData).toContain(
       'eventRequestBody.reminders.forEach(value => formData.append(`reminders`, toIso(value)))',
     );
-    expect(result.formData).not.toContain('toFormValue');
+    expect(result.formData).not.toContain('$toFormValue');
     expect(result.formatTypeError).toBeUndefined();
   });
 
@@ -3242,7 +3871,7 @@ describe('getResReqTypes (formatType form values)', () => {
     expect(nullableResult.formData).toContain(
       "if(eventRequestBody !== undefined && eventRequestBody !== null) {\n formData.append('data', eventRequestBody)\n }",
     );
-    expect(nullableResult.formData).not.toContain('toFormValue');
+    expect(nullableResult.formData).not.toContain('$toFormValue');
     expect(nullableResult.formatTypeWarnings).toEqual([]);
 
     const [requiredResult] = getResReqTypes(
@@ -3253,7 +3882,7 @@ describe('getResReqTypes (formatType form values)', () => {
     expect(requiredResult.formData).toContain(
       "\nformData.append('data', eventRequestBody)\n",
     );
-    expect(requiredResult.formData).not.toContain('toFormValue');
+    expect(requiredResult.formData).not.toContain('$toFormValue');
   });
 
   it('sends a field without encode through String(), with a warning', () => {
@@ -3292,6 +3921,33 @@ describe('getResReqTypes (formatType form values)', () => {
     );
     expect(result.formatTypeError).toBe(
       "override.formatType.date-time (Dayjs): operation `Event`, the deepObject form field `range` can't encode it",
+    );
+  });
+
+  it('records the error for a union field it cannot reach', () => {
+    const [result] = getResReqTypes(
+      requestBody(
+        {
+          type: 'object',
+          properties: {
+            range: {
+              anyOf: [
+                { type: 'string' },
+                {
+                  type: 'array',
+                  items: { type: 'string', format: 'date-time' },
+                },
+              ],
+            },
+          },
+        },
+        'application/x-www-form-urlencoded',
+      ),
+      'Event',
+      formatTypeContext('toIso'),
+    );
+    expect(result.formatTypeError).toBe(
+      "override.formatType.date-time (Dayjs): operation `Event`, the oneOf/anyOf form field `range` can't encode it",
     );
   });
 
@@ -3405,3 +4061,424 @@ describe('getResReqTypes ($ref outside components, #4556)', () => {
     expect(type.schemas).toEqual([]);
   });
 });
+
+describe('getResReqTypes (url-encoded fields of a runtime type, #4999)', () => {
+  const stringOr = (schema: OpenApiSchemaObject): OpenApiSchemaObject => ({
+    anyOf: [schema, { type: 'string', enum: [''] }],
+  });
+  const map: OpenApiSchemaObject = {
+    type: 'object',
+    additionalProperties: { type: 'string' },
+  };
+  const list: OpenApiSchemaObject = { type: 'array', items: map };
+
+  const entries = (
+    properties: Record<string, OpenApiSchemaObject>,
+    value: unknown,
+    override: ContextSpec['output']['override'] | object = {},
+    encoding?: Record<string, { style: 'deepObject' }>,
+  ) => {
+    const [result] = getResReqTypes(
+      [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { type: 'object', properties },
+                encoding,
+              },
+            },
+            required: true,
+          },
+        ],
+      ],
+      'Body',
+      extendContext({ override }),
+    );
+    const build = runInNewContext(
+      toScript(
+        `(bodyRequestBody) => {\n${result.formUrlEncoded}\nreturn formUrlEncoded;\n}`,
+      ),
+      { URLSearchParams, Date },
+    ) as (body: unknown) => URLSearchParams;
+    return [...build(value)];
+  };
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['a union with an object', stringOr(map)],
+    ['a union with an array', stringOr(list)],
+    [
+      'a union with a nullable array',
+      { anyOf: [{ type: ['array', 'null'], items: map }, { type: 'string' }] },
+    ],
+    ['a nested union', { oneOf: [stringOr(list), { type: 'integer' }] }],
+    ['an untyped value', {}],
+    ['a value of the schema true', true],
+    ['an allOf of a union', { allOf: [stringOr(map), { description: 'd' }] }],
+  ])('sends the values of %s by their runtime type', (_, schema) => {
+    const send = (value: unknown) =>
+      entries({ field: schema }, { field: value });
+
+    expect(send('a')).toEqual([['field', 'a']]);
+    expect(send(1)).toEqual([['field', '1']]);
+    expect(send({ a: 'b' })).toEqual([['field', '{"a":"b"}']]);
+    expect(send(['a', { b: 'c' }])).toEqual([
+      ['field', 'a'],
+      ['field', '{"b":"c"}'],
+    ]);
+    expect(send(null)).toEqual([]);
+    expect(send(undefined)).toEqual([]);
+  });
+
+  it('brackets the object keys of a deepObject field', () => {
+    const properties = { metadata: stringOr(map) };
+    const encoding = { metadata: { style: 'deepObject' } } as const;
+    const send = (metadata: unknown, override = {}) =>
+      entries(properties, { metadata }, override, encoding);
+
+    expect(send({ a: 'b', c: null })).toEqual([['metadata[a]', 'b']]);
+    expect(send('')).toEqual([['metadata', '']]);
+    expect(send({ a: 'b' }, { useDates: true })).toEqual([
+      ['metadata[a]', 'b'],
+    ]);
+  });
+
+  it.each([
+    ['serialize-with-brackets', ['field[]', 'field[]']],
+    ['explode', ['field[0]', 'field[1]']],
+  ])('names array items by arrayHandling %s', (arrayHandling, keys) => {
+    expect(
+      entries(
+        { field: stringOr(list) },
+        { field: ['a', 'b'] },
+        { formData: { arrayHandling, disabled: false } },
+      ),
+    ).toEqual([
+      [keys[0], 'a'],
+      [keys[1], 'b'],
+    ]);
+  });
+
+  it('sends `format: date` values without the time under useDates', () => {
+    const day: OpenApiSchemaObject = { type: 'string', format: 'date' };
+    const since = new Date(Date.UTC(2026, 0, 2));
+    expect(
+      entries(
+        {
+          range: stringOr({ type: 'object', properties: { from: day } }),
+          field: stringOr({
+            type: 'array',
+            items: { type: 'object', properties: { day } },
+          }),
+        },
+        { range: { from: since }, field: [{ day: 'x' }, null] },
+        { useDates: true },
+        { range: { style: 'deepObject' } },
+      ),
+    ).toEqual([
+      ['range[from]', '2026-01-02'],
+      ['field', '{"day":"x"}'],
+    ]);
+  });
+
+  it('sends a date next to an array or object by its runtime type', () => {
+    const day: OpenApiSchemaObject = { type: 'string', format: 'date' };
+    const days: OpenApiSchemaObject = {
+      allOf: [
+        { type: 'array', items: day },
+        { type: 'array', maxItems: 2 },
+      ],
+    };
+    const since = new Date(Date.UTC(2026, 0, 2));
+    const send = (field: unknown) =>
+      entries(
+        { field: { anyOf: [day, days, map] } },
+        { field },
+        { useDates: true },
+        { field: { style: 'deepObject' } },
+      );
+
+    expect(send(since)).toEqual([['field', '2026-01-02']]);
+    expect(send([since, null])).toEqual([['field', '2026-01-02']]);
+    expect(send({ a: 'b' })).toEqual([['field[a]', 'b']]);
+  });
+
+  it('keeps a union of strings and numbers as it was', () => {
+    const [result] = getResReqTypes(
+      [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    field: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+                  },
+                },
+              },
+            },
+            required: true,
+          },
+        ],
+      ],
+      'Body',
+      extendContext({}),
+    );
+    expect(result.formUrlEncoded).toContain(
+      'formUrlEncoded.append(`field`, bodyRequestBody.field.toString())',
+    );
+  });
+});
+
+describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', () => {
+  const buildRefBody = (
+    properties: Record<string, OpenApiSchemaObject | OpenApiReferenceObject>,
+    { useDates = false }: { useDates?: boolean } = {},
+  ) => {
+    const context = extendContext({
+      override: { useDates },
+      spec: {
+        components: {
+          schemas: {
+            SharedForm: {
+              type: 'object',
+              properties,
+            },
+          },
+        },
+      },
+    });
+    const reqBody: [string, OpenApiRequestBodyObject][] = [
+      [
+        'requestBody',
+        {
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: { $ref: '#/components/schemas/SharedForm' },
+            },
+          },
+          required: true,
+        },
+      ],
+    ];
+    return getResReqTypes(reqBody, 'Body', context)[0].formUrlEncoded ?? '';
+  };
+
+  it('preserves Date serialization in a referenced binary | date-time union under useDates', () => {
+    const code = buildRefBody(
+      {
+        payload: {
+          anyOf: [
+            { type: 'string', format: 'binary' },
+            { type: 'string', format: 'date-time' },
+          ],
+        },
+      },
+      { useDates: true },
+    );
+
+    expect(code).toContain(
+      "typeof sharedForm.payload === 'object' && (sharedForm.payload as unknown) instanceof Blob",
+    );
+    expect(code).toContain('toISOString()');
+    expect(code).not.toContain("typeof sharedForm.payload === 'string'");
+    const run = runInNewContext(
+      toScript(
+        `((sharedForm) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob, Date },
+    ) as (body: { payload: unknown }) => [string, string][];
+    expect(run({ payload: new Blob(['x']) })).toEqual([]);
+    expect(run({ payload: null })).toEqual([]);
+    expect(run({ payload: new Date('2026-01-02T00:00:00.000Z') })).toEqual([
+      ['payload', '2026-01-02T00:00:00.000Z'],
+    ]);
+  });
+
+  it('omits Blob and serializes number in a referenced binary | number union without combine override', () => {
+    const code = buildRefBody({
+      value: {
+        anyOf: [{ type: 'string', format: 'binary' }, { type: 'number' }],
+      },
+    });
+
+    expect(code).toContain(
+      "typeof sharedForm.value === 'string' || typeof sharedForm.value === 'number' || typeof sharedForm.value === 'boolean'",
+    );
+    expect(code).not.toContain('instanceof Blob');
+    expect(code).toContain(
+      "typeof sharedForm.value === 'string' ? sharedForm.value : sharedForm.value.toString()",
+    );
+    const run = runInNewContext(
+      toScript(
+        `((sharedForm) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob },
+    ) as (body: { value: unknown }) => [string, string][];
+    expect(run({ value: new Blob(['x']) })).toEqual([]);
+    expect(run({ value: 42 })).toEqual([['value', '42']]);
+  });
+
+  it('omits Blob, null, and preserves number/boolean items in binary union arrays', () => {
+    const code = buildRefBody({
+      items: {
+        type: 'array',
+        items: {
+          anyOf: [
+            { type: 'string', format: 'binary' },
+            { type: 'number' },
+            { type: 'boolean' },
+            { type: 'null' },
+          ],
+        },
+      },
+    });
+
+    expect(code).toContain(
+      "typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'",
+    );
+    expect(code).not.toContain('instanceof Blob');
+    expect(code).toContain(
+      "typeof value === 'string' ? value : value.toString()",
+    );
+    const run = runInNewContext(
+      toScript(
+        `((sharedForm) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob },
+    ) as (body: { items: unknown[] }) => [string, string][];
+    expect(run({ items: [new Blob(['x']), null, 7, true] })).toEqual([
+      ['items', '7'],
+      ['items', 'true'],
+    ]);
+  });
+
+  it('omits Blob and serializes Date items in referenced binary | date-time arrays under useDates', () => {
+    const code = buildRefBody(
+      {
+        items: {
+          type: 'array',
+          items: {
+            anyOf: [
+              { type: 'string', format: 'binary' },
+              { type: 'string', format: 'date-time' },
+            ],
+          },
+        },
+      },
+      { useDates: true },
+    );
+
+    expect(code).toContain("typeof value === 'object'");
+    expect(code).toContain('instanceof Blob');
+    const run = runInNewContext(
+      toScript(
+        `((sharedForm) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob, Date },
+    ) as (body: { items: unknown[] }) => [string, string][];
+    expect(
+      run({ items: [new Blob(['x']), new Date('2026-01-02T00:00:00.000Z')] }),
+    ).toEqual([['items', '2026-01-02T00:00:00.000Z']]);
+  });
+
+  it('handles composed binary items in top-level referenced url-encoded arrays', () => {
+    const context = extendContext({
+      spec: {
+        components: {
+          schemas: {
+            MixedArray: {
+              type: 'array',
+              items: {
+                anyOf: [
+                  { type: 'string', format: 'binary' },
+                  { type: 'number' },
+                  { type: 'null' },
+                ],
+              },
+            },
+          },
+        },
+      },
+    });
+    const reqBody: [string, OpenApiRequestBodyObject][] = [
+      [
+        'requestBody',
+        {
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: { $ref: '#/components/schemas/MixedArray' },
+            },
+          },
+          required: true,
+        },
+      ],
+    ];
+    const code =
+      getResReqTypes(reqBody, 'Body', context)[0].formUrlEncoded ?? '';
+    expect(code).toContain(
+      "typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'",
+    );
+    expect(code).not.toContain('instanceof Blob');
+    const run = runInNewContext(
+      toScript(
+        `((mixedArray) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob },
+    ) as (body: unknown[]) => [string, string][];
+    expect(run([new Blob(['x']), null, 7])).toEqual([['data', '7']]);
+  });
+});
+
+describe.each([
+  ['application/x-www-form-urlencoded', 'formUrlEncoded'],
+  ['multipart/form-data', 'formData'],
+] as const)(
+  'getResReqTypes (form body schema without a type in %s, issue #5102)',
+  (contentType, form) => {
+    const getFields = (schema: OpenApiSchemaObject, body: unknown) => {
+      const [result] = getResReqTypes(
+        [
+          [
+            'requestBody',
+            { content: { [contentType]: { schema } }, required: true },
+          ],
+        ],
+        'Body',
+        extendContext(),
+      );
+      const build = runInNewContext(
+        toScript(`(bodyRequestBody) => {\n${result[form]}\nreturn ${form};\n}`),
+        { FormData, URLSearchParams },
+      ) as (body: unknown) => FormData | URLSearchParams;
+      return [...build(body)];
+    };
+
+    it('sends each property as its own field', () => {
+      const schema: OpenApiSchemaObject = {
+        properties: {
+          topic: { type: 'string' },
+          private: { type: 'boolean' },
+        },
+        required: ['topic'],
+      };
+
+      expect(getFields(schema, { topic: 'news', private: true })).toEqual([
+        ['topic', 'news'],
+        ['private', 'true'],
+      ]);
+    });
+
+    it('sends the value of an enum, which decides the type of the body', () => {
+      const schema: OpenApiSchemaObject = {
+        properties: { topic: { type: 'string' } },
+        enum: ['news'],
+      };
+
+      expect(getFields(schema, 'news')).toEqual([['data', 'news']]);
+    });
+  },
+);

@@ -1,9 +1,12 @@
-import { generateImports } from '../generators/imports';
-import { getReferencedFormatTypeImports } from '../getters/scalar';
+import {
+  generateImports,
+  getReferencedIdentifiers,
+} from '../generators/imports';
 import type {
   GeneratorImport,
   NormalizedFormatTypeConfig,
   NormalizedOutputOptions,
+  NormalizedOverrideOutput,
 } from '../types';
 import { escapeRegExp } from '../utils/string';
 
@@ -77,6 +80,16 @@ const REGEX_AFTER_KEYWORD = new Set([
   'yield',
 ]);
 
+// Keywords whose parentheses a statement, and so a regex literal, can follow.
+const PAREN_KEYWORD = new Set([
+  'catch',
+  'for',
+  'if',
+  'switch',
+  'while',
+  'with',
+]);
+
 const IDENTIFIER_START = /[\p{L}_$]/u;
 const IDENTIFIER_PART = /[\p{L}\p{N}_$]/u;
 
@@ -84,9 +97,8 @@ const IDENTIFIER_PART = /[\p{L}\p{N}_$]/u;
 // import-like text inside them binds nothing, while leaving the delimiters
 // (an import path still reads as a string) and regex literals alone. A slash
 // opens a regex only where an expression can start, so division is not
-// mistaken for one. Template expressions are blanked with the literal, but
-// their braces, strings, comments and regexes are still tracked so a nested
-// template or a `}` in a string does not end the literal early.
+// mistaken for one. By default template expressions are blanked with the
+// literal. Keep them when looking for calls such as path parameter encoders.
 const blank = (segment: string): string =>
   segment.replaceAll(/[^\n\r\u2028\u2029]/g, ' ');
 
@@ -112,7 +124,10 @@ const scanString = (content: string, start: number): number => {
 // The end of the regex literal starting at `start`, exclusive, flags
 // included. The first unescaped `]` closes a class, even an empty one
 // such as `[]`, `[^]` or `[\d]`.
-const scanRegex = (content: string, start: number): number => {
+const scanRegex = (
+  content: string,
+  start: number,
+): { stop: number; closed: boolean } => {
   let i = start + 1;
   let inClass = false;
   while (i < content.length && !LINE_TERMINATORS.has(content[i])) {
@@ -123,16 +138,24 @@ const scanRegex = (content: string, start: number): number => {
     else if (c === '/' && !inClass) break;
     i++;
   }
-  if (content[i] !== '/') return i;
+  if (content[i] !== '/') return { stop: i, closed: false };
   i++;
   while (i < content.length && /[a-z]/i.test(content[i])) i++;
-  return i;
+  return { stop: i, closed: true };
 };
 
 type Frame = { kind: 'template' } | { kind: 'expression'; depth: number };
 
-/** Blank comments and literal contents when looking for generated code references. */
-export const stripComments = (content: string): string => {
+/**
+ * Blank comments and literal contents when looking for generated code
+ * references. With `keepTemplateExpressions`, code that ends in an open literal
+ * is returned as it is: the scan lost track, and a name it blanked by mistake
+ * would look unused.
+ */
+export const stripComments = (
+  content: string,
+  { keepTemplateExpressions = false } = {},
+): string => {
   let out = '';
   const stack: Frame[] = [];
   // Whether each open brace is an object literal or a statement block.
@@ -140,11 +163,23 @@ export const stripComments = (content: string): string => {
   // can follow a block (`if (x) {} /re/.test(y)`).
   const braces: ('object' | 'block')[] = [];
   // Whether each open paren heads a control statement, after which a
-  // regex statement can follow (`if (x) /re/.test(y)`).
-  const parens: boolean[] = [];
+  // regex statement can follow (`if (x) /re/.test(y)`), and whether it
+  // heads a for statement, where `of` is a keyword an expression can
+  // follow (`for (const x of /re/.source)`).
+  const parens: {
+    control: boolean;
+    forHead: boolean;
+    separatorSeen: boolean;
+    braceDepth: number;
+    bracketDepth: number;
+  }[] = [];
+  let brackets = 0;
   let regexAllowed = true;
   let afterDot = false;
   let prev: string | undefined;
+  let prevPrev: string | undefined;
+  let prevAfterDot = false;
+  let hasOpenLiteral = false;
   const ternary: number[] = [];
   const classifyBrace = (): 'object' | 'block' => {
     if (
@@ -172,10 +207,11 @@ export const stripComments = (content: string): string => {
     }
     return 'object';
   };
-  // Inside a template literal everything is blanked; at module level the
-  // code itself is kept.
   const emit = (segment: string) => {
-    out += stack.length > 0 ? blank(segment) : segment;
+    const inLiteral = keepTemplateExpressions
+      ? stack.at(-1)?.kind === 'template'
+      : stack.length > 0;
+    out += inLiteral ? blank(segment) : segment;
   };
   for (let i = 0; i < content.length; i++) {
     const c = content[i];
@@ -205,6 +241,7 @@ export const stripComments = (content: string): string => {
       const stop = scanString(content, i);
       const segment = content.slice(i, stop);
       const closed = segment.length > 1 && segment.endsWith(c);
+      if (!closed) hasOpenLiteral = true;
       emit(
         closed
           ? c +
@@ -233,7 +270,8 @@ export const stripComments = (content: string): string => {
       out += blank(content.slice(i, stop));
       i = stop - 1;
     } else if (c === '/' && regexAllowed) {
-      const stop = scanRegex(content, i);
+      const { stop, closed } = scanRegex(content, i);
+      if (!closed) hasOpenLiteral = true;
       emit(content.slice(i, stop));
       i = stop - 1;
       regexAllowed = false;
@@ -247,9 +285,43 @@ export const stripComments = (content: string): string => {
       const word = content.slice(i, stop);
       emit(word);
       i = stop - 1;
-      regexAllowed = !afterDot && REGEX_AFTER_KEYWORD.has(word);
+      // The `of` of a for head follows the loop variable or pattern, so
+      // an expression, and a regex literal, can follow it. Only the first
+      // separator counts: an identifier or member named `of` divides
+      // instead (`of / 2`, `x.of / 2`, `for (const x of of / 2)`), as
+      // does `of` opening a classic for head (`for (of / 2;;)`). A loop
+      // variable named `of` is not the separator either
+      // (`for (const of of /"/.source)`), but `using` alone is the loop
+      // variable (`for (using of /"/.source)`), unlike `await using`,
+      // where `of` can be the variable name.
+      const frame = parens.at(-1);
+      const binding =
+        !prevAfterDot &&
+        (prev === 'const' ||
+          prev === 'let' ||
+          prev === 'var' ||
+          (prev === 'using' && prevPrev === 'await'));
+      const separator =
+        !afterDot &&
+        !binding &&
+        frame?.forHead === true &&
+        !frame.separatorSeen &&
+        frame.braceDepth === braces.length &&
+        frame.bracketDepth === brackets &&
+        prev !== undefined &&
+        (/^[A-Za-z_$][\w$]*$/.test(prev) || prev === ']' || prev === '}');
+      const forOf = word === 'of' && separator;
+      if (separator && (word === 'of' || word === 'in')) {
+        frame.separatorSeen = true;
+      }
+      regexAllowed = !afterDot && (REGEX_AFTER_KEYWORD.has(word) || forOf);
+      prevPrev = prev;
+      // A method can have the name of a statement (`list.with(0, 1) / 2`).
+      if (afterDot && PAREN_KEYWORD.has(word)) prev = 'value';
+      // `for await (...)` heads a statement as `for (...)` does.
+      else if (word !== 'await' || prev !== 'for') prev = word;
+      prevAfterDot = afterDot;
       afterDot = false;
-      prev = word;
     } else if (/[0-9]/.test(c)) {
       let stop = i + 1;
       while (stop < content.length && /[\w$.]/.test(content[stop])) stop++;
@@ -283,19 +355,18 @@ export const stripComments = (content: string): string => {
       } else if (/\s/.test(c)) {
         // Whitespace changes nothing about what can follow.
       } else if (c === '(') {
-        parens.push(
-          prev === 'if' ||
-            prev === 'for' ||
-            prev === 'while' ||
-            prev === 'with' ||
-            prev === 'switch' ||
-            prev === 'catch',
-        );
+        parens.push({
+          control: prev !== undefined && PAREN_KEYWORD.has(prev),
+          forHead: prev === 'for',
+          separatorSeen: false,
+          braceDepth: braces.length,
+          bracketDepth: brackets,
+        });
         regexAllowed = true;
         afterDot = false;
         prev = '(';
       } else if (c === ')') {
-        regexAllowed = parens.pop() ?? false;
+        regexAllowed = parens.pop()?.control ?? false;
         afterDot = false;
         prev = ')';
       } else if (c === '=' && next === '>') {
@@ -320,10 +391,31 @@ export const stripComments = (content: string): string => {
         afterDot = true;
         regexAllowed = false;
         prev = '.';
+      } else if (c === '[') {
+        brackets++;
+        regexAllowed = true;
+        afterDot = false;
+        prev = c;
+      } else if (c === ']') {
+        brackets = Math.max(0, brackets - 1);
+        regexAllowed = false;
+        afterDot = false;
+        prev = c;
       } else if ((c === '+' && next === '+') || (c === '-' && next === '-')) {
         emit(next);
         i++;
         regexAllowed = false;
+        afterDot = false;
+        prev = 'value';
+      } else if (
+        c === '!' &&
+        next !== '=' &&
+        !regexAllowed &&
+        prev !== 'of' &&
+        /[\p{L}\p{N}_$)\]!]/u.test(content[i - 1])
+      ) {
+        // A `!` right after a value asserts that it is not null. After the
+        // `of` of a loop it negates.
         afterDot = false;
         prev = 'value';
       } else {
@@ -333,7 +425,9 @@ export const stripComments = (content: string): string => {
       }
     }
   }
-  return out;
+  return keepTemplateExpressions && (hasOpenLiteral || stack.length > 0)
+    ? content
+    : out;
 };
 
 /**
@@ -349,6 +443,22 @@ export const getModuleIdentifiers = (content: string): Set<string> => {
     ),
     ...[...code.matchAll(DECLARATION)].map(([, name]) => name),
   ]);
+};
+
+/** The `formatType` imports referenced by the generated code, as values. */
+export const getReferencedFormatTypeImports = (
+  code: string,
+  override: Pick<NormalizedOverrideOutput, 'formatType'>,
+  pick: (config: NormalizedFormatTypeConfig) => (GeneratorImport | undefined)[],
+): GeneratorImport[] => {
+  if (!override.formatType) return [];
+  const identifiers = getReferencedIdentifiers(
+    stripComments(code, { keepTemplateExpressions: true }),
+  );
+  return Object.values(override.formatType)
+    .flatMap((config) => (config ? pick(config) : []))
+    .filter((imp): imp is GeneratorImport => !!imp && identifiers.has(imp.name))
+    .map((imp) => ({ ...imp, values: true }));
 };
 
 interface InlineModule {

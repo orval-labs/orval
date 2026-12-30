@@ -270,6 +270,14 @@ export function confirmReservationResource(
 ): HttpResourceRef<string | undefined>;
 export function confirmReservationResource(
   token: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  confirmReservationBody?: (
+    ctx: ResourceParamsContext,
+  ) => ConfirmReservationBody | undefined,
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function confirmReservationResource(
+  token: (ctx: ResourceParamsContext) => string | undefined,
   accept: ConfirmReservationAccept = 'application/json',
   confirmReservationBody?: (
     ctx: ResourceParamsContext,
@@ -327,6 +335,11 @@ export function listItemsResource(
 ): HttpResourceRef<string | undefined>;
 export function listItemsResource(
   params: (ctx: ResourceParamsContext) => ListItemsParams | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Items, unknown>,
+): HttpResourceRef<Items | undefined>;
+export function listItemsResource(
+  params: (ctx: ResourceParamsContext) => ListItemsParams | undefined,
   accept: ListItemsAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Items, unknown>
@@ -370,7 +383,7 @@ export type ConfirmReservationResourceResult = NonNullable<Item | string>;
 export type ListItemsResourceResult = NonNullable<Items | string>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

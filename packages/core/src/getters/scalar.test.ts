@@ -6,10 +6,13 @@ import type { FormDataContext } from './object';
 import {
   findCustomFormatType,
   getFormatTypeFunctionImports,
+  getBinaryTypeNames,
+  getGlobalTypeNames,
   getModelFormatType,
   getScalar,
   isBinaryScalarSchema,
   isPlainStringFormatType,
+  qualifyTemplate,
   resolveFormatType,
 } from './scalar';
 
@@ -656,6 +659,42 @@ describe('getScalar (binary types shadowed by components)', () => {
   });
 });
 
+describe('getGlobalTypeNames and qualifyTemplate', () => {
+  const template =
+    'const load = (): Promise<Record<string, MyRecord<T>>> => Promise.all([]);';
+
+  it('keeps the built-ins without a component of that name', () => {
+    expect(getGlobalTypeNames(context)).toEqual({
+      blob: 'Blob',
+      file: 'File',
+      promise: 'Promise',
+      record: 'Record',
+    });
+    expect(qualifyTemplate(template, context)).toBe(template);
+  });
+
+  it('qualifies only the built-ins that a component shadows (#5001)', () => {
+    const shadowed = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: { Promise: { type: 'object' }, Record: { type: 'object' } },
+        },
+      },
+    });
+
+    expect(getGlobalTypeNames(shadowed)).toEqual({
+      blob: 'Blob',
+      file: 'File',
+      promise: 'globalThis.Promise',
+      record: 'globalThis.Record',
+    });
+    expect(getBinaryTypeNames).toBe(getGlobalTypeNames);
+    expect(qualifyTemplate(template, shadowed)).toBe(
+      'const load = (): globalThis.Promise<globalThis.Record<string, MyRecord<T>>> => globalThis.Promise.all([]);',
+    );
+  });
+});
+
 describe('resolveFormatType', () => {
   const override = { useDates: false } as NormalizedOverrideOutput;
 
@@ -984,6 +1023,17 @@ describe('getFormatTypeFunctionImports', () => {
     expect(
       getFormatTypeFunctionImports('const toIsoString = 1; Dayjs', override),
     ).toEqual([]);
+  });
+
+  it('ignores literal text and comments but keeps calls in URL expressions', () => {
+    const code = [
+      '/** dayjs(x) */',
+      "const field = 'dayjs'; // dayjs",
+      'const url = `/dayjs/${toIso(date)}`;',
+    ].join('\n');
+    expect(getFormatTypeFunctionImports(code, override)).toEqual([
+      { ...toIso, values: true },
+    ]);
   });
 
   it('matches names starting with $ but not member accesses', () => {

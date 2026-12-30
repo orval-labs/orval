@@ -30,7 +30,7 @@ import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
 
 import {
-  Error,
+  Error as ErrorSchema,
   GetHealth200,
   Pet,
   PetStatus,
@@ -416,7 +416,7 @@ export function getLastErrorResource(
     {
       debugName: 'getLastError',
       ...copyOrvalResourceOptions(options),
-      parse: (raw: unknown) => orvalParseStandardSchema(Error, raw),
+      parse: (raw: unknown) => orvalParseStandardSchema(ErrorSchema, raw),
     },
   );
 }
@@ -533,7 +533,7 @@ export type GetTreeResourceResult = NonNullable<TreeOutput>;
 export type CreatePetClientResult = NonNullable<PetOutput>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

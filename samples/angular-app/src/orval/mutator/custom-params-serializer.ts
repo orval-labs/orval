@@ -13,9 +13,13 @@ type AngularHttpParamInput = Record<
   | string
   | number
   | boolean
+  | bigint
   | null
-  | readonly (string | number | boolean)[]
+  | readonly (string | number | boolean | bigint)[]
 >;
+
+const toHttpParam = (value: string | number | boolean | bigint) =>
+  typeof value === 'bigint' ? String(value) : value;
 
 export default function (params: AngularHttpParamInput): AngularHttpParams {
   const serialized: Record<
@@ -27,7 +31,8 @@ export default function (params: AngularHttpParamInput): AngularHttpParams {
     if (value === null) {
       continue;
     }
-    serialized[key] = value;
+    serialized[key] =
+      typeof value === 'object' ? value.map(toHttpParam) : toHttpParam(value);
   }
 
   return serialized;

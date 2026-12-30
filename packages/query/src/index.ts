@@ -7,12 +7,16 @@ import {
   getSchemaLibrary,
   getSchemaNamespaceImport,
   hasSchemaImport,
+  isBodylessResponse,
   isFetchBasedHttpClient,
   isPrimitiveResponseType,
+  omitSuccessImports,
   mergeDeep,
   type NormalizedOutputOptions,
   OutputHttpClient,
+  qualifyTemplate,
   type QueryOptions,
+  resolveErrorSchemaAlias,
   rewriteImportsForResponseValidation,
   STREAMED_QUERY_HELPER_NAME,
   stripComments,
@@ -48,7 +52,11 @@ import {
   DATE_STRUCTURAL_SHARING_HELPER_NAME,
   generateQueryHook,
 } from './query-generator';
-import { STREAMED_QUERY_HELPER } from './streamed-query';
+import {
+  STREAMED_QUERY_HELPER,
+  STREAMED_QUERY_OPTIONS_HELPER,
+  STREAMED_QUERY_OPTIONS_TYPE_NAME,
+} from './streamed-query';
 import { normalizeQueryOptions } from './utils';
 
 export {
@@ -98,6 +106,9 @@ export const generateQueryHeader: ClientHeaderBuilder = (params) => {
     `structuralSharing: ${DATE_STRUCTURAL_SHARING_HELPER_NAME},`,
   );
   const needsStreamedQuery = code.includes(`${STREAMED_QUERY_HELPER_NAME}(`);
+  const needsStreamedQueryOptions = code.includes(
+    `${STREAMED_QUERY_OPTIONS_TYPE_NAME}<`,
+  );
   // An operation-level `requestOptions` override can reference the helper
   // even when the global default is `false` (#4388).
   const needsSecondParameter =
@@ -120,11 +131,15 @@ ${
     : ''
 }
 ${innerImpl}
-${needsWithQueryKey ? `${WITH_QUERY_KEY_HELPER}\n\n` : ''}${
+${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
   }${
-    needsDateStructuralSharing ? `${DATE_STRUCTURAL_SHARING_HELPER}\n\n` : ''
-  }${needsStreamedQuery ? `${STREAMED_QUERY_HELPER}\n\n` : ''}`;
+    needsDateStructuralSharing
+      ? `${qualifyTemplate(DATE_STRUCTURAL_SHARING_HELPER, params)}\n\n`
+      : ''
+  }${needsStreamedQuery ? `${qualifyTemplate(STREAMED_QUERY_HELPER, params)}\n\n` : ''}${
+    needsStreamedQueryOptions ? `${STREAMED_QUERY_OPTIONS_HELPER}\n\n` : ''
+  }`;
 
   return typeof innerHeader === 'string'
     ? ownImplementation
@@ -185,11 +200,18 @@ export const generateQuery: ClientBuilder = async (
   const responseType = verbOptions.response.definition.success;
   // A custom mutator and a text or blob body skip the generated parse, so their
   // schema imports stay type-only and need no rewrite.
+  const usesAngularHttp = adapter.isAngularHttp && !verbOptions.mutator;
+  const rawResponseType = usesAngularHttp
+    ? getRawResponseType(
+        verbOptions.response,
+        adapter.getResponseAccept?.(verbOptions, options.context),
+        options.context.output.override.useBrandedTypes,
+      )
+    : undefined;
   const validatesAngularResponse =
-    adapter.isAngularHttp &&
+    usesAngularHttp &&
     !!verbOptions.override.query.runtimeValidation?.enabled &&
-    !verbOptions.mutator &&
-    !getRawResponseType(verbOptions.response);
+    !rawResponseType;
   const shouldUseRuntimeValidation =
     validatesAngularResponse &&
     isZodOutput &&
@@ -233,7 +255,19 @@ export const generateQuery: ClientBuilder = async (
       }
     : verbOptions;
 
-  const imports = generateVerbImports(normalizedVerbOptions);
+  const omitsSchemaName =
+    !!rawResponseType &&
+    rawResponseType !== responseType &&
+    verbOptions.response.types.success.some(isBodylessResponse);
+  const imports = generateVerbImports(
+    omitsSchemaName
+      ? {
+          ...normalizedVerbOptions,
+          response: omitSuccessImports(normalizedVerbOptions.response),
+        }
+      : normalizedVerbOptions,
+    resolveErrorSchemaAlias(options.context),
+  );
   const functionImplementation = adapter.generateRequestFunction(
     normalizedVerbOptions,
     options,

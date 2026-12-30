@@ -11,6 +11,7 @@ import {
   toObjectString,
 } from '@orval/core';
 
+import { getJsonResponses, getResponseAccept } from '../accept';
 import {
   generateAngularHttpRequestFunction,
   getQueryArgumentsRequestType,
@@ -27,6 +28,7 @@ import type {
 } from '../framework-adapter';
 import { getQueryOptionsDefinition, QueryType } from '../query-options';
 import {
+  getHasSignal,
   getInfinitePageParamMerge,
   getPrefetchCall,
   getQueryTypeForFramework,
@@ -142,6 +144,17 @@ export const createAngularAdapter = ({
       return '';
     },
 
+    getResponseAccept,
+
+    getDateResponses: (verbOptions, context) =>
+      getJsonResponses(verbOptions, context)?.map(
+        ({ response }) => response,
+      ) ?? [verbOptions.response],
+
+    omitsMutationRequestOptions: ({ override }, hasAccept) =>
+      !hasAccept &&
+      !getHasSignal({ overrideQuerySignal: override.query.signal }),
+
     getQueryReturnType({ type }: QueryReturnTypeContext): string {
       if (type !== QueryType.INFINITE && type !== QueryType.SUSPENSE_INFINITE) {
         return `CreateQueryResult<TData, TError>`;
@@ -186,6 +199,11 @@ export const createAngularAdapter = ({
       isRequestOptions,
       mutator,
     }: QueryInvocationContext): string {
+      const args = [
+        ...(!mutator || mutator.hasSecondArg ? ['http'] : []),
+        ...props.map((p) => `_${p.name}`),
+        '_options',
+      ];
       // Angular: () => { resolve getters; return options(http, ...); }
       return `() => {${
         props.length > 0
@@ -196,7 +214,7 @@ export const createAngularAdapter = ({
       }
     // Resolve options if getter function (for signal reactivity)
     const _options = typeof ${isRequestOptions ? 'options' : 'queryOptions'} === 'function' ? ${isRequestOptions ? 'options' : 'queryOptions'}() : ${isRequestOptions ? 'options' : 'queryOptions'};
-    return ${queryOptionsFnName}(${!mutator || mutator.hasSecondArg ? 'http' : ''}${props.length > 0 ? `${!mutator || mutator.hasSecondArg ? ', ' : ''}${props.map((p) => `_${p.name}`).join(', ')}` : ''}, _options);
+    return ${queryOptionsFnName}(${args.join(', ')});
   }`;
     },
 
@@ -222,6 +240,7 @@ export const createAngularAdapter = ({
       forQueryOptions = false,
       hasInvalidation,
       useRuntimeFetcher,
+      acceptType,
     }): string {
       const definition = getQueryOptionsDefinition({
         operationName,
@@ -237,10 +256,17 @@ export const createAngularAdapter = ({
         initialData,
       });
 
+      // For Angular inject* functions (not the *Options factories), allow options
+      // to be a getter for reactivity.
+      const withGetter = (optionsType: string) =>
+        forQueryOptions
+          ? optionsType
+          : `${optionsType} | (() => ${optionsType})`;
+
       if (!isRequestOptions) {
         return `${type ? 'queryOptions' : 'mutationOptions'}${
           initialData === 'defined' ? '' : '?'
-        }: ${definition}`;
+        }: ${withGetter(definition)}`;
       }
 
       const requestType = getQueryArgumentsRequestType(
@@ -253,17 +279,9 @@ export const createAngularAdapter = ({
         !type && hasInvalidation ? 'skipInvalidation?: boolean, ' : '';
       const optionsType = `{ ${
         type ? 'query' : 'mutation'
-      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}}`;
+      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}${acceptType ? `, accept?: ${acceptType}` : ''}}`;
 
-      // For Angular inject* functions (query hooks, not queryOptions or mutations),
-      // allow options to be a getter for reactivity.
-      // Inject style applies when type is defined (it's a query hook) and not forQueryOptions.
-      const forAngularInject = type !== undefined && !forQueryOptions;
-      if (forAngularInject) {
-        return `options${isQueryRequired ? '' : '?'}: ${optionsType} | (() => ${optionsType})\n`;
-      }
-
-      return `options${isQueryRequired ? '' : '?'}: ${optionsType}\n`;
+      return `options${isQueryRequired ? '' : '?'}: ${withGetter(optionsType)}\n`;
     },
 
     generateMutationImplementation({
@@ -288,17 +306,17 @@ export const createAngularAdapter = ({
       mutator,
       hasInvalidation,
     }: MutationHookBodyContext): string {
-      if (!mutator || mutator.hasSecondArg) {
-        return `      const http = inject(HttpClient);${hasInvalidation ? '\n      const queryClient = inject(QueryClient);' : ''}
-      const ${mutationOptionsVarName} = ${mutationOptionsFnName}(http${hasInvalidation ? ', queryClient' : ''}${isRequestOptions ? ', options' : ', mutationOptions'});
+      const injectsHttp = !mutator || mutator.hasSecondArg;
+      const optionsName = isRequestOptions ? 'options' : 'mutationOptions';
+      const getMutationOptions = (options: string) =>
+        `${mutationOptionsFnName}(${injectsHttp ? 'http, ' : ''}${hasInvalidation ? 'queryClient, ' : ''}${options})`;
 
-      return ${operationPrefix}Mutation(() => ${mutationOptionsVarName});`;
+      // A getter is resolved inside the callback so that signals update the
+      // options. An object is still evaluated only once.
+      return `${injectsHttp ? '      const http = inject(HttpClient);\n' : ''}${hasInvalidation ? '      const queryClient = inject(QueryClient);\n' : ''}      if (typeof ${optionsName} === 'function') {
+        return ${operationPrefix}Mutation(() => ${getMutationOptions(`${optionsName}()`)});
       }
-
-      const mutationImpl = `${mutationOptionsFnName}(${hasInvalidation ? `queryClient, ` : ''}${
-        isRequestOptions ? 'options' : 'mutationOptions'
-      })`;
-      return `      const ${mutationOptionsVarName} = ${mutationImpl};
+      const ${mutationOptionsVarName} = ${getMutationOptions(optionsName)};
 
       return ${operationPrefix}Mutation(() => ${mutationOptionsVarName});`;
     },
@@ -331,6 +349,7 @@ export const createAngularAdapter = ({
       queryProperties,
       isRequestOptions,
       hasQueryV5WithQueryMethod,
+      promiseTypeName,
     }: PrefetchContext): string {
       const shouldGeneratePrefetch =
         usePrefetch &&
@@ -359,7 +378,7 @@ export const createAngularAdapter = ({
       // Angular: plain async function with http param (no React hooks like useQueryClient/useCallback)
       const httpParam =
         !mutator || mutator.hasSecondArg ? 'http: HttpClient, ' : '';
-      return `${doc}export const ${prefetchVarName} = async <TData = Awaited<ReturnType<${dataType}>>, TError = ${errorType}>(\n queryClient: QueryClient, ${httpParam}${queryProps} ${queryArguments}\n  ): Promise<QueryClient> => {
+      return `${doc}export const ${prefetchVarName} = async <TData = Awaited<ReturnType<${dataType}>>, TError = ${errorType}>(\n queryClient: QueryClient, ${httpParam}${queryProps} ${queryArguments}\n  ): ${promiseTypeName}<QueryClient> => {
 
   const ${queryOptionsVarName} = ${queryOptionsFnName}(${!mutator || mutator.hasSecondArg ? 'http, ' : ''}${queryProperties}${
     queryProperties ? ',' : ''

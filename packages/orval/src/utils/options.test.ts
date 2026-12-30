@@ -13,6 +13,7 @@ import type {
   FetchOptions,
   FormatTypeMap,
   McpOptions,
+  Mutator,
   NormalizedSchemaOptions,
   OpenApiDocument,
   OperationManifestOptions,
@@ -1226,6 +1227,58 @@ describe('normalizeOptions', () => {
     }
   });
 
+  it('resolves the httpResource mutator from the workspace at every level', async () => {
+    const workspace = await createTempWorkspace();
+    const angular = (mutator: Mutator) => ({
+      angular: { httpResource: { debugName: 'pet', mutator } },
+    });
+
+    try {
+      const { output } = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            override: {
+              ...angular('./global.ts'),
+              tags: { pets: angular({ path: './tag.ts', name: 'tag' }) },
+              operations: {
+                getPet: angular({ path: './operation.ts', extension: '.js' }),
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      const { override } = output;
+      expect(override.angular.httpResource).toEqual({
+        debugName: 'pet',
+        mutator: { path: path.join(workspace, 'global.ts'), default: true },
+      });
+      expect(override.tags.pets?.angular?.httpResource?.mutator).toMatchObject({
+        path: path.join(workspace, 'tag.ts'),
+        name: 'tag',
+        default: false,
+      });
+      expect(
+        override.operations.getPet?.angular?.httpResource?.mutator,
+      ).toMatchObject({
+        path: path.join(workspace, 'operation.ts'),
+        default: true,
+        extension: '.js',
+      });
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   it('normalizes the legacy angular client alias for backward compatibility', async () => {
     const workspace = await createTempWorkspace();
 
@@ -1612,6 +1665,44 @@ describe('normalizeOptions', () => {
       expect(
         normalized.output.override.operations.listPets?.query?.docs,
       ).toBeUndefined();
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves streamedQuery.refetchMode on output and operation overrides (#4960)', async () => {
+    const workspace = await createTempWorkspace();
+
+    try {
+      const normalized = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            override: {
+              query: { streamedQuery: { refetchMode: 'append' } },
+              operations: {
+                listLogs: {
+                  query: { streamedQuery: { refetchMode: 'replace' } },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      const { query, operations } = normalized.output.override;
+      expect(query.streamedQuery).toEqual({ refetchMode: 'append' });
+      expect(operations.listLogs?.query?.streamedQuery).toEqual({
+        refetchMode: 'replace',
+      });
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }
@@ -5523,6 +5614,20 @@ describe('normalizeOptions', () => {
       expect(logWarningSpy).toHaveBeenCalledWith(
         expect.stringContaining(
           "`override.query.runtimeValidation` does not validate responses with `client: 'react-query'` with `httpClient: 'fetch'`. Use `override.fetch.runtimeValidation` instead.",
+        ),
+      );
+    });
+
+    it('warns that angular-query does not validate streamed events', async () => {
+      await normalizeRuntimeValidation({
+        client: 'angular-query',
+        schemas: zod,
+        override: { query: { runtimeValidation: { streamEvents: true } } },
+      });
+
+      expect(logWarningSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          '`override.query.runtimeValidation.streamEvents` is only supported by the fetch client.',
         ),
       );
     });

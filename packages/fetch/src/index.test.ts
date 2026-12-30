@@ -11,7 +11,9 @@ import type {
 } from '@orval/core';
 import {
   getBody,
+  getParams,
   getProps,
+  getResponse,
   GetterPropType,
   HTTP_STATUS_CODE_SHARED_TYPES,
   logger,
@@ -40,6 +42,7 @@ import {
   getFetchResponseValidationImports,
 } from './index';
 import { RUNTIME_TEMPLATE } from './runtime';
+import { generateSharedRequestFunction } from './shared-runtime-style';
 import { typeCheckFiles } from './test-utils';
 
 type OpenApiParameterLike = OpenApiParameterObject | OpenApiReferenceObject;
@@ -1659,6 +1662,91 @@ describe('generateRequestFunction — non-JSON request bodies', () => {
   );
 });
 
+describe('request bodies that are binary for some media types (#5000)', () => {
+  const mixedBody = (
+    contentType: string,
+    definition: string,
+    rawString = false,
+  ) => ({
+    definition: `${definition} | Blob`,
+    implementation: 'uploadBody',
+    contentType: '',
+    isBlob: true,
+    nonBlobBody: { contentType, definition, rawString },
+    isOptional: false,
+  });
+
+  const send = async (
+    contentType: string,
+    definition: string,
+    body: unknown,
+    rawString = false,
+  ) => {
+    const implementation = generateImplementation(
+      makeVerbOptions({
+        verb: Verbs.POST,
+        operationId: 'upload',
+        operationName: 'upload',
+        body: mixedBody(contentType, definition, rawString),
+        props: [
+          {
+            name: 'uploadBody',
+            definition: `uploadBody: ${definition} | Blob`,
+            implementation: `uploadBody: ${definition} | Blob`,
+            default: false,
+            required: true,
+            type: GetterPropType.BODY,
+          },
+        ],
+      }),
+      makeOptions(makeContext()),
+    );
+    const fetch = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(new Response('[]')),
+    );
+    const upload = runInNewContext(
+      `${toCommonJsScript(implementation)}; upload`,
+      { exports: {}, fetch, Headers, Blob },
+    ) as (body: unknown) => Promise<unknown>;
+    await upload(body);
+    const init = fetch.mock.calls[0]?.[1];
+    const request = new Request('https://example.test/upload', init);
+    return {
+      body: init.body,
+      contentType: request.headers.get('content-type'),
+    };
+  };
+
+  it('sends an object as JSON', async () => {
+    expect(await send('application/json', 'Config', { image: 'a' })).toEqual({
+      body: '{"image":"a"}',
+      contentType: 'application/json',
+    });
+  });
+
+  it('sends a Blob as it is with its own type', async () => {
+    const blob = new Blob(['file'], { type: 'image/png' });
+    const sent = await send('application/json', 'Config', blob);
+    expect(sent.body).toBe(blob);
+    expect(sent.contentType).toBe('image/png');
+  });
+
+  it('sends a text body unencoded', async () => {
+    expect(await send('text/plain', 'string', 'hello')).toEqual({
+      body: 'hello',
+      contentType: 'text/plain',
+    });
+  });
+
+  it.each([
+    ['a text unencoded', 'hello', 'hello'],
+    ['an object as JSON', { image: 'a' }, '{"image":"a"}'],
+  ])('sends %s when both have a media type', async (_name, body, expected) => {
+    const sent = await send('', 'Config | string', body, true);
+    expect(sent.body).toBe(expected);
+  });
+});
+
 describe('generateRequestFunction — getHeaders helper (#4034)', () => {
   const verbOptionsWithHeaders = () =>
     makeVerbOptions({
@@ -2230,6 +2318,19 @@ describe('generateRequestFunction — useDatesTransform', () => {
     const implementation = generate(datedVerbOptions({ errorKeys: ['400'] }));
     expect(implementation).toContain(
       'if (body && (res.status === 200)) {\n    data = deserializeUpdateAppointmentResponse(data as Appointment);\n  }',
+    );
+  });
+
+  // fetch parses this body with `JSON.parse`, so it has to convert its dates.
+  it('converts a text response with a JSON parameter', () => {
+    const verbOptions = datedVerbOptions();
+    verbOptions.response.types.success[0].contentType =
+      'text/plain; profile=json';
+    const implementation = generate(verbOptions);
+
+    expect(implementation).toContain('JSON.parse(body)');
+    expect(implementation).toContain(
+      'data = deserializeUpdateAppointmentResponse(data as Appointment);',
     );
   });
 
@@ -3181,6 +3282,242 @@ describe('generateRequestFunction — formatType path values', () => {
   });
 });
 
+describe.each([
+  ['inline', generateRequestFunction],
+  ['shared', generateSharedRequestFunction],
+] as const)('%s fetch Date path parameters', (_, generate) => {
+  const pathRoute = '/pets/{bornAt}';
+  const route = '/pets/${bornAt}';
+  const dateSchema = { type: 'string', format: 'date' } as const;
+  const timestampSchema = { type: 'string', format: 'date-time' } as const;
+  const timestamp = '2024-05-06T15:20:30.123Z';
+
+  const implementation = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject,
+    context = makeContext([], true),
+    required = true,
+    allowReserved = false,
+  ) => {
+    const params = getParams({
+      context,
+      output: context.output,
+      pathRoute,
+      operationId: 'listPets',
+      pathParams: [
+        {
+          parameter: {
+            name: 'bornAt',
+            in: 'path',
+            schema,
+            required,
+            allowReserved,
+          },
+          imports: [],
+        },
+      ],
+    });
+    return generate(
+      makeVerbOptions({
+        route,
+        pathRoute,
+        params,
+        props: params.map((param) => ({
+          ...param,
+          type: GetterPropType.PARAM,
+        })),
+      }),
+      makeOptions(context, { route, pathRoute }),
+    );
+  };
+
+  it('formats a date-only path parameter', () => {
+    expect(implementation(dateSchema)).toContain('.toISOString().slice(0, 10)');
+  });
+
+  it('formats an explicit Date mapping with useDates off', () => {
+    const context = makeContext();
+    context.output.override.formatType = { date: { type: 'Date' } };
+    const code = implementation(dateSchema, context);
+    expect(code).toContain('bornAt: Date');
+    expect(code).toContain('.toISOString().slice(0, 10)');
+  });
+
+  it('keeps the whole timestamp in either union member order', () => {
+    for (const anyOf of [
+      [dateSchema, timestampSchema],
+      [timestampSchema, dateSchema],
+    ]) {
+      const code = implementation({ anyOf });
+      expect(code).toContain('value.toISOString()');
+      expect(code).not.toContain('.slice(0, 10)');
+    }
+  });
+
+  it('keeps route interpolation when date members have different encoders', () => {
+    const context = makeContext([], true);
+    context.output.override.formatType = {
+      date: { type: 'Date', encode: 'formatDay' },
+      'date-time': { type: 'Date', encode: 'formatTimestamp' },
+    };
+    expect(
+      implementation({ anyOf: [dateSchema, timestampSchema] }, context),
+    ).toContain('`/pets/${bornAt}`');
+  });
+
+  it('visits all composition keywords on the same schema', () => {
+    for (const keyword of ['allOf', 'oneOf', 'anyOf'] as const) {
+      const code = implementation({
+        allOf: [dateSchema],
+        oneOf: [dateSchema],
+        anyOf: [dateSchema],
+        [keyword]: [timestampSchema],
+      });
+      expect(code).toContain('value.toISOString()');
+      expect(code).not.toContain('.slice(0, 10)');
+    }
+  });
+
+  it('formats the string branch of a schema type array', () => {
+    for (const otherType of ['integer', 'null'] as const) {
+      const code = implementation({
+        ...dateSchema,
+        type: ['string', otherType],
+      });
+      expect(code).toContain('bornAt: Date |');
+      expect(code).toContain('.toISOString().slice(0, 10)');
+    }
+  });
+
+  it('stringifies an invalid Date without throwing', () => {
+    const code = implementation(timestampSchema);
+    const urlBuilder = code.slice(0, code.indexOf('}\n') + 1);
+    const exports: { getListPetsUrl?: (bornAt: Date) => string } = {};
+    runInNewContext(toCommonJsScript(urlBuilder), { exports, Date });
+    expect(exports.getListPetsUrl?.(new Date(timestamp))).toBe(
+      `/pets/${timestamp}`,
+    );
+    expect(exports.getListPetsUrl?.(new Date(NaN))).toBe('/pets/Invalid Date');
+  });
+
+  it('formats a referenced timestamp before URL encoding', () => {
+    const context = makeContext([], true);
+    context.spec.components = { schemas: { Timestamp: timestampSchema } };
+    context.output.urlEncodeParameters = true;
+    const code = implementation(
+      { $ref: '#/components/schemas/Timestamp' },
+      context,
+    );
+    expect(code).toContain('/pets/${encodeURIComponent(String(');
+    expect(code).toContain('value.toISOString()');
+    expect(code).not.toContain('.slice(0, 10)');
+  });
+
+  it('uses the configured formatType encoder', () => {
+    const context = makeContext([], true);
+    context.output.override.formatType = {
+      date: { type: 'Dayjs', encode: 'formatDay' },
+    };
+    expect(implementation(dateSchema, context)).toContain(
+      '`/pets/${formatDay(bornAt)}`',
+    );
+  });
+
+  it('uses a configured encoder for the built-in Date type', () => {
+    const context = makeContext([], true);
+    context.output.override.formatType = {
+      date: {
+        type: 'Date',
+        encode: '(date) => date.getUTCFullYear().toString()',
+      },
+    };
+    const code = implementation(dateSchema, context);
+    const urlBuilder = code.slice(0, code.indexOf('}\n') + 1);
+    expect(typeCheckFiles({ '/client.ts': urlBuilder })).toEqual([]);
+    expect(urlBuilder).toContain('date.getUTCFullYear().toString()');
+    expect(urlBuilder).not.toContain('.toISOString()');
+  });
+
+  it.each([
+    { anyOf: [dateSchema, timestampSchema] },
+    { anyOf: [timestampSchema, dateSchema] },
+  ])('keeps the time when only `date` has an encoder', (schema) => {
+    const context = makeContext([], true);
+    context.output.override.formatType = {
+      date: { type: 'Date', encode: 'formatDay' },
+    };
+    const code = implementation(schema, context);
+    expect(code).toContain('value.toISOString()');
+    expect(code).not.toContain('formatDay(');
+  });
+
+  it('formats a date enum', () => {
+    expect(
+      implementation({ ...dateSchema, enum: ['2024-05-06', '2024-05-07'] }),
+    ).toContain('.toISOString().slice(0, 10)');
+  });
+
+  it('calls a configured encoder named like the callback parameter', () => {
+    const context = makeContext([], true);
+    context.output.override.formatType = {
+      date: { type: 'Date', encode: 'value' },
+    };
+    expect(implementation(dateSchema, context)).toContain('value(_value)');
+  });
+
+  it('leaves a null-only enum with a date format alone', () => {
+    const code = implementation({
+      type: ['string', 'null'],
+      format: 'date',
+      enum: [null],
+    });
+    expect(code).toContain('`/pets/${bornAt}`');
+  });
+
+  it('leaves date strings alone when useDates is off', () => {
+    const code = implementation(dateSchema, makeContext());
+    expect(code).toContain('bornAt: string');
+    expect(code).toContain('`/pets/${bornAt}`');
+  });
+
+  it('leaves date strings alone with Valibot output', () => {
+    const context = makeContext([], true, {
+      path: './schemas',
+      splitByTags: false,
+      type: 'valibot',
+    });
+    const code = implementation(dateSchema, context);
+    expect(code).toContain('bornAt: string');
+    expect(code).toContain('`/pets/${bornAt}`');
+  });
+
+  it('preserves reserved characters, strings, null, and undefined', () => {
+    const context = makeContext([], true);
+    context.output.urlEncodeParameters = true;
+    const code = implementation(
+      {
+        anyOf: [timestampSchema, { type: 'string' }, { type: 'null' }],
+      },
+      context,
+      false,
+      true,
+    );
+    const urlBuilder = code.slice(0, code.indexOf('}\n') + 1);
+    expect(typeCheckFiles({ '/client.ts': urlBuilder })).toEqual([]);
+
+    const exports: {
+      getListPetsUrl?: (bornAt?: Date | string | null) => string;
+    } = {};
+    runInNewContext(toCommonJsScript(urlBuilder), { exports, Date });
+    const getUrl = exports.getListPetsUrl;
+    expect(getUrl?.(new Date('2024-05-06T15:20:30.000Z'))).toBe(
+      '/pets/2024-05-06T15:20:30.000Z',
+    );
+    expect(getUrl?.('already/formatted')).toBe('/pets/already/formatted');
+    expect(getUrl?.(null)).toBe('/pets/null');
+    expect(getUrl?.()).toBe('/pets/undefined');
+  });
+});
+
 describe('generateRequestFunction - lockedRequestOptions', () => {
   const generate = (override: Partial<GeneratorVerbOptions['override']>) =>
     generateImplementation(
@@ -3370,5 +3707,31 @@ describe('generateRequestFunction — httpClient: ky', () => {
       /event stream of `listPets`.*for this operation.*`throwHttpErrors: false`/,
     );
     expect(generate({ response, mutator })).toContain('customKy');
+  });
+});
+
+describe('text next to a response without content (#4974)', () => {
+  it('reads an empty text body as an empty object', () => {
+    const context = makeContext();
+    const implementation = generateRequestFunction(
+      makeVerbOptions({
+        response: getResponse({
+          responses: {
+            '200': {
+              description: 'ok',
+              content: { 'text/plain': { schema: { type: 'string' } } },
+            },
+            '204': { description: 'empty' },
+          },
+          operationName: 'listPets',
+          context,
+        }),
+      }),
+      makeOptions(context),
+    );
+
+    expect(implementation).toContain(
+      "body ? (contentType.includes('json') ? JSON.parse(body) : body) : body !== null && contentType && !contentType.includes('json') ? body : {}",
+    );
   });
 });

@@ -606,6 +606,140 @@ instead of reading `value()` unconditionally. That keeps loading and error
 states safe in templates and component logic.
 </Callout>
 
+### Keep previous results with resource snapshots
+
+To keep search results visible while the next request loads or if it fails,
+use `linkedSignal` to combine the current request snapshot with the last
+snapshot the helper returned. This extends Angular's example of
+[composing resources with snapshots](https://angular.dev/guide/signals/resource#composing-resources-with-snapshots).
+
+```ts title="keep-previous-value.ts"
+import {
+  linkedSignal,
+  type Resource,
+  resourceFromSnapshots,
+  type ResourceSnapshot,
+} from '@angular/core';
+
+export function keepPreviousValue<T>(source: Resource<T>): Resource<T> {
+  return resourceFromSnapshots(
+    linkedSignal<ResourceSnapshot<T>, ResourceSnapshot<T>>({
+      source: source.snapshot,
+      computation: (current, previous) => {
+        const last = previous?.value;
+        if (!last || last.status === 'error' || last.value === undefined) {
+          return current;
+        }
+
+        if (
+          current.status === 'loading' ||
+          (current.status === 'reloading' && current.value === undefined)
+        ) {
+          return { status: current.status, value: last.value };
+        }
+        if (current.status === 'error') {
+          return { status: 'resolved', value: last.value };
+        }
+        return current;
+      },
+    }),
+  );
+}
+```
+
+An Angular `error` snapshot cannot carry a `value`. If a previous value exists,
+the helper returns it in a `resolved` snapshot and leaves the error on the
+original request. Retrying a failed request produces a `reloading` snapshot
+that can lack a value. The helper fills in the previous results without
+changing that status.
+
+The `last.value === undefined` check keeps a failed first request in `error`, where
+`value()` throws. An `idle` snapshot passes through unchanged, so clearing the
+input clears the results as long as the consumer keeps reading the composed
+resource while idle (as the template below does via `pets.hasValue()`), since
+`linkedSignal` updates its cached previous value lazily on read.
+
+### Choose between `asReadonly()` and `toResourceState()`
+
+Both views share the same request. Choose one based on what the consumer needs.
+
+- For snapshot composition, use Angular's `ref.asReadonly()`. It returns a
+  `Resource<T>` with `snapshot` and no `reload()`.
+- For a child component that displays request state and offers a retry button,
+  use Orval's generated `toResourceState(ref)`. Its `ResourceState<T>` exposes
+  `reload()` without `snapshot`.
+
+```ts title="pets.page.ts"
+private readonly ref = listPetsResource('application/json');
+readonly pets = this.ref.asReadonly();
+readonly state = toResourceState(this.ref);
+```
+
+### Debounce a search input (Angular v22+)
+
+The `http-resource` page in `samples/angular-app` uses `debounced` to wait
+until the user stops typing for 300 ms before passing the search term to
+`searchPetsResource`. The sample API requires both query parameters, so pass
+`null` for the unused one. For empty or whitespace-only input, return `undefined`
+for the entire parameter object to put the resource back into `idle` and clear
+the list.
+
+```ts title="pets.page.ts"
+import { Component, computed, debounced, signal } from '@angular/core';
+
+import {
+  searchPetsResource,
+  toResourceState,
+} from '../api/http-resource/pets/pets.service';
+import { keepPreviousValue } from './keep-previous-value';
+
+@Component({
+  selector: 'app-pets',
+  templateUrl: './pets.page.html',
+})
+export class PetsPage {
+  protected readonly term = signal('');
+  private readonly delayed = debounced(this.term, 300);
+  private readonly params = computed(() => {
+    const text = this.delayed.value()?.trim();
+    return text
+      ? { requirednullableString: text, requirednullableStringTwo: null }
+      : undefined;
+  });
+  private readonly request = searchPetsResource(this.params);
+  protected readonly pets = keepPreviousValue(this.request.asReadonly());
+  protected readonly search = toResourceState(this.request);
+}
+```
+
+`search.error()` reads the same signal as `request.error()`. Render the list
+in its own `@if` block so loading and error messages can appear alongside
+previous results.
+
+```html title="pets.page.html"
+<label>
+  Search pets
+  <input type="search" (input)="term.set($event.target.value)" />
+</label>
+@if (search.isLoading()) {
+  <p>Searching…</p>
+}
+@if (search.error(); as error) {
+  <p role="alert">Search failed: {{ error.message }}</p>
+  <button type="button" [disabled]="search.isLoading()" (click)="search.reload()">
+    Retry
+  </button>
+}
+@if (pets.hasValue()) {
+  @for (pet of pets.value(); track pet.id) {
+    <p>{{ pet.name }}</p>
+  }
+}
+```
+
+Angular marks `resourceFromSnapshots` and `debounced` as experimental.
+Both are used only in the sample. Orval does not generate calls to them.
+
 ### Multiple content types
 
 When an operation can return multiple response content types, generated
@@ -729,6 +863,7 @@ Advanced options:
 
 - `injector` — raw expression passed to `HttpResourceOptions.injector`
 - `equal` — raw expression passed to `HttpResourceOptions.equal`
+- `mutator` — function that changes the request, see [Mutator compatibility](#mutator-compatibility)
 
 For more advanced cases, you can also pass raw expressions for Angular's
 resource options:
@@ -879,10 +1014,35 @@ object or `HttpContext` instance is read once per request computation and
 does not itself trigger a reload.
 </Callout>
 
-**Precedence.** Generated OpenAPI headers are applied first, extra `headers`
-from the options bag are merged on top (overriding any header with the same
-name), and `request` runs last. For operations with multiple success content
-types, the generated `Accept` header is always re-applied after your
+**Defaults for every request.** Generated `httpResource` helpers read
+[`override.requestOptions`](/docs/reference/configuration/output#requestoptions),
+the option that also configures the service, per output, tag or operation. Orval
+writes these keys to the `HttpResourceRequest`: `withCredentials`, `timeout`,
+`reportProgress`, `keepalive`, `cache`, `credentials`, `priority`, `mode`,
+`redirect`, `referrer`, `referrerPolicy`, `integrity`, `transferCache`,
+`context` and `headers`. Other keys, such as `observe`, `responseType` and
+`params`, do not reach the resource. A config value cannot hold an `HttpContext`
+instance, so pass `context` at the call site.
+
+The two clients treat static `headers` differently. The resource merges header
+parameters and the `headers` of the call over them. The service drops them when
+the call passes `headers`. For an operation with multiple success content types,
+the service merges header parameters over them, sets `observe` and
+`responseType` itself, and ignores static `params` when the operation has query
+parameters.
+
+```ts
+override: {
+  angular: { retrievalClient: 'both' },
+  requestOptions: { withCredentials: true, timeout: 5000 },
+},
+```
+
+**Precedence.** Static `requestOptions` are applied first, and generated OpenAPI
+headers are merged over the static headers. A one-argument mutator receives that
+request. Extra `headers` from the options bag are then merged on top (overriding
+any header with the same name), and `request` runs last. For operations with
+multiple success content types, the generated `Accept` header is always re-applied after your
 extension so response-branch dispatch (the `accept` argument) stays correct —
 your `headers`/`context`/`request` can add or override any other header, but
 never `Accept`.
@@ -914,16 +1074,83 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 
 ### Mutator compatibility
 
-`httpResource` output supports request-compatible mutators, but it cannot use
-`HttpClient`-style mutators that require the generated `HttpClient` instance as
-an extra argument. If your mutator depends on that injected `HttpClient`
-parameter, prefer `httpClient` or `both` mode for that operation.
+The service and the `httpResource` functions call a mutator in different ways:
 
-Orval calls a mutator that takes one argument with the request, which is a URL
-string or an `HttpResourceRequest`. This also applies to operations with
-multiple response content types, where Orval sets the chosen `Accept` header
-after the mutator has run. Orval skips a two-argument mutator and logs a warning
-when it generates the code.
+- An `HttpClient` service method calls `mutator(config, http)`. The mutator
+  sends the request and returns an `Observable`.
+- An `httpResource` function calls `mutator(request)`. The mutator returns the
+  changed request, and Angular sends it. The request is a URL string or an
+  `HttpResourceRequest`.
+
+| `retrievalClient` | `override.mutator` | `override.angular.httpResource.mutator` |
+|---|---|---|
+| `httpClient` | `(config, http)` for all operations | Ignored |
+| `httpResource` | `(request)` for `httpResource` functions, or `(config, http)` for mutations | `(request)` for `httpResource` functions |
+| `both` | `(config, http)` for the service | `(request)` for `httpResource` functions |
+
+Set both options to use a mutator for each:
+
+```ts title="orval.config.ts"
+override: {
+  mutator: {
+    path: './src/api/mutator/http-client.ts',
+    name: 'httpClientMutator',
+  },
+  angular: {
+    retrievalClient: 'both',
+    httpResource: {
+      mutator: {
+        path: './src/api/mutator/add-tenant.ts',
+        name: 'addTenant',
+      },
+    },
+  },
+}
+```
+
+```ts title="add-tenant.ts"
+import { HttpParams, type HttpResourceRequest } from '@angular/common/http';
+
+export const addTenant = (
+  request: string | HttpResourceRequest,
+): HttpResourceRequest => {
+  const { params, ...rest }: HttpResourceRequest =
+    typeof request === 'string' ? { url: request } : request;
+  const httpParams =
+    params instanceof HttpParams
+      ? params
+      : new HttpParams(params ? { fromObject: params } : undefined);
+
+  return { ...rest, params: httpParams.set('tenant', '1') };
+};
+```
+
+`httpResource` functions use `override.angular.httpResource.mutator` when it is
+set, and `override.mutator` otherwise. Orval skips a two-argument mutator there
+and logs a warning, also when the second parameter is optional.
+
+A one-argument `override.mutator` is an error with `httpClient` and `both`,
+because the service passes two arguments. With `httpResource`, mutations still
+use the service, so they need a two-argument `override.mutator`. Set the
+one-argument mutator as `override.angular.httpResource.mutator`.
+
+An operation or tag that sets the mutator replaces the mutator of the higher
+level. When two mutators in one generated file have the same name, Orval renames
+the import of the `httpResource` one, for example `addTenant as addTenant2`.
+
+An `angular` override of an operation resets `runtimeValidation` to its default
+for the service method. It also resets `queryObjectSerialization` to `'spec'`,
+for the service method and the resource function. If you set either one globally,
+repeat it next to the mutator.
+
+For operations with several response content types, Orval sets the chosen
+`Accept` header after the mutator has run.
+
+You do not need a mutator for auth headers, a base URL or logging. A functional
+`HttpInterceptorFn`, registered with
+`provideHttpClient(withInterceptors([...]))`, handles the requests of both the
+service and the `httpResource` functions. See
+[Setting the Backend URL](#setting-the-backend-url) for an example.
 
 ## httpResource + Zod schema types
 
@@ -1236,35 +1463,35 @@ For generated `httpResource` helpers, read the error through the resource's
 Angular's `HttpParams` only accepts primitives (`string`, `number`, `boolean`,
 and arrays of those). Anything else — objects, arrays of objects, `null`,
 `undefined` — is rejected or silently stringified to `"[object Object]"`. To
-make `HttpParams` safe, the generated Angular client passes every query
-parameter through an internal `filterParams` helper before handing it to
-`HttpClient`.
+make `HttpParams` safe, the generated Angular client filters the query
+parameters before handing them to `HttpClient`, unless a `paramsSerializer` or
+[`paramsFilter`](#custom-filter-with-overrideparamsfilter) takes over.
+
+A `paramsSerializer` without a `paramsFilter` receives every value except
+`undefined`, and except `null` unless the parameter is required and nullable.
+`Date` objects, `formatType` values, arrays with their `null` items and, with
+`useBigInt`, `bigint` values arrive unconverted, so your serializer must convert
+them. An `HttpClient` service operation with a `mutator` does not call the
+serializer.
 
 ### Default behaviour (schema-aware passthrough)
 
 1. **Primitive params** keep the existing nullish-stripping, with one
    exception: a param the spec declares both `required` and `nullable`.
    Silently dropping a required param would send a request that violates the
-   OpenAPI contract, so it is never simply removed. Without a
-   `paramsSerializer`, a `null` value for such a param is sent as an empty
-   string (`?key=`) so the key still reaches the wire. With a
-   `paramsSerializer` configured, the literal `null` is passed through for
-   the serializer to encode instead. Optional nullable params are still
-   dropped when `null` — only required-nullable params get this treatment.
+   OpenAPI contract, so it is never simply removed. A `null` value for such a
+   param is sent as an empty string (`?key=`) so the key still reaches the
+   wire. Optional nullable params are still dropped when `null` — only
+   required-nullable params get this treatment.
    See [issue #3712](https://github.com/orval-labs/orval/issues/3712).
 2. **Schema-declared object params** are serialized according to the OpenAPI
    parameter's `style`/`explode` (see
-   [Object query parameters](#object-query-parameters-style--explode) below)
-   **when no `paramsSerializer` is configured**. When a `paramsSerializer`
-   *is* configured, the object is instead passed through untouched — that
-   serializer becomes the consumer responsible for turning the raw object
-   into something `HttpParams` can send.
-3. **Arrays of objects** are passed through untouched **only when a
-   `paramsSerializer` is configured**; without one (or a `paramsFilter`, see
-   below) there is no consumer that can handle a raw object, so the param is
-   dropped. OpenAPI defines no style/explode encoding for arrays of objects,
-   so — unlike plain object params — this case is unaffected by the
-   object-serialization behavior above.
+   [Object query parameters](#object-query-parameters-style--explode) below).
+3. **Arrays of objects** are dropped. OpenAPI defines no style/explode
+   encoding for them.
+
+An `HttpClient` service operation with a `mutator` hands objects and arrays of
+objects to the mutator untouched.
 
 ```yaml title="openapi.yaml"
 parameters:
@@ -1456,16 +1683,15 @@ The exact rules the default helper applies — useful as a starting point you
 can adapt:
 
 ```ts title="default-filter-behaviour.ts"
-// This is the logic orval emits when no `paramsFilter` is configured.
-// `passthroughKeys` is only non-empty when a `paramsSerializer` is also
-// configured (it carries the schema-declared object/array-of-object keys).
+// This is the logic orval emits when neither a `paramsFilter` nor a
+// `paramsSerializer` takes over.
+// `passthroughKeys` is only non-empty for an `HttpClient` service operation
+// with a `mutator` (it carries the schema-declared object/array-of-object keys).
 // `objectParamStrategies` carries the per-key style/explode strategy
-// (issue #3705) and is empty when a `paramsSerializer` is configured or
-// `queryObjectSerialization: 'legacy'` is set.
-// `preserveRequiredNullables` is true only when a `paramsSerializer` is
-// configured — that's what lets the literal `null` survive for the
-// serializer to encode; without one, a required-nullable `null` becomes an
-// empty string so the key still reaches the wire (see #3712).
+// (issue #3705) and is empty for such an operation or with
+// `queryObjectSerialization: 'legacy'`.
+// A required-nullable `null` becomes an empty string so the key still reaches
+// the wire (see #3712).
 // Copy/adapt the parts you want; drop the rest.
 type Primitive = string | number | boolean;
 type Value = Primitive | Primitive[] | null;
@@ -1474,7 +1700,6 @@ type ObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
 export const defaultFilter = (
   params: Record<string, unknown>,
   requiredNullableKeys = new Set<string>(),
-  preserveRequiredNullables = false,
   passthroughKeys = new Set<string>(),
   objectParamStrategies: Readonly<Record<string, ObjectParamStrategy>> = {},
 ): Record<string, Value | unknown> => {
@@ -1517,7 +1742,7 @@ export const defaultFilter = (
       const filtered = filterPrimitives(value);
       if (filtered.length) out[key] = filtered;
     } else if (value === null && requiredNullableKeys.has(key)) {
-      out[key] = preserveRequiredNullables ? null : '';
+      out[key] = '';
     } else if (
       value != null &&
       (typeof value === 'string' ||

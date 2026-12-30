@@ -6,6 +6,7 @@ import {
   type GeneratorMutator,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   GetterPropType,
   getFullRoute,
   getRoute,
@@ -732,6 +733,9 @@ export const generateMutationHook = async ({
   const hasInvalidation =
     uniqueInvalidates.length > 0 && adapter.supportsMutationInvalidation();
 
+  const accept = isRequestOptions
+    ? adapter.getResponseAccept?.(verbOptions, context)
+    : undefined;
   const useRuntimeFetcher = override.fetch.useRuntimeFetcher;
   const fetcherInOptions = isSharedRuntimeStyle(context.output);
 
@@ -745,6 +749,7 @@ export const generateMutationHook = async ({
     hasInvalidation,
     useRuntimeFetcher,
     lockedRequestOptions: override.lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
 
   // Separate arguments for getMutationOptions function (includes http: HttpClient param for Angular)
@@ -759,6 +764,7 @@ export const generateMutationHook = async ({
     hasInvalidation,
     useRuntimeFetcher,
     lockedRequestOptions: override.lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
 
   const mutationOptionsFnName = camel(
@@ -780,12 +786,18 @@ export const generateMutationHook = async ({
       ? `${query.shouldExportKeys ? 'export ' : ''}const ${mutationKeyFnName} = () => ['${camel(operationName)}'] as const;`
       : '';
 
+  const omitsOptions = adapter.omitsMutationRequestOptions(
+    verbOptions,
+    !!accept,
+  );
+
   const hooksOptionImplementation = getHooksOptionImplementation(
     isRequestOptions,
     httpClient,
     mutationKeyFnName,
     mutator,
     useRuntimeFetcher,
+    omitsOptions,
   );
 
   // For Angular, add http: HttpClient as FIRST param (required, before optional params)
@@ -812,7 +824,7 @@ ${hooksOptionImplementation}
 
           return  ${operationReferenceName}(${adapter.getMutationHttpPrefix(mutator)}${properties}${
             properties ? ',' : ''
-          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions)})
+          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, !!accept, omitsOptions)})
         }
 
 ${
@@ -822,6 +834,7 @@ ${
         definitions,
         mutationVariablesType,
         isRequestOptions,
+        promiseTypeName: getGlobalTypeNames(context).promise,
         generateInvalidateCalls: createGenerateInvalidateCalls(
           context.spec,
           !!query.shouldSplitQueryKey,

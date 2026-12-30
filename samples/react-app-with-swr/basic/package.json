@@ -9,7 +9,8 @@
     "preview": "vp preview",
     "generate-api": "vp exec orval",
     "test:snapshots": "vp test run --config vitest.snapshots.ts",
-    "test:snapshots:update": "vp run test:snapshots --update"
+    "test:snapshots:update": "vp run test:snapshots --update",
+    "test": "tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
     "axios": "catalog:axios",

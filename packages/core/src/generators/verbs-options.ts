@@ -1,4 +1,5 @@
 import {
+  camelPathParamName,
   getBodiesByContentType,
   getBody,
   getOperationId,
@@ -43,12 +44,14 @@ import {
   isObject,
   isString,
   isVerb,
+  mapTemplateExpressions,
   operationJsDoc,
-  logger,
   mergeDeep,
   sanitize,
+  warnOncePerOutput,
 } from '../utils';
 import { getQueryParamsFormatTypeEncoding } from './date-transform';
+import { getReferencedIdentifiers } from './imports';
 import { filteredVerbs } from './input-filters';
 import { generateMutator } from './mutator';
 import {
@@ -58,17 +61,10 @@ import {
   isFetchBasedHttpClient,
   usesFetchRequestBuilder,
 } from './options';
-import { getSchemaLibrary } from './runtime-validation';
-
-// Warnings repeat for every operation, so each output reports a message once.
-const warnedMessages = new WeakMap<object, Set<string>>();
-function warnOncePerOutput(output: object, message: string): void {
-  const warned = warnedMessages.get(output) ?? new Set<string>();
-  warnedMessages.set(output, warned);
-  if (warned.has(message)) return;
-  warned.add(message);
-  logger.warn(message);
-}
+import {
+  getSchemaLibrary,
+  getStandardSchemaLibrary,
+} from './runtime-validation';
 
 export interface GenerateVerbOptionsParams {
   verb: Verbs;
@@ -120,9 +116,11 @@ const resolveBodyNameShadowing = (
   body: GetterBody,
   operationName: string,
   params: GetterParams,
+  bindings?: ReadonlySet<string>,
 ): GetterBody => {
   if (
     RESERVED_PARAM_NAMES.has(body.implementation) ||
+    bindings?.has(body.implementation) ||
     params.some(({ name }) => name === body.implementation)
   ) {
     const takenNames = new Set([
@@ -210,11 +208,25 @@ async function buildVerbOption({
           : (output.client === 'fetch' ||
               isFetchBasedHttpClient(output.httpClient)) &&
             override.fetch.runtimeValidation.enabled),
+    // A date deserializer and the Angular `accept` branches use them. MCP
+    // and a Valibot or Effect schema output have no deserializer, and MCP
+    // imports all of `response.imports`.
+    // A Valibot or Effect schema output has no type for a single
+    // representation, so its branches keep the alias type.
+    resolveRepresentations:
+      !getStandardSchemaLibrary(output) &&
+      (output.client === 'angular' ||
+        (!!override.useDatesTransform && output.client !== 'mcp')),
   });
 
   const parameters = getParameters({
     parameters: [...verbParameters, ...(operation.parameters ?? [])],
     context,
+    operationContext: {
+      route: pathRoute,
+      verb,
+      operationId: operation.operationId,
+    },
   });
 
   const queryParamsTypes = getQueryParams({
@@ -241,9 +253,61 @@ async function buildVerbOption({
       })
     : undefined;
 
+  // Reserve only names this operation declares. Renaming a named path
+  // parameter also changes the key its callers pass (#5051).
+  const bindings = new Set<string>();
+  if (
+    output.target &&
+    isString(output.client) &&
+    !['hono', 'zod', 'valibot', 'effect'].includes(output.client)
+  ) {
+    if (headers) bindings.add('headers');
+    // A custom serializer or filter can replace the built-in query encoding.
+    const angularFilter =
+      queryParams &&
+      (output.client === 'angular' ||
+        (output.client === 'angular-query' &&
+          output.httpClient === 'angular')) &&
+      !override.paramsFilter &&
+      (!override.paramsSerializer || override.mutator);
+    if (angularFilter) bindings.add('filterParams');
+    if (
+      formatTypeEncoding &&
+      ((output.client === 'solid-start' && !override.mutator) ||
+        (usesFetchRequestBuilder(output) && !override.paramsSerializer) ||
+        angularFilter)
+    ) {
+      bindings.add('encodedParams');
+    }
+  }
+  const renamedParams = new Map<string, string>();
+  if (bindings.size && parameters.path.length) {
+    const names = parameters.path.map(({ parameter }) =>
+      camelPathParamName(parameter.name),
+    );
+    const taken = new Set([...names, operationName, rawBody.implementation]);
+    // A suffix must not turn a runtime URL expression into a path argument.
+    const { baseUrl } = output;
+    if (baseUrl && !isString(baseUrl)) {
+      const values =
+        'runtime' in baseUrl
+          ? [baseUrl]
+          : Object.values(baseUrl.variables ?? {});
+      for (const value of values) {
+        if (isString(value)) continue;
+        for (const id of getReferencedIdentifiers(value.runtime)) taken.add(id);
+      }
+    }
+    for (const name of names) {
+      if (bindings.has(name)) {
+        renamedParams.set(name, getUniqueName(name, taken));
+      }
+    }
+  }
   const params = getParams({
     pathRoute,
     pathParams: parameters.path,
+    renamedParams,
     includeDescriptions: output.client === 'react-query',
     operationId,
     context,
@@ -258,6 +322,7 @@ async function buildVerbOption({
     rawBody,
     methodName ?? operationName,
     params,
+    bindings,
   );
 
   const props = getProps({
@@ -351,7 +416,9 @@ async function buildVerbOption({
   const verbOption: GeneratorVerbOptions = {
     verb,
     tags,
-    route,
+    route: renamedParams.size
+      ? mapTemplateExpressions(route, (name) => renamedParams.get(name) ?? name)
+      : route,
     pathRoute,
     summary,
     description,
@@ -497,6 +564,25 @@ export async function generateVerbOptions({
     mergeDeep(output.override, overrideTag),
     overrideOperation ?? {},
   ) as NormalizedOverrideOutput;
+
+  // `mergeDeep` mixes the fields of two mutators, so take the last one whole.
+  const httpResourceMutator = [
+    output.override,
+    ...tagInvalidates,
+    overrideOperation,
+  ]
+    .map((level) => level?.angular?.httpResource?.mutator)
+    .filter((mutator) => mutator !== undefined)
+    .at(-1);
+  if (httpResourceMutator) {
+    override.angular = {
+      ...override.angular,
+      httpResource: {
+        ...override.angular.httpResource,
+        mutator: httpResourceMutator,
+      },
+    };
+  }
 
   // ky throws on an error response, so a request only returns the success types.
   if (output.httpClient === 'ky') {
@@ -777,6 +863,32 @@ export function generateVerbsOptions({
   operationNameResults,
   reservedMethodNamesByTag,
 }: GenerateVerbsOptionsParams): Promise<GeneratorVerbsOptions> {
+  const additionalOperations = (
+    verbs as OpenApiPathItemObject & {
+      additionalOperations?: Record<string, unknown>;
+    }
+  ).additionalOperations;
+  if (additionalOperations && typeof additionalOperations === 'object') {
+    for (const [method, rawOp] of Object.entries(additionalOperations)) {
+      if (!rawOp || typeof rawOp !== 'object') continue;
+      const customOp = rawOp as OpenApiOperationObject;
+      if (
+        input.filters &&
+        filteredVerbs(
+          { [method]: customOp } as OpenApiPathItemObject,
+          input.filters,
+        ).length === 0
+      ) {
+        continue;
+      }
+      const opSuffix = customOp.operationId ? ` (${customOp.operationId})` : '';
+      warnOncePerOutput(
+        output,
+        `Unsupported OpenAPI feature "additionalOperations" for ${method} ${pathRoute}${opSuffix} — skipped.`,
+      );
+    }
+  }
+
   return asyncReduce(
     filteredVerbs(verbs, input.filters),
     async (acc, [verb, operation]) => {

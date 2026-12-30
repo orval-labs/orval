@@ -7,6 +7,7 @@ import {
   type GetterQueryParam,
 } from '../types';
 import { isNullish, jsDoc, pascal, sortByPriority, stringify } from '../utils';
+import { callFormatTypeFunction } from './scalar';
 
 interface GetPropsOptions {
   body: GetterBody;
@@ -81,12 +82,14 @@ export function getProps({
       params.every((param) => param.default !== undefined);
 
     const implementation = `{ ${params
-      .map(
-        (property) =>
-          property.default === undefined
-            ? property.name
-            : `${property.name} = ${stringify(property.default)}`, // if we use property.implementation, we will get `{ version: number = 1 }: ListPetsPathParameters = {}` which isn't valid
-      )
+      .map(({ name, localName, default: value, defaultDecode }) => {
+        const binding = localName ? `${name}: ${localName}` : name;
+        if (value === undefined) return binding;
+        const defaultValue = defaultDecode
+          ? callFormatTypeFunction(defaultDecode, `${stringify(value)}`)
+          : stringify(value);
+        return `${binding} = ${defaultValue}`;
+      })
       .join(', ')} }: ${parameterTypeName}${isOptional ? ' = {}' : ''}`;
 
     const destructured = `{ ${params

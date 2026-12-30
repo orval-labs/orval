@@ -51,11 +51,17 @@ export function injectShowPetById<TData = Pet, TError = unknown>(
 }
 
 export const injectCreatePets = <TError = Error, TContext = unknown>(
-  options?: { mutation?: CreateMutationOptions<...>; request?: HttpClientOptions },
+  options?:
+    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
+    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
-  return injectMutation(() => getCreatePetsMutationOptions(http, queryClient, options));
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreatePetsMutationOptions(http, queryClient, options()));
+  }
+  const mutationOptions = getCreatePetsMutationOptions(http, queryClient, options);
+  return injectMutation(() => mutationOptions);
 };
 ```
 
@@ -75,6 +81,8 @@ export class PetDetailComponent {
   });
 }
 ```
+
+An operation with several success media types requests the first declared JSON media type by default, or the first declared media type when none is JSON. Pass `accept` in the options to pick another one whose runtime value matches its schema type, for example `injectReport(() => ({ accept: 'text/plain' }))` for an operation `report` without parameters. Parameters come before the options. Each media type has its own cache entry. Operations with a custom mutator do not take `accept`, and neither do operations with only one such type, such as JSON plus XML with an object schema.
 
 When `runtimeValidation: true` and `schemas.type: 'zod'`, responses pipe through Zod:
 
@@ -114,6 +122,7 @@ export default defineConfig({
 Key v8 `override.angular` options:
 
 - **`retrievalClient`:** `'httpClient'` (default service methods), `'httpResource'` (Angular `httpResource` helpers for reads; mutations stay on `HttpClient`), or `'both'`. Configure `httpResource` options under `override.angular.httpResource`.
+- **`httpResource.mutator`:** A one-argument function that changes the request of `httpResource` helpers. `override.mutator` takes `(config, http)` and sends the requests of the service. With `'both'`, set each one separately: a one-argument `override.mutator` is an error with `'httpClient'` and `'both'`. For auth headers, base URLs and logging, use an `HttpInterceptorFn` instead of a mutator.
 - **`observeMode`:** Separate `HttpClient` methods use the original operation name for the body and add `Event` and `Response` suffixes. This setting applies to service methods, including mutations when retrievals use `httpResource`. If omitted, the legacy `observeOverloads` setting applies.
 - **`baseUrl`:** Configure a runtime DI `InjectionToken` base URL (cannot be combined with `output.baseUrl`).
 - **`runtimeValidation`:** Supports response validation and `requestBodies` validation.

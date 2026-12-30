@@ -1953,6 +1953,13 @@ queryKeyFilter: 'Boolean'
 
 把 query keys 生成成数组，而不是字符串。
 
+### mutationBodyAsData
+
+**类型：** `Boolean`
+**默认值：** `false`
+
+仅适用于 `pinia-colada`。在 mutation variables 中以 `data` 传递请求 body，而不是以其类型命名。参阅 [Pinia Colada 指南](/docs/guides/pinia-colada)。
+
 ### useOperationIdAsQueryKey
 
 **类型：** `Boolean`
@@ -2225,7 +2232,7 @@ export const CreateUserBody = zod.object({
 - Operation 文件会导入这些具名导出；纯 `$ref` 的 body/response 包装器（例如 `PetCreateBody`）会被跳过，这样消费者可以直接导入 component schema。
 - `$ref` 的同级字段中，`nullable`、`default`、`description` 会继续链到命名后的 ref 上（例如 `Pet.nullable().describe(...)`）。`properties`、`example` 以及其他不能链式表达的同级字段，则会在该处退回为内联。
 - `namingConvention` 必须能生成合法的 JavaScript 标识符（`camelCase`、`PascalCase` 或 `snake_case`）。`kebab-case` 会被明确拒绝，因为它会产生带连字符的导出名。
-- **权衡点：共享 component schema 上的 `readOnly`。** 不启用此选项时，由 `$ref` schema 生成的 request bodies 会去掉 `readOnly: true` 的属性，因此它们不会出现在输入 validator 中。启用后，请求与响应 endpoint 会共享同一个导出 schema，因此 `readOnly` 属性也会出现在 body validator 中。要么避免在共享于请求和响应的 component schema 上使用 `readOnly`，要么在 OpenAPI 源中拆分为独立的 request/response schema。
+- **权衡点：共享 component schema 上的 `readOnly` 和 `writeOnly`。** 不启用此选项时，由 `$ref` schema 生成的 request bodies 会去掉 `readOnly: true` 的属性，responses 会去掉 `writeOnly: true` 的属性。启用后，请求与响应 endpoint 会共享同一个导出 schema，因此 `readOnly` 属性也会出现在 body validator 中，必填的 `writeOnly` 属性在 response validator 中仍是必填。要么避免在共享于请求和响应的 component schema 上使用 `readOnly` 和 `writeOnly`，要么在 OpenAPI 源中拆分为独立的 request/response schema。
 
 ### generateMeta
 
@@ -2628,6 +2635,14 @@ export default defineConfig({
 **类型：** `String`
 
 原样传给 `HttpResourceOptions.equal` 的表达式。
+
+#### mutator
+
+**类型：** `String | Object`
+
+可用的值与 [`override.mutator`](#mutator) 相同。该函数只接收 request 这一个参数，并返回由 Angular 发送的 request。
+
+`httpResource` 函数使用此选项而不是 `override.mutator`，`HttpClient` service 仍使用 `override.mutator`。可以全局、按 tag 或按 operation 设置；在 `retrievalClient: 'httpClient'` 下不起作用。参见 [Mutator 兼容性](/zh/docs/guides/angular#mutator-兼容性)。
 
 ### baseUrl
 
@@ -4338,7 +4353,7 @@ export const getOrderDetails = (orderId: string) => {
 
 它只会转换 schema 中明确声明为日期的字段，不会遍历整个响应，也不会通过字符串模式匹配去“猜”日期；没有日期字段的 operation 也不会生成额外代码。设置 `useDatesTransform: true` 会隐式开启 `useDates: true`。这样一来，就不再需要 `useDates` 下展示的 Axios interceptor 方案。
 
-当前限制如下：没有 OpenAPI [`discriminator`](https://spec.openapis.org/oas/v3.1.0#discriminator-object) `mapping` 的 `oneOf` / `anyOf` 会被跳过，因为静态分析无法判断某个 payload（载荷）到底匹配哪个分支；带显式 `mapping` 的 discriminated union 则会被转换，并在 discriminator 属性上生成一个包含多个 `case` 的 `switch`。`additionalProperties` map 不会被转换，多种 success shape 的响应也会被跳过，递归 schema 也会整体保持不变，因为如果只转换循环之上的层级，就会导致更深层的日期仍然是字符串，而生成类型却已经声明成 `Date`。已接入这一能力的 client：
+当前限制如下：没有 OpenAPI [`discriminator`](https://spec.openapis.org/oas/v3.1.0#discriminator-object) `mapping` 的 `oneOf` / `anyOf` 会被跳过，因为静态分析无法判断某个 payload（载荷）到底匹配哪个分支；带显式 `mapping` 的 discriminated union 则会被转换，并在 discriminator 属性上生成一个包含多个 `case` 的 `switch`。`additionalProperties` map 不会被转换，多个 JSON 响应体不同的 success 响应会按它们的 `oneOf` 来转换，其中声明不一致的属性会被跳过；success 响应包含多种媒体类型的 operation 只有 Angular 的 `httpResource` helper 会转换，它会按各自的 schema 转换每种 JSON 媒体类型。递归 schema 也会整体保持不变，因为如果只转换循环之上的层级，就会导致更深层的日期仍然是字符串，而生成类型却已经声明成 `Date`。已接入这一能力的 client：
 
 - 基于 Axios 的 query client：`react-query`、`vue-query`、`svelte-query`，以及 `httpClient: 'axios'` 的 `solid-query`；
 - `client: 'fetch'`，以及 `httpClient: 'fetch'` 下的 `react-query`、`vue-query`、`svelte-query`、`solid-query`、`swr` 和 `pinia-colada`；
@@ -4350,7 +4365,18 @@ export const getOrderDetails = (orderId: string) => {
 **类型：** `Boolean`
 **默认值：** `false`
 
-将 OpenAPI 的 `int64` 和 `uint64` 格式转换为 JavaScript `BigInt` 对象，而不是 `number`。
+在生成的 TypeScript 类型中，将 OpenAPI 的 `int64` 和 `uint64` 格式声明为 `bigint`，而不是 `number`。
+
+该选项只改变类型，运行时不会转换响应值。普通的 `JSON.parse` 会把这些字段解析为 `number`，超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度，因此要保留精确的 64 位值，需要使用支持 bigint 的 JSON 解析器。Zod schema（`schemas: { type: 'zod' }` 或 `zod` 客户端）仍用 `zod.int()` 校验这些字段，因此推断出的类型仍是 `number`。Valibot schema 同样如此，使用 `v.integer()`；`schemas: { type: 'valibot' }` 和 `{ type: 'effect' }` 不接受此选项。
+
+`JSON.stringify` 遇到 `bigint` 会抛出错误，因此 `fetch` 请求构建器和 `solid-start` 客户端会把 JSON 请求中的 `bigint` 值转换为 `number`。超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度。
+
+`angular` 和 `angular-query` 客户端会在查询参数和 JSON 中发送 `bigint` 的每一位数字：
+
+- JSON 请求体以及用 `content: application/json` 声明的查询参数使用 [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON)。不支持它的运行时会发送 `number`，超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度。
+- 生成的代码会自行序列化 JSON 请求体，因此拦截器和 `httpResource` 的请求 mutator 收到的是字符串。除非调用方、header 参数或 `requestOptions.headers` 设置了 `Content-Type`，否则使用规范中声明的值。调用方的 `options.headers` 会替换同名的生成 header，不区分大小写。如果 `httpResource` 的请求 mutator 或 `request` 选项替换了整组 header，就必须保留或重新设置 `Content-Type`，否则 Angular 会把字符串请求体标记为 `text/plain`。
+- `HttpClient` mutator 收到的是未序列化的请求体，需要自行序列化 `bigint`。
+- TanStack Query 无法对包含 `bigint` 的 query key 计算哈希。对于带有 `bigint` 参数的查询，请设置 `queryKeyHashFn`。
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -4397,6 +4423,8 @@ getUser(user.id); // OK
 **类型：** `Object | Boolean`
 
 配置或移除 request options。设为 `false` 可完全移除。
+
+使用 `angular` client 时，对象形式也会为生成的 `httpResource` 函数设置默认值。这些函数只使用 Angular `HttpResourceRequest` 中存在的键，参见 [Request headers 和 HttpContext](/zh/docs/guides/angular#request-headers-和-httpcontext)。
 
 使用 [`mutator`](#mutator) 时，对象形式的 `requestOptions` 会作为 mutator options 参数的默认值（大多数 client（如 `axios`）为第二个参数；`angular` client 为第三个参数，因为其第二个参数是 `HttpClient`），并与调用方传入的 `options` 合并（调用方的值优先）：
 

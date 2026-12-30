@@ -117,6 +117,9 @@ describe('snake_case and kebab-case word splitting', () => {
     ['getHTTP', 'get_http', 'get-http'],
     ['get-HTTPResponse', 'get_httpresponse', 'get-httpresponse'],
     ['HTTP_RESPONSE', 'http_response', 'http-response'],
+    ['ЗаказДоставка', 'заказ_доставка', 'заказ-доставка'],
+    ['ΠεδίοΤιμής', 'πεδίο_τιμής', 'πεδίο-τιμής'],
+    ['UserПрофиль', 'user_профиль', 'user-профиль'],
     ["pet's tag", 'pets_tag', 'pets-tag'],
     [
       '  leading and trailing  ',

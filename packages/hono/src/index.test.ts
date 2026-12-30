@@ -1023,6 +1023,86 @@ export const updateItemHandlers = createFactory().createHandlers((c: UpdateItemC
   );
 });
 
+describe('generated Hono routes', () => {
+  it.each(['get', 'put', 'post', 'delete', 'options', 'patch'] as const)(
+    'registers %s with its own method',
+    (method) => {
+      const client = generateHono(
+        createTestGeneratorVerbOptions({
+          operationName: 'runItem',
+          verb: method,
+        }),
+        createTestGeneratorOptions({
+          pathRoute: '/items',
+          override: { hono: { compositeRoute: '' } },
+        }),
+        OutputClient.HONO,
+      ) as GeneratorClient;
+
+      expect(client.implementation).toContain(
+        `.${method}('/items', ...runItemHandlers)`,
+      );
+    },
+  );
+
+  it.each(['head', 'query'] as const)(
+    'registers %s through on() and keeps the types of the handlers',
+    (method) => {
+      const client = generateHono(
+        createTestGeneratorVerbOptions({
+          operationName: 'runItem',
+          verb: method,
+        }),
+        createTestGeneratorOptions({
+          pathRoute: '/items/{id}',
+          override: { hono: { compositeRoute: '' } },
+        }),
+        OutputClient.HONO,
+      ) as GeneratorClient;
+
+      expect(client.implementation).toContain(
+        `.on('${method.toUpperCase()}', '/items/:id', ...runItemHandlers)`,
+      );
+      expect(
+        typeCheck(
+          {
+            'route.ts': `
+import { Hono } from 'hono';
+import type { ExtractSchema } from 'hono/types';
+import { createFactory } from 'hono/factory';
+import { validator } from 'hono/validator';
+
+const runItemHandlers = createFactory().createHandlers(
+  validator('query', () => ({ limit: 1 })),
+  (c) => {
+    const limit: number = c.req.valid('query').limit;
+    return c.json({ limit });
+  },
+);
+const app = new Hono()${client.implementation};
+type Route = ExtractSchema<typeof app>['/items/:id']['$${method}'];
+export const output: Route['output'] = { limit: 1 };
+// @ts-expect-error The route keeps the response type of the handler.
+export const wrong: Route['output'] = { limit: 'one' };
+`,
+          },
+          {
+            tempParent: path.resolve(import.meta.dirname, '..'),
+            compilerOptions: {
+              strict: true,
+              skipLibCheck: true,
+              types: [],
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              target: 'ES2022',
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
+});
+
 describe('single-quote escaping in generated route literals', () => {
   const contextVerb = (
     overrides: Parameters<typeof createTestGeneratorVerbOptions>[0] = {},
@@ -1180,6 +1260,11 @@ describe('getContext and context file generation', () => {
           '/sync': {
             post: {
               operationId: 'syncCustomer',
+              requestBody: {
+                content: {
+                  'application/json': { schema: { type: 'object' } },
+                },
+              },
               responses: { '200': { description: 'ok' } },
             },
           },
@@ -1200,6 +1285,8 @@ describe('getContext and context file generation', () => {
     const files = await generateExtraFiles(
       {
         syncCustomer: createTestGeneratorVerbOptions({
+          verb: 'post',
+          override: { zod: { generate: { body: true } } },
           operationName: 'syncCustomer',
           typeName: 'syncCustomer',
           route: '/sync',
@@ -1268,4 +1355,69 @@ describe('getContext and context file generation', () => {
     expect(contextFile).toContain('SyncCustomerHeaders');
     expect(contextFile).toContain("from './endpoints.schemas'");
   });
+});
+
+describe('request parts without a Zod schema', () => {
+  it.each([
+    'application/octet-stream',
+    'image/png',
+    'text/plain',
+    'application/xml',
+  ])(
+    'registers no validator and types no value for a %s body',
+    async (contentType) => {
+      const operation: OpenApiOperationObject = {
+        operationId: 'upload',
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: { [contentType]: { schema: { type: 'string' } } },
+        },
+        responses: { 204: { description: 'Success' } },
+      };
+      const context = createTestContextSpec({
+        spec: { paths: { '/files/{id}': { put: operation } } },
+        output: {
+          target: '/project/src/endpoints.ts',
+          client: OutputClient.HONO,
+        },
+        override: {
+          hono: { validator: true },
+          zod: { generate: { param: true, body: true } },
+        },
+      });
+      const [upload] = await generateVerbOptions({
+        verb: 'put',
+        route: '/files/${id}',
+        pathRoute: '/files/{id}',
+        operation,
+        context,
+        output: context.output,
+      });
+      const files = await generateExtraFiles(
+        { upload },
+        context.output,
+        context,
+      );
+      const handlers = files.find((file) =>
+        file.path.endsWith('.handlers.ts'),
+      )?.content;
+
+      expect(handlers).toContain("zValidator('param', UploadParams)");
+      expect(handlers).not.toContain('UploadBody');
+
+      const contexts = files.find((file) =>
+        file.path.endsWith('.context.ts'),
+      )?.content;
+      expect(contexts).toContain('param: {');
+      expect(contexts).not.toContain('json');
+    },
+  );
 });

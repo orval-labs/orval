@@ -328,6 +328,12 @@ export function listPetsResource(
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function listPetsResource(
+  accept?: 'application/json',
+  params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
+  options?: OrvalHttpResourceOptions<Pets, unknown>,
+): HttpResourceRef<Pets | undefined>;
+export function listPetsResource(
   accept: ListPetsAccept = 'application/json',
   params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   version?: (ctx: ResourceParamsContext) => number,
@@ -384,6 +390,12 @@ export function showPetByIdResource(
 export function showPetByIdResource(
   petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
+  version?: (ctx: ResourceParamsContext) => number,
+  options?: OrvalHttpResourceOptions<Pet, unknown>,
+): HttpResourceRef<Pet | undefined>;
+export function showPetByIdResource(
+  petId: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
   version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<Pet | undefined>;
@@ -583,29 +595,33 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientOptions,
   ): Observable<Pet | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.put<Pet>(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.put(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.put<Pet>(`/v${version}/pets/${petId}/update`, pet, {
-      ...options,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       responseType: 'json',
-      headers,
+      headers: requestHeaders,
     });
   }
 
@@ -637,29 +653,33 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientOptions,
   ): Observable<Pet | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.patch<Pet>(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.patch(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.patch<Pet>(`/v${version}/pets/${petId}/update`, pet, {
-      ...options,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       responseType: 'json',
-      headers,
+      headers: requestHeaders,
     });
   }
 
@@ -732,7 +752,7 @@ export type PatchPetByIdClientResult = NonNullable<Pet | string>;
 export type UploadFileClientResult = NonNullable<void>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

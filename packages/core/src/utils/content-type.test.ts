@@ -4,6 +4,7 @@ import {
   filterByContentType,
   findMediaType,
   getFormDataFieldFileType,
+  getMediaTypeKind,
   hasStreamingSuccessResponse,
   isBinaryContentType,
   isFormDataContentType,
@@ -11,7 +12,56 @@ import {
   isOctetStreamContentType,
   isStreamingContentType,
   isTextContentType,
+  type MediaTypeKind,
 } from './content-type';
+
+describe('getMediaTypeKind', () => {
+  it.each<[MediaTypeKind, string]>([
+    ['json', 'application/json'],
+    ['json', 'Application/JSON; charset=utf-8'],
+    ['json', 'text/json'],
+    ['json', 'application/problem+json'],
+    ['json', 'application/vnd.api+json'],
+    ['json', 'application/json; profile=ndjson'],
+    ['json', 'application/vnd.ndjson-service+json'],
+    ['json', 'application/vnd.command-json'],
+    ['ndjson', 'application/x-ndjson'],
+    ['ndjson', 'application/ndjson'],
+    ['ndjson', 'application/nd-json'],
+    ['ndjson', 'application/vnd.item+ndjson'],
+    ['ndjson', 'application/vnd.acme_ndjson'],
+    ['ndjson', 'application/vnd.acme.ndjson.v1'],
+    ['ndjson', 'application/x-ndjson+gzip'],
+    ['ndjson', 'application/x-ndjson; profile=json'],
+    ['ndjson', 'application/jsonl'],
+    ['ndjson', 'Application/JSON-Seq; charset=utf-8'],
+    ['ndjson', 'application/vnd.example+json-seq'],
+    ['ndjson', 'text/vnd.example+json-seq'],
+    ['json', 'application/+json-seq'],
+    ['json', 'application/json; profile="jsonl"'],
+    ['json', 'application/vnd.jsonld+json'],
+    ['text', 'text/plain'],
+    ['text', 'text/plain; profile=json'],
+    ['text', 'text/plain; profile=ndjson'],
+    ['text', 'text/csv'],
+    ['text', 'application/xml'],
+    ['text', 'application/atom+xml'],
+    ['event-stream', 'text/event-stream'],
+    ['event-stream', 'text/event-stream; charset=utf-8'],
+    ['binary', 'image/png'],
+    ['binary', 'image/svg+xml'],
+    ['binary', 'image/vnd.json'],
+    ['binary', 'image/vnd.ndjson'],
+    ['binary', 'application/pdf'],
+    ['binary', 'application/zip'],
+    ['other', ''],
+    ['other', 'application/x-www-form-urlencoded'],
+    ['other', 'multipart/form-data'],
+    ['other', '*/*'],
+  ])('reads %s from "%s"', (kind, contentType) => {
+    expect(getMediaTypeKind(contentType)).toBe(kind);
+  });
+});
 
 describe('isBinaryContentType', () => {
   it('treats image, audio, video and font families as binary', () => {
@@ -47,6 +97,11 @@ describe('isStreamingContentType', () => {
     expect(isStreamingContentType('text/event-stream')).toBe(true);
     expect(isStreamingContentType('application/x-ndjson')).toBe(true);
     expect(isStreamingContentType('Application/NDJSON')).toBe(true);
+    expect(isStreamingContentType('application/jsonl')).toBe(true);
+    expect(isStreamingContentType('application/json-seq')).toBe(true);
+    expect(isStreamingContentType('application/vnd.example+json-seq')).toBe(
+      true,
+    );
   });
 
   it('rejects snapshot responses', () => {

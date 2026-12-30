@@ -12,12 +12,16 @@ on:
     branches:
       - 'master'
       - 'next'
+  # Lets a merge queue wait for these checks. No effect until one is enabled.
+  merge_group:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each push gets its own group. In a shared group, the next merge cancels
+  # this run and a failure shows up on the wrong commit.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -30,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1.23.1
+        uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: ${{ matrix.node-version }}
           cache: true
@@ -77,6 +81,18 @@ jobs:
         # it has run.
         run: vp run -w test:samples
 
+      # Linux only: the browser runs the same generated code on every system.
+      # Must stay after "Verify snapshot", which regenerates the client that the
+      # sample runs.
+      - name: Install the browser of the Pinia Colada sample
+        if: runner.os == 'Linux'
+        working-directory: samples/pinia-colada
+        run: vp exec playwright install --with-deps --only-shell chromium
+
+      - name: Test the Pinia Colada sample in a browser
+        if: runner.os == 'Linux'
+        run: vp run -F pinia-colada-sample test:browser
+
       - name: Verify generated code can build
         run: vp run -F orval-tests build
 
@@ -93,7 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1.23.1
+        uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: 22.x
           cache: true
@@ -128,7 +144,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1.23.1
+        uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: 24
           cache: true

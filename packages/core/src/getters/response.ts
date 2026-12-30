@@ -14,12 +14,16 @@ import type {
 import {
   dedupeUnionType,
   filterByContentType,
+  getMediaTypeKind,
   isBinaryContentType,
   isEmptySchemaObject,
   isInlineSchema,
   isOctetStreamContentType,
+  isXmlContentType,
 } from '../utils';
-import { getResReqTypes } from './res-req-types';
+import { getReferencedResponseTypes, getResReqTypes } from './res-req-types';
+import { getGlobalTypeNames } from './scalar';
+import { getSchemaKind } from './schema-kind';
 
 interface GetResponseOptions {
   responses: OpenApiResponsesObject;
@@ -27,6 +31,8 @@ interface GetResponseOptions {
   context: ContextSpec;
   contentType?: OverrideOutputContentType;
   generatePrimitiveSchemas?: boolean;
+  /** Sets `representations` on the referenced success and `default` responses. */
+  resolveRepresentations?: boolean;
 }
 
 export const isBinaryResponseType = ({
@@ -72,12 +78,31 @@ function normalizeNoContentResponse(
   }
 }
 
+/**
+ * Whether a body is text that is never JSON. HTML needs a string schema,
+ * because some servers send JSON with their default `text/html`.
+ */
+function isRawText(
+  contentType: string,
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  context: ContextSpec,
+): boolean {
+  const kind = getMediaTypeKind(contentType);
+  if (kind !== 'text') return kind === 'event-stream' || kind === 'ndjson';
+  const schemaKind = getSchemaKind(schema, context);
+  return (
+    schemaKind === 'string' ||
+    (isXmlContentType(contentType) && schemaKind !== 'binary')
+  );
+}
+
 export function getResponse({
   responses,
   operationName,
   context,
   contentType,
   generatePrimitiveSchemas = false,
+  resolveRepresentations = false,
 }: GetResponseOptions): GetterResponse {
   const entries = Object.entries(responses) as [
     string,
@@ -93,7 +118,7 @@ export function getResponse({
     ) {
       return [];
     }
-    return getResReqTypes(
+    const types = getResReqTypes(
       [[status, noContent?.response ?? response]],
       operationName,
       context,
@@ -102,9 +127,76 @@ export function getResponse({
       generatePrimitiveSchemas,
       noContent ? undefined : contentType,
     );
+    // A `default` response is read as the success one when there is no 2xx,
+    // so it resolves the same representations (#5053).
+    const representations =
+      resolveRepresentations &&
+      (status.startsWith('2') || status === 'default') &&
+      !isInlineSchema(response)
+        ? getReferencedResponseTypes(response, context, contentType)
+        : undefined;
+    return representations
+      ? types.map((type) => ({ ...type, representations }))
+      : types;
   });
 
-  const imports = filteredTypes.flatMap(({ imports }) => imports);
+  const successContents = entries.flatMap(([status, response]) => {
+    if (!response || !status.startsWith('2')) return [];
+    const { content } =
+      normalizeNoContentResponse(status, response, context)?.response ??
+      (isInlineSchema(response)
+        ? response
+        : resolveRef<OpenApiResponseObject>(response, context).schema);
+    return [content ?? {}];
+  });
+  // `types` leaves out inline media types without a schema.
+  const successMediaTypes = filterByContentType(
+    successContents.flatMap((content) =>
+      Object.entries(content).map(([contentType, { schema }]) => ({
+        contentType,
+        schema,
+      })),
+    ),
+    contentType,
+  );
+  const hasUntypedJson = successMediaTypes.some(
+    ({ contentType, schema }) =>
+      getMediaTypeKind(contentType) === 'json' && schema === undefined,
+  );
+  const hasBodyless = successContents.some(
+    (content) => Object.keys(content).length === 0,
+  );
+  const hasOnlyRawText =
+    !hasBodyless &&
+    successMediaTypes.length > 0 &&
+    successMediaTypes.every(({ contentType, schema }) =>
+      isRawText(contentType, schema, context),
+    );
+  const hasNoParsedBody =
+    hasOnlyRawText &&
+    successMediaTypes.every(
+      ({ contentType }) =>
+        getMediaTypeKind(contentType) === 'text' &&
+        !isXmlContentType(contentType),
+    ) &&
+    // The media type filter is for typing, so errors are checked without it.
+    entries.every(([status, response]) => {
+      if (!response || status.startsWith('2')) return true;
+      const { content } = isInlineSchema(response)
+        ? response
+        : resolveRef<OpenApiResponseObject>(response, context).schema;
+      // One ndjson record is valid JSON, which axios parses.
+      return Object.entries(content ?? {}).every(
+        ([contentType, { schema }]) =>
+          getMediaTypeKind(contentType) !== 'ndjson' &&
+          isRawText(contentType, schema, context),
+      );
+    });
+
+  const imports = filteredTypes.flatMap(({ imports, representations = [] }) => [
+    ...imports,
+    ...representations.flatMap((type) => type.imports),
+  ]);
   const schemas = filteredTypes.flatMap(({ schemas }) => schemas);
 
   const contentTypes = [
@@ -123,9 +215,10 @@ export function getResponse({
     }
   }
 
+  const blobTypeName = getGlobalTypeNames(context).blob;
   const success = dedupeUnionType(
     groupedByStatus.success
-      .map(({ value, formData }) => (formData ? 'Blob' : value))
+      .map(({ value, formData }) => (formData ? blobTypeName : value))
       .join(' | '),
   );
   const errors = dedupeUnionType(
@@ -141,8 +234,12 @@ export function getResponse({
       errors: errors || (defaultType ?? 'unknown'),
     },
     isBlob: groupedByStatus.success.some(isBinaryResponseType),
+    ...(blobTypeName !== 'Blob' && { blobTypeName }),
     types: groupedByStatus,
     contentTypes,
+    ...(hasUntypedJson && { hasUntypedJson }),
+    ...(hasOnlyRawText && { hasOnlyRawText }),
+    ...(hasNoParsedBody && { hasNoParsedBody }),
     schemas,
     originalSchema: responses,
   };

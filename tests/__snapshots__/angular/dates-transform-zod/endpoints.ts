@@ -508,7 +508,7 @@ export class DateTypeTestService {
     reminders: Reminders,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const toFormValue = (value: unknown, format?: 'date'): string =>
+    const $toFormValue = (value: unknown, format?: 'date'): string =>
       value instanceof Date
         ? Number.isNaN(value.getTime())
           ? String(value)
@@ -519,14 +519,14 @@ export class DateTypeTestService {
           ? JSON.stringify(value)
           : String(value);
     const formData = new FormData();
-    formData.append(`remindAt`, toFormValue(reminders.remindAt));
+    formData.append(`remindAt`, $toFormValue(reminders.remindAt));
     if (reminders.alsoAt !== undefined) {
       reminders.alsoAt.forEach((value) =>
-        formData.append(`alsoAt`, toFormValue(value)),
+        formData.append(`alsoAt`, $toFormValue(value)),
       );
     }
     if (reminders.snoozeUntil !== undefined && reminders.snoozeUntil !== null) {
-      formData.append(`snoozeUntil`, toFormValue(reminders.snoozeUntil));
+      formData.append(`snoozeUntil`, $toFormValue(reminders.snoozeUntil));
     }
 
     if (options?.observe === 'events') {

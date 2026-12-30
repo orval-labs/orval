@@ -4,6 +4,7 @@ import type {
   GeneratorVerbOptions,
   OpenApiMediaTypeObject,
   OpenApiNonBooleanSchemaObject,
+  OpenApiPathItemObject,
   OpenApiSchemaObject,
 } from '@orval/core';
 import { Schema as S4 } from 'effect';
@@ -174,6 +175,19 @@ describe('constraints', () => {
     expect(consts).not.toContain(String.raw`\*`);
     expect(consts).toContain(String.raw`new RegExp('^(0|[1-9]\\d*)$')`);
   });
+
+  it.each([
+    [String.raw`^https:\/\/`, String.raw`new RegExp('^https:\\/\\/')`],
+    ['^/', "new RegExp('^/')"],
+    ['/v1', "new RegExp('/v1')"],
+    ['/^[a-z]+$/', "new RegExp('^[a-z]+$')"],
+  ])(
+    'strips only the slashes that delimit the pattern %s',
+    (pattern, regexp) => {
+      const { consts } = gen({ type: 'string', pattern });
+      expect(consts).toContain(`export const testRegExp = ${regexp};`);
+    },
+  );
 
   it('maps minItems/maxItems on array', () => {
     const { effect } = gen({
@@ -2581,6 +2595,39 @@ describe('Effect 4 output', () => {
       'effect',
     );
     expect(implementation).toContain('S.Union([S.String, S.Number])');
+  });
+
+  it('reads a QUERY operation from the path item', async () => {
+    const content = {
+      'application/json': { schema: { type: 'string' as const } },
+    };
+    const pathItem: OpenApiPathItemObject = {
+      query: {
+        requestBody: { required: true, content },
+        responses: { '200': { description: 'ok', content } },
+      },
+    };
+    const context = createTestContextSpec({
+      spec: { paths: { '/pets': pathItem } },
+      output: {
+        override: {
+          effect: { version: 4, generate: { body: true, response: true } },
+        },
+      },
+    });
+    const { implementation } = await generateEffect(
+      {
+        typeName: 'queryPets',
+        verb: 'query',
+        override: context.output.override,
+      } as GeneratorVerbOptions,
+      { pathRoute: '/pets', context } as GeneratorOptions,
+      'effect',
+    );
+    expect(implementation).toContain('export const QueryPetsBody = S.String');
+    expect(implementation).toContain(
+      'export const QueryPetsResponse = S.String',
+    );
   });
 
   it('imports Effect only when the file has a decoding default', () => {

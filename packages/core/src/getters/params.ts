@@ -56,6 +56,7 @@ interface GetParamsOptions {
   /** The OpenAPI path (`/pets/{petId}`), not the generated route. */
   pathRoute: string;
   pathParams?: GetterParameters['query'];
+  renamedParams?: ReadonlyMap<string, string>;
   includeDescriptions?: boolean;
   operationId: string;
   context: ContextSpec;
@@ -149,6 +150,7 @@ function getFormatTypeEncoding(
 export function getParams({
   pathRoute,
   pathParams = [],
+  renamedParams,
   includeDescriptions = false,
   operationId,
   context,
@@ -158,11 +160,8 @@ export function getParams({
   // uses, so the generated function arguments and the route interpolations
   // can never disagree about what is a parameter (#3703).
   return getParamsInPath(pathRoute).map((specName) => {
-    const pathParam = resolvePathParam(
-      camelPathParamName(specName),
-      pathParams,
-      operationId,
-    );
+    const identifier = camelPathParamName(specName);
+    const pathParam = resolvePathParam(identifier, pathParams, operationId);
 
     const parameter = pathParam.parameter;
     const description = includeDescriptions ? parameter.description : undefined;
@@ -172,12 +171,20 @@ export function getParams({
     const allowReserved =
       'allowReserved' in parameter ? parameter.allowReserved : false;
 
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    const name = camelPathParamName(nameWithoutSanitize ?? '');
+    // The Angular service destructures the named argument, but httpResource
+    // reads its properties directly. Only the local binding needs a suffix.
+    const renamed = renamedParams?.get(identifier);
+    const binding =
+      renamed &&
+      output.client === 'angular' &&
+      output.override.useNamedParameters
+        ? { name: identifier, localName: renamed }
+        : { name: renamed ?? identifier };
+    const { name } = binding;
 
     if (!schema) {
       return {
-        name,
+        ...binding,
         ...(description && { description }),
         definition: `${name}${required ? '' : '?'}: unknown`,
         implementation: `${name}${required ? '' : '?'}: unknown`,
@@ -245,7 +252,7 @@ export function getParams({
     }`; // FIXME: in Vue if we have `version: MaybeRef<number | undefined | null> = 1` and we don't pass version, the unref(version) will be `undefined` and not `1`, so we need to handle default value somewhere in implementation and not in the definition
 
     return {
-      name,
+      ...binding,
       ...(description && { description }),
       definition,
       implementation,
@@ -259,6 +266,9 @@ export function getParams({
         operationId,
         context,
       ),
+      ...(defaultFormatType?.decode && {
+        defaultDecode: defaultFormatType.decode,
+      }),
       imports: resolvedValue.imports,
       originalSchema,
     };

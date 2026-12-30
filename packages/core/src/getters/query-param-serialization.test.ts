@@ -102,6 +102,20 @@ const spec = {
         responses: {},
       },
     },
+    '/query-method': {
+      parameters: [{ name: 'filter', in: 'query', schema: { type: 'string' } }],
+      query: {
+        parameters: [
+          {
+            name: 'filter',
+            in: 'query',
+            style: 'deepObject',
+            schema: { type: 'object' },
+          },
+        ],
+        responses: {},
+      },
+    },
   },
 } as unknown as OpenApiDocument;
 
@@ -180,6 +194,15 @@ describe('query param serialization', () => {
     expect(
       delimited.map((parameter) => isDateTimeParam(parameter, context)),
     ).toEqual([false, true, false]);
+  });
+
+  it('reads the parameters of a QUERY operation', () => {
+    const queryParameters = getOperationParameters(
+      { pathRoute: '/query-method', verb: 'query' },
+      context,
+    );
+
+    expect(names(getDeepObjectParameters(queryParameters))).toEqual(['filter']);
   });
 
   it('reports when every query param is an exploded array', () => {

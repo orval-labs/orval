@@ -3,13 +3,18 @@ import {
   getAngularFilteredParamsHelperBody,
   getAngularObjectParamStrategies,
   getDefaultContentType,
+  getReferencedIdentifiers,
+  getUniqueName,
+  type GlobalTypeContext,
   isBoolean,
   getSchemaLibrary,
   hasPackageVersionAtLeast,
   isOperationInTagBucket,
   isTextContentType,
   type NormalizedOutputOptions,
+  parseTemplateLiteral,
   pascal,
+  qualifyTemplate,
   type ResReqTypesValue,
   sanitize,
   type Verbs,
@@ -55,9 +60,10 @@ export const isPrimitiveType = (t: string | undefined): t is PrimitiveType =>
  * Whether a content type is JSON, including `+json` suffixes such as
  * `application/problem+json` (`json` is a substring of both). Media type
  * names are case-insensitive (RFC 9110 §8.3.1), so `application/JSON` counts.
+ * Parameters do not count: `text/plain; profile=json` is text.
  */
 export const isJsonContentType = (contentType: string): boolean =>
-  contentType.toLowerCase().includes('json');
+  contentType.split(';')[0].toLowerCase().includes('json');
 
 /**
  * Whether the emitted `accept` checks lowercase at runtime: only when the
@@ -71,26 +77,188 @@ const hasUppercaseMediaType = (contentTypes: string[]): boolean =>
     return baseType !== baseType.toLowerCase();
   });
 
+// A name the generator declares in an operation must not shadow a name its
+// request function reads: an input, or a function or value the user's config
+// brings into the file.
+export const getReservedNames = (
+  {
+    props,
+    params,
+    queryParams,
+    body,
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  }: Pick<
+    GeneratorVerbOptions,
+    | 'props'
+    | 'params'
+    | 'queryParams'
+    | 'body'
+    | 'mutator'
+    | 'formData'
+    | 'formUrlEncoded'
+    | 'paramsSerializer'
+    | 'paramsFilter'
+  >,
+  route: string,
+): Set<string> => {
+  // Scanned one by one: in a joined text, a source that ends in a dot would
+  // make the next one look like a member name.
+  const expressions = [
+    ...parseTemplateLiteral(route).flatMap((part) =>
+      part.kind === 'expression' ? [part.source] : [],
+    ),
+    body.formData ?? '',
+    body.formUrlEncoded ?? '',
+    ...(queryParams?.formatTypeEncoding?.statements ?? []),
+    // An `encode` is a function name or an inline function.
+    ...params.map(({ formatTypeEncoding }) =>
+      formatTypeEncoding && 'encode' in formatTypeEncoding
+        ? formatTypeEncoding.encode
+        : '',
+    ),
+  ];
+  const functions = [
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  ];
+  return new Set([
+    ...props.map((prop) => prop.name),
+    ...functions.flatMap((used) =>
+      used
+        ? used.localAlias
+          ? [used.name, used.localAlias]
+          : [used.name]
+        : [],
+    ),
+    ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
+  ]);
+};
+
+export interface AngularFileHelperNames {
+  readonly filterParams: string;
+  readonly paramsToObject: string;
+}
+
 /**
- * The expression the emitted `accept` checks test.
+ * Collects user-configured mutator/helper identifier names across global,
+ * per-operation, and per-tag overrides so file-level helpers avoid colliding
+ * with their imports (TS2440).
  */
-export const getAcceptExpression = (contentTypes: string[]): string =>
-  hasUppercaseMediaType(contentTypes) ? 'accept.toLowerCase()' : 'accept';
+export const getOverrideMutatorNames = (
+  override: NormalizedOutputOptions['override'],
+): string[] => {
+  const names: string[] = [];
+  const collect = (entry: {
+    mutator?: unknown;
+    formData?: unknown;
+    formUrlEncoded?: unknown;
+    paramsSerializer?: unknown;
+    paramsFilter?: unknown;
+  }) => {
+    for (const value of [
+      entry.mutator,
+      entry.formData,
+      entry.formUrlEncoded,
+      entry.paramsSerializer,
+      entry.paramsFilter,
+    ]) {
+      if (
+        value &&
+        typeof value === 'object' &&
+        'name' in value &&
+        typeof value.name === 'string'
+      ) {
+        names.push(value.name);
+      }
+      if (
+        value &&
+        typeof value === 'object' &&
+        'mutator' in value &&
+        value.mutator &&
+        typeof value.mutator === 'object' &&
+        'name' in value.mutator &&
+        typeof value.mutator.name === 'string'
+      ) {
+        names.push(value.mutator.name);
+      }
+    }
+  };
+  collect(override);
+  for (const opOverride of Object.values(override.operations)) {
+    if (opOverride) collect(opOverride);
+  }
+  for (const tagOverride of Object.values(override.tags)) {
+    if (tagOverride) collect(tagOverride);
+  }
+  return names;
+};
+
+/**
+ * Chooses collision-free names for file-level Angular service helpers
+ * (`filterParams`, `paramsToObject`).
+ */
+export const getAngularFileHelperNames = (
+  override: NormalizedOutputOptions['override'],
+  extraReservedNames: Iterable<string> = [],
+): AngularFileHelperNames => {
+  const reservedNames = new Set([
+    ...getOverrideMutatorNames(override),
+    ...extraReservedNames,
+  ]);
+  return {
+    filterParams: getUniqueName('filterParams', reservedNames),
+    paramsToObject: getUniqueName('paramsToObject', reservedNames),
+  };
+};
+
+/**
+ * The expression the emitted `accept` checks test. `accept` is the name of the
+ * argument, which differs next to a parameter named `accept`.
+ */
+export const getAcceptExpression = (
+  contentTypes: string[],
+  accept = 'accept',
+): string =>
+  hasUppercaseMediaType(contentTypes) ? `${accept}.toLowerCase()` : accept;
 
 /**
  * The emitted `accept` check that routes to the JSON branch.
  */
-export const buildAcceptJsonCondition = (contentTypes: string[]): string =>
-  hasUppercaseMediaType(contentTypes)
-    ? `accept.toLowerCase().includes('json')`
-    : `accept.includes('json') || accept.includes('+json')`;
+export const buildAcceptJsonCondition = (
+  contentTypes: string[],
+  accept = 'accept',
+): string => {
+  // Only leave out the parameters when a declared type needs it, so output for
+  // other specs stays unchanged.
+  const misrouted = contentTypes.some(
+    (contentType) =>
+      contentType.toLowerCase().includes('json') !==
+      isJsonContentType(contentType),
+  );
+  if (misrouted) {
+    return `(${getAcceptExpression(contentTypes, accept)}.split(';')[0] ?? '').includes('json')`;
+  }
+  return hasUppercaseMediaType(contentTypes)
+    ? `${accept}.toLowerCase().includes('json')`
+    : `${accept}.includes('json') || ${accept}.includes('+json')`;
+};
 
 /**
  * The emitted `accept` check that routes to the text branch. It matches
  * `isTextContentType`, which types that branch.
  */
-export const buildAcceptTextCondition = (contentTypes: string[]): string => {
-  const accept = getAcceptExpression(contentTypes);
+export const buildAcceptTextCondition = (
+  contentTypes: string[],
+  acceptName = 'accept',
+): string => {
+  const accept = getAcceptExpression(contentTypes, acceptName);
   // The substring check agrees with `isTextContentType` for ordinary
   // declared types, and keeping it preserves byte-identical output for
   // existing specs. Only when a declared type would be misrouted by it
@@ -111,7 +279,7 @@ export const buildAcceptTextCondition = (contentTypes: string[]): string => {
   if (!misrouted) {
     return `${accept}.startsWith('text/') || ${accept}.includes('xml')`;
   }
-  const baseType = `${accept}.split(';')[0].trim()`;
+  const baseType = `(${accept}.split(';')[0] ?? '').trim()`;
   return (
     `${baseType}.startsWith('text/') || ` +
     `/^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/.test(${baseType}) || ` +
@@ -162,7 +330,9 @@ export const hasGatedObjectQueryParamStrategies = (
  * Spreading an `HttpParams` copies its internal fields, not its values, so
  * `options.params` goes through this before it is merged into the query params.
  */
-const PARAMS_TO_OBJECT_TEMPLATE = `function paramsToObject(params: object | undefined): object {
+const getParamsToObjectTemplate = (
+  name: string,
+) => `function ${name}(params: object | undefined): object {
   if (params === undefined) {
     return {};
   }
@@ -190,21 +360,27 @@ export const buildServiceClassOpen = ({
   title,
   isRequestOptions,
   isMutator,
+  hasMutatorOptions = isRequestOptions && isMutator,
   isGlobalMutator,
   provideIn,
   hasQueryParams,
   baseUrlFieldInitializer,
   hasObjectParams = false,
   hasArrayDelimiters = false,
+  useBigInt,
   hasObserveOverloads = true,
   observeOptionsTemplate,
   hasRequestOptionsQueryParams = false,
+  filterParamsName = 'filterParams',
+  paramsToObjectName = 'paramsToObject',
   acceptHelpers,
   packageJson,
+  context,
 }: {
   title: string;
   isRequestOptions: boolean;
   isMutator: boolean;
+  hasMutatorOptions?: boolean;
   isGlobalMutator: boolean;
   provideIn: string | boolean | undefined;
   hasQueryParams: boolean;
@@ -220,6 +396,8 @@ export const buildServiceClassOpen = ({
    */
   hasObjectParams?: boolean;
   hasArrayDelimiters?: boolean;
+  /** Whether the emitted helper converts `bigint` values. */
+  useBigInt?: boolean;
   /**
    * Whether any operation in the file keeps the `events` / `response` observe
    * overloads. When none does, their option helper types would be unused (#4458).
@@ -231,34 +409,47 @@ export const buildServiceClassOpen = ({
    * which needs the `paramsToObject` helper.
    */
   hasRequestOptionsQueryParams?: boolean;
+  /** Local name of the shared `filterParams` helper. */
+  filterParamsName?: string;
+  /** Local name of the shared `paramsToObject` helper. */
+  paramsToObjectName?: string;
   /** Emitted verbatim before the class; callers add their own trailing blank line. */
   acceptHelpers?: string;
   /** Decides whether `HttpClientOptions` comes from Angular or is written out. */
   packageJson?: NormalizedOutputOptions['packageJson'];
+  /** For the names of the built-ins, see `getGlobalTypeNames`. */
+  context?: GlobalTypeContext;
 }): string => {
   const provideInValue = provideIn
     ? `{ providedIn: '${isBoolean(provideIn) ? 'root' : provideIn}' }`
+    : '';
+  const qualify = (template: string) =>
+    context ? qualifyTemplate(template, context) : template;
+  const filterParamsHelper = hasQueryParams
+    ? qualify(
+        getAngularFilteredParamsHelperBody({
+          hasObjectParams,
+          hasArrayDelimiters,
+          useBigInt,
+          name: filterParamsName,
+        }),
+      )
     : '';
 
   return `
 ${
   isRequestOptions && !isGlobalMutator
-    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : HTTP_CLIENT_OPTIONS_TEMPLATE}
+    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : qualify(HTTP_CLIENT_OPTIONS_TEMPLATE)}
 
 ${observeOptionsTemplate ?? (hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE)}
 
-${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams, hasArrayDelimiters }) : ''}`
-    : hasQueryParams
-      ? getAngularFilteredParamsHelperBody({
-          hasObjectParams,
-          hasArrayDelimiters,
-        })
-      : ''
+${filterParamsHelper}`
+    : filterParamsHelper
 }
 
-${isRequestOptions && hasRequestOptionsQueryParams ? PARAMS_TO_OBJECT_TEMPLATE : ''}
+${isRequestOptions && hasRequestOptionsQueryParams ? getParamsToObjectTemplate(paramsToObjectName) : ''}
 
-${isRequestOptions && isMutator ? THIRD_PARAMETER_TEMPLATE : ''}
+${hasMutatorOptions ? THIRD_PARAMETER_TEMPLATE : ''}
 
 ${acceptHelpers ?? ''}@Injectable(${provideInValue})
 export class ${title} {

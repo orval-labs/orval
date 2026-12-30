@@ -51,6 +51,9 @@ export const normalizeQueryOptions = (
             queryOptions.useInfiniteQueryParamLocation,
         }
       : {}),
+    ...(queryOptions.streamedQuery
+      ? { streamedQuery: queryOptions.streamedQuery }
+      : {}),
     ...(queryOptions.options ? { options: queryOptions.options } : {}),
     ...(queryOptions.queryKey
       ? {
@@ -243,15 +246,16 @@ export const getMutationOnSuccessBody = (
   invalidateCalls: string,
   callerOnSuccess: string,
   hasSkipInvalidation: boolean,
+  promiseTypeName = 'Promise',
 ) =>
   hasSkipInvalidation
-    ? `    return Promise.all([
+    ? `    return ${promiseTypeName}.all([
       ...(options?.skipInvalidation ? [] : [
     ${invalidateCalls}
       ]),
       ${callerOnSuccess},
     ]);`
-    : `    return Promise.all([
+    : `    return ${promiseTypeName}.all([
     ${invalidateCalls}
       ${callerOnSuccess},
     ]);`;

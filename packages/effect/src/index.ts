@@ -16,6 +16,7 @@ import {
   getFormatTypeError,
   getFormDataFieldFileType,
   getNumberWord,
+  getPatternSource,
   getReferencedFormatTypeImports,
   getRef,
   getRequiredKeys,
@@ -30,6 +31,7 @@ import {
   jsStringLiteralEscape,
   type NormalizedOverrideOutput,
   type OpenApiParameterObject,
+  type OpenApiPathItemObject,
   type OpenApiReferenceObject,
   type OpenApiRequestBodyObject,
   type OpenApiResponseObject,
@@ -220,25 +222,6 @@ const isRegExp = (pattern: string, flags: string): boolean => {
   } catch {
     return false;
   }
-};
-
-// A pattern is delimited by a slash at each end with something between them.
-// A closing slash that a backslash escapes belongs to the pattern, and `//`
-// is the text `//`.
-const isDelimitedPattern = (pattern: string): boolean => {
-  if (
-    pattern.length < 3 ||
-    !pattern.startsWith('/') ||
-    !pattern.endsWith('/')
-  ) {
-    return false;
-  }
-
-  const body = pattern.slice(1, -1).split('');
-  const trailingBackslashes =
-    body.length - 1 - body.findLastIndex((char) => char !== '\\');
-
-  return trailingBackslashes % 2 === 0;
 };
 
 // `integer` alone, as `number` also admits fractions.
@@ -593,25 +576,17 @@ const rendersNothing = (
   );
 };
 
-// The source of the RegExp a pattern stands for. The schemas module reads a
-// pattern as such a source: a slash is part of it unless one at each end
-// delimits it, `\p{...}` takes the `u` flag, and one that does not compile is
-// skipped.
-const regExpOf = (matches: string, asSource: boolean): string | undefined => {
-  const isStartWithSlash = matches.startsWith('/');
-  const isEndWithSlash = matches.endsWith('/');
-
-  const pattern =
-    asSource && !isDelimitedPattern(matches)
-      ? matches
-      : matches.slice(
-          isStartWithSlash ? 1 : 0,
-          isEndWithSlash ? -1 : undefined,
-        );
+// The RegExp a pattern stands for. In the schemas module `\p{...}` takes the
+// `u` flag, and a pattern that does not compile is skipped.
+const regExpOf = (
+  matches: string,
+  isSchemasModule: boolean,
+): string | undefined => {
+  const pattern = getPatternSource(matches);
   // `\p{...}` is a Unicode property only with the `u` flag.
-  const unicode = asSource && UNICODE_ESCAPE.test(pattern);
+  const unicode = isSchemasModule && UNICODE_ESCAPE.test(pattern);
 
-  if (asSource && !isRegExp(pattern, unicode ? 'u' : '')) {
+  if (isSchemasModule && !isRegExp(pattern, unicode ? 'u' : '')) {
     // A pattern that does not compile would throw when the module loads,
     // and fail every schema in it.
     warnOnce(`Skipping pattern that is not a JavaScript RegExp: ${pattern}`);
@@ -3213,13 +3188,14 @@ const generateEffectRoute = (
   { pathRoute, context }: GeneratorOptions,
 ) => {
   startRun(context.spec);
-  const spec = context.spec.paths?.[pathRoute];
+  const spec: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
 
   if (spec == undefined) {
     throw new Error(`No such path ${pathRoute} in ${context.projectName}`);
   }
 
-  const operation = verb === 'query' ? undefined : spec[verb];
+  const operation = spec[verb];
   const parameters = [
     ...(spec.parameters ?? []),
     ...(operation?.parameters ?? []),

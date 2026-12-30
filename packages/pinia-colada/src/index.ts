@@ -4,6 +4,7 @@ import {
   type ClientGeneratorsBuilder,
   type GeneratorDependency,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   type GetterProp,
   GetterPropType,
   getRouteAsArray,
@@ -126,6 +127,25 @@ const getSplitQueryKey = (
   ]
     .filter(Boolean)
     .join(', ');
+};
+
+/** The key of each operation argument in the mutation variables. */
+const getVariableKeys = ({ props, override }: GeneratorVerbOptions) => {
+  const names = props.map(({ name }) => name);
+  if (
+    !override.query.mutationBodyAsData ||
+    !props.some(({ type }) => type === GetterPropType.BODY)
+  ) {
+    return names;
+  }
+  return props.map(({ name, type }) => {
+    if (type === GetterPropType.BODY) return 'data';
+    if (name !== 'data') return name;
+    // The body takes `data`, so a path parameter of that name gives way.
+    let key = 'data_';
+    while (names.includes(key)) key += '_';
+    return key;
+  });
 };
 
 /**
@@ -388,14 +408,17 @@ ${hookMutator ? `  const ${infiniteFactory} = ${getInfiniteOptions}();\n` : ''} 
         }
       } else {
         const varsType = `${title}MutationVariables`;
+        const variableKeys = getVariableKeys(verb);
         const props = verb.props.map(
-          (prop, index) => `${prop.name}${optional(prop)}: ${typeAt(index)}`,
+          (prop, index) =>
+            `${variableKeys[index]}${optional(prop)}: ${typeAt(index)}`,
         );
-        const generic = `<TError = ${error}, TContext extends Record<string, unknown> = Record<string, never>>`;
+        const { record } = getGlobalTypeNames(options.context);
+        const generic = `<TError = ${error}, TContext extends ${record}<string, unknown> = ${record}<string, never>>`;
         const optionType = `UseMutationOptions<${data}, ${varsType}, TError, TContext>`;
         const configType = `{ mutation?: Omit<${optionType}, 'mutation'>; ${requestOption} }`;
         const requestArgs = [
-          ...args.map((arg) => `${variables}.${arg}`),
+          ...variableKeys.map((key) => `${variables}.${key}`),
           ...(hasRequestOptions
             ? [`${config}${requiredRequest ? '.' : '?.'}request`]
             : []),

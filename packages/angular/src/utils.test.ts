@@ -6,6 +6,7 @@ import type {
 import { GetterPropType } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
+import { createTestContextSpec } from '../../core/src/test-utils';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
@@ -181,6 +182,25 @@ describe('buildServiceClassOpen', () => {
 
     expect(result).toContain('function filterParams');
     expect(result).toContain('export class PetsService');
+  });
+
+  it('qualifies Record next to a schema of that name', () => {
+    const options = {
+      title: 'PetsService',
+      isRequestOptions: true,
+      isMutator: false,
+      isGlobalMutator: false,
+      provideIn: 'root',
+      hasQueryParams: true,
+    };
+    const context = createTestContextSpec({
+      spec: { components: { schemas: { Record: { type: 'object' } } } },
+    });
+
+    expect(buildServiceClassOpen({ ...options, context })).not.toMatch(
+      /(?<!\.)\bRecord</,
+    );
+    expect(buildServiceClassOpen(options)).not.toContain('globalThis.Record');
   });
 
   it('omits filterParams when no operation has query parameters', () => {
@@ -525,12 +545,14 @@ describe('isJsonContentType', () => {
     expect(isJsonContentType(contentType)).toBe(true);
   });
 
-  it.each(['text/plain', 'application/xml', 'application/octet-stream'])(
-    'does not treat "%s" as JSON',
-    (contentType) => {
-      expect(isJsonContentType(contentType)).toBe(false);
-    },
-  );
+  it.each([
+    'text/plain',
+    'application/xml',
+    'application/octet-stream',
+    'text/plain; profile=json',
+  ])('does not treat "%s" as JSON', (contentType) => {
+    expect(isJsonContentType(contentType)).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -538,6 +560,40 @@ describe('isJsonContentType', () => {
 // ---------------------------------------------------------------------------
 
 describe('buildAcceptJsonCondition', () => {
+  it('leaves out the parameters when a declared type has json in one', () => {
+    expect(
+      buildAcceptJsonCondition([
+        'application/json',
+        'text/plain; profile=json',
+      ]),
+    ).toBe("(accept.split(';')[0] ?? '').includes('json')");
+    expect(
+      buildAcceptJsonCondition([
+        'application/JSON',
+        'text/plain; profile=json',
+      ]),
+    ).toBe("(accept.toLowerCase().split(';')[0] ?? '').includes('json')");
+  });
+
+  it('routes JSON and non-JSON content types with and without parameters', () => {
+    const condition = buildAcceptJsonCondition([
+      'application/JSON',
+      'application/problem+json; charset=utf-8',
+      'text/plain; profile=json',
+    ]);
+    const routesToJson = (accept: string): boolean =>
+      // oxlint-disable-next-line typescript/no-implied-eval, eslint/no-new-func, typescript/no-unsafe-call
+      new Function('accept', `return ${condition}`)(accept) as boolean;
+
+    expect(routesToJson('application/json')).toBe(true);
+    expect(routesToJson('application/JSON')).toBe(true);
+    expect(routesToJson('application/json; charset=utf-8')).toBe(true);
+    expect(routesToJson('application/problem+json; charset=utf-8')).toBe(true);
+    expect(routesToJson('text/plain')).toBe(false);
+    expect(routesToJson('text/plain; profile=json')).toBe(false);
+    expect(routesToJson('')).toBe(false);
+  });
+
   // Specs with lowercase media types must keep byte-identical output (#4365).
   // An uppercase parameter value such as `charset=UTF-8` is common in
   // generated specs and must not switch them to the lowercasing check.
@@ -587,24 +643,37 @@ describe('buildAcceptTextCondition', () => {
     [['xml', 'application/xmlfoo']],
   ])('emits the precise check for %j', (contentTypes) => {
     expect(buildAcceptTextCondition(contentTypes)).toBe(
-      "accept.split(';')[0].trim().startsWith('text/') || " +
+      "(accept.split(';')[0] ?? '').trim().startsWith('text/') || " +
         '/^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/' +
-        ".test(accept.split(';')[0].trim()) || " +
-        "accept.split(';')[0].trim().endsWith('+xml')",
+        ".test((accept.split(';')[0] ?? '').trim()) || " +
+        "(accept.split(';')[0] ?? '').trim().endsWith('+xml')",
     );
   });
 
   // Execute the emitted predicate, not just its spelling: slash-free `xml`
-  // routes to text, multi-slash `foo/bar/xml` does not.
-  it('routes slash-free xml to text and rejects foo/bar/xml', () => {
-    const condition = buildAcceptTextCondition(['xml', 'application/xmlfoo']);
+  // routes to text, multi-slash `foo/bar/xml` does not, and parameters do not
+  // misroute non-text media types.
+  it('routes text and XML content types with and without parameters', () => {
+    const condition = buildAcceptTextCondition([
+      'xml',
+      'application/xmlfoo',
+      'application/json; note=xml',
+    ]);
     const routesToText = (accept: string): boolean =>
       // oxlint-disable-next-line typescript/no-implied-eval, eslint/no-new-func, typescript/no-unsafe-call
       new Function('accept', `return ${condition}`)(accept) as boolean;
     expect(routesToText('xml')).toBe(true);
-    expect(routesToText('foo/bar/xml')).toBe(false);
+    expect(routesToText('xml; charset=utf-8')).toBe(true);
+    expect(routesToText('text/plain')).toBe(true);
+    expect(routesToText('text/plain; charset=utf-8')).toBe(true);
     expect(routesToText('application/xml')).toBe(true);
+    expect(routesToText('application/xml; charset=utf-8')).toBe(true);
+    expect(routesToText('application/atom+xml')).toBe(true);
+    expect(routesToText('application/atom+xml; charset=utf-8')).toBe(true);
+    expect(routesToText('foo/bar/xml')).toBe(false);
     expect(routesToText('application/xmlfoo')).toBe(false);
+    expect(routesToText('application/json; note=xml')).toBe(false);
+    expect(routesToText('')).toBe(false);
   });
 });
 

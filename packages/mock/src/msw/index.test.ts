@@ -2,6 +2,7 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   OpenApiSchemaObject,
+  ResReqTypesValue,
 } from '@orval/core';
 import { OutputMockType, PropertySortOrder, Verbs } from '@orval/core';
 import { http } from 'msw';
@@ -258,7 +259,7 @@ describe('generateMSW', () => {
           ...mockVerbOptions.response,
           definition: { success: 'Blob' },
           types: {
-            success: [{ key: '200', value: 'Blob' }],
+            success: [{ key: '200', value: 'Blob', contentType: 'image/png' }],
           },
           contentTypes: ['image/png'],
         },
@@ -277,7 +278,7 @@ describe('generateMSW', () => {
           ...mockVerbOptions.response,
           definition: { success: 'Blob' },
           types: {
-            success: [{ key: '200', value: 'Blob' }],
+            success: [{ key: '200', value: 'Blob', contentType: 'font/woff2' }],
           },
           contentTypes: ['font/woff2'],
         },
@@ -398,7 +399,9 @@ describe('generateMSW', () => {
           ...mockVerbOptions.response,
           definition: { success: 'Blob' },
           types: {
-            success: [{ key: '200', value: 'Blob' }],
+            success: [
+              { key: '200', value: 'Blob', contentType: 'application/pdf' },
+            ],
           },
           contentTypes: ['application/pdf'],
         },
@@ -733,6 +736,553 @@ describe('generateMSW', () => {
       );
     });
 
+    it('should keep binary response for schema-less application/octet-stream with preferredContentType (#5115)', () => {
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Blob' },
+          types: {
+            success: [
+              {
+                key: '200',
+                value: 'Blob',
+                contentType: 'application/octet-stream',
+                originalSchema: undefined,
+                imports: [],
+                schemas: [],
+                isEnum: false,
+                isRef: false,
+                hasReadonlyProps: false,
+              },
+            ],
+          },
+          contentTypes: ['application/octet-stream'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, {
+        ...baseOptions,
+        mock: {
+          type: OutputMockType.MSW,
+          preferredContentType: 'application/octet-stream',
+        },
+      });
+
+      expect(result.implementation.function).toContain('new Blob([');
+      expect(result.implementation.handler).toContain(
+        'new HttpResponse(binaryBody',
+      );
+      expect(result.implementation.handler).toContain(
+        "headers: { 'Content-Type': 'application/octet-stream' }",
+      );
+      expect(result.implementation.handler).not.toContain('HttpResponse.json');
+    });
+
+    it.each(['application/zip', 'application/octet-stream; charset=binary'])(
+      'should treat %s as binary using core isBinaryContentType (#5115)',
+      (contentType) => {
+        const verbOptions = createTestGeneratorVerbOptions({
+          ...mockVerbOptions,
+          response: {
+            imports: [],
+            definition: { success: 'Blob' },
+            types: {
+              success: [
+                {
+                  key: '200',
+                  value: 'Blob',
+                  contentType,
+                  originalSchema: undefined,
+                  imports: [],
+                  schemas: [],
+                  isEnum: false,
+                  isRef: false,
+                  hasReadonlyProps: false,
+                },
+              ],
+            },
+            contentTypes: [contentType],
+          },
+        });
+
+        const result = generateMSW(verbOptions, baseOptions);
+
+        expect(result.implementation.handler).toContain(
+          'new HttpResponse(binaryBody',
+        );
+        expect(result.implementation.handler).toContain(
+          `headers: { 'Content-Type': '${contentType}' }`,
+        );
+        expect(result.implementation.handler).not.toContain(
+          'HttpResponse.json',
+        );
+      },
+    );
+
+    it('should mock application/octet-stream with string schema as Blob when preferredContentType matches (#5115)', () => {
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Blob' },
+          types: {
+            success: [
+              {
+                key: '200',
+                value: 'Blob',
+                contentType: 'application/octet-stream',
+                originalSchema: { type: 'string' },
+                imports: [],
+                schemas: [],
+                type: 'string',
+                isEnum: false,
+                isRef: false,
+                hasReadonlyProps: false,
+              },
+            ],
+          },
+          contentTypes: ['application/octet-stream'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, {
+        ...baseOptions,
+        mock: {
+          type: OutputMockType.MSW,
+          preferredContentType: 'application/octet-stream',
+        },
+      });
+
+      expect(result.implementation.function).toContain('new Blob([');
+      expect(result.implementation.function).not.toContain(
+        'faker.string.alpha',
+      );
+      expect(result.implementation.handler).toContain(
+        'new HttpResponse(binaryBody',
+      );
+    });
+
+    it('should keep an inline object under application/octet-stream as JSON when preferredContentType matches (#5115)', () => {
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Blob' },
+          types: {
+            success: [
+              {
+                key: '200',
+                value: 'Blob',
+                contentType: 'application/octet-stream',
+                originalSchema: {
+                  type: 'object',
+                  required: ['name'],
+                  properties: { name: { type: 'string' } },
+                },
+                imports: [],
+                schemas: [],
+                type: 'object',
+                isEnum: false,
+                isRef: false,
+                hasReadonlyProps: false,
+              },
+            ],
+          },
+          contentTypes: ['application/octet-stream'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, {
+        ...baseOptions,
+        mock: {
+          type: OutputMockType.MSW,
+          preferredContentType: 'application/octet-stream',
+        },
+      });
+
+      expect(result.implementation.function).toContain('name: faker.string');
+      expect(result.implementation.function).not.toContain('new Blob([');
+      expect(result.implementation.handler).toContain('HttpResponse.json');
+      expect(result.implementation.handler).not.toContain('binaryBody');
+    });
+
+    it('should not let an error-only binary media type make the success handler binary (#5115)', () => {
+      const success = {
+        key: '200',
+        value: 'Pet',
+        contentType: 'application/json',
+        originalSchema: {
+          type: 'object' as const,
+          required: ['name'],
+          properties: { name: { type: 'string' as const } },
+        },
+        imports: [],
+        schemas: [],
+        type: 'object' as const,
+        isEnum: false,
+        isRef: false,
+        hasReadonlyProps: false,
+      };
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Pet', errors: 'Blob' },
+          types: {
+            success: [success],
+            errors: [
+              {
+                ...success,
+                key: '400',
+                value: 'Blob',
+                contentType: 'application/zip',
+                originalSchema: undefined,
+              },
+            ],
+          },
+          contentTypes: ['application/json', 'application/zip'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, {
+        ...baseOptions,
+        mock: { type: OutputMockType.MSW, generateEachHttpStatus: true },
+      });
+      const [successHandler, errorHandler] = [
+        result.implementation.handler.split('MockHandler200')[0],
+        result.implementation.handler.split('MockHandler400')[1],
+      ];
+
+      expect(successHandler).toContain('HttpResponse.json');
+      expect(successHandler).not.toContain('application/zip');
+      expect(errorHandler).toContain('new HttpResponse(binaryBody');
+      expect(errorHandler).toContain(
+        "headers: { 'Content-Type': 'application/zip' }",
+      );
+    });
+
+    it('should take the binary header from the success response, not an earlier error media type (#5115)', () => {
+      const success = {
+        key: '200',
+        value: 'Blob',
+        contentType: 'application/pdf',
+        originalSchema: undefined,
+        imports: [],
+        schemas: [],
+        isEnum: false,
+        isRef: false,
+        hasReadonlyProps: false,
+      };
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Blob', errors: 'Blob' },
+          types: {
+            success: [success],
+            errors: [
+              { ...success, key: '400', contentType: 'application/zip' },
+            ],
+          },
+          contentTypes: ['application/zip', 'application/pdf'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, baseOptions);
+
+      expect(result.implementation.handler).toContain(
+        "headers: { 'Content-Type': 'application/pdf' }",
+      );
+    });
+
+    describe('binary media types and schema structure (#5115)', () => {
+      const pet = {
+        type: 'object' as const,
+        required: ['name'],
+        properties: { name: { type: 'string' as const } },
+      };
+      const spec = {
+        openapi: '3.1.0',
+        info: { title: 'Test', version: '1.0.0' },
+        paths: {},
+        components: { schemas: { Pet: pet, Raw: { type: 'string' as const } } },
+      };
+      const blobResponse = (
+        contentType: string,
+        originalSchema: ResReqTypesValue['originalSchema'],
+        overrides: Partial<ResReqTypesValue> = {},
+      ) => ({
+        key: '200',
+        value: 'Blob',
+        contentType,
+        originalSchema,
+        imports: [],
+        schemas: [],
+        isEnum: false,
+        isRef: false,
+        hasReadonlyProps: false,
+        ...overrides,
+      });
+      const generateFor = (
+        success: ReturnType<typeof blobResponse>[],
+        preferredContentType?: string,
+        errorContentTypes: string[] = [],
+      ) =>
+        generateMSW(
+          createTestGeneratorVerbOptions({
+            ...mockVerbOptions,
+            response: {
+              imports: [],
+              definition: {
+                success: [...new Set(success.map(({ value }) => value))].join(
+                  ' | ',
+                ),
+              },
+              types: { success },
+              contentTypes: [
+                ...errorContentTypes,
+                ...success.map(({ contentType }) => contentType),
+              ],
+            },
+          }),
+          {
+            ...baseOptions,
+            context: { ...baseOptions.context, spec },
+            mock: { type: OutputMockType.MSW, preferredContentType },
+          },
+        ).implementation;
+
+      it.each([
+        ['an inline object', 'application/zip', pet, false],
+        ['an inline object', 'application/octet-stream', pet, false],
+        [
+          'a $ref to an object',
+          'application/pdf',
+          { $ref: '#/components/schemas/Pet' },
+          true,
+        ],
+        [
+          'a composed object',
+          'application/zip',
+          { allOf: [{ $ref: '#/components/schemas/Pet' }] },
+          false,
+        ],
+      ])(
+        'serves %s under %s as JSON without a preference',
+        (_, contentType, schema, isRef) => {
+          const { handler } = generateFor([
+            blobResponse(contentType, schema, { isRef }),
+          ]);
+
+          expect(handler).toContain('HttpResponse.json');
+          expect(handler).not.toContain('binaryBody');
+          expect(handler).toContain(
+            `headers: { 'Content-Type': '${contentType}' }`,
+          );
+        },
+      );
+
+      it.each(['application/problem+json', 'text/plain'])(
+        'does not serve a structured binary response as an error-only %s',
+        (errorContentType) => {
+          const { handler } = generateFor(
+            [blobResponse('application/zip', pet)],
+            undefined,
+            [errorContentType],
+          );
+
+          expect(handler).toContain('HttpResponse.json');
+          expect(handler).toContain(
+            "headers: { 'Content-Type': 'application/zip' }",
+          );
+          expect(handler).not.toContain(errorContentType);
+        },
+      );
+
+      it('keeps a nullable binary schema on the binary path', () => {
+        const { handler, function: factory } = generateFor([
+          blobResponse('image/png', {
+            anyOf: [{ type: 'string', format: 'binary' }, { type: 'null' }],
+          }),
+        ]);
+
+        expect(factory).toContain('new Blob([');
+        expect(handler).toContain('new HttpResponse(binaryBody');
+      });
+
+      it.each([undefined, 'application/octet-stream'])(
+        'mocks a $ref to a plain string as Blob with preference %s',
+        (preferredContentType) => {
+          const { handler, function: factory } = generateFor(
+            [
+              blobResponse(
+                'application/octet-stream',
+                { $ref: '#/components/schemas/Raw' },
+                { isRef: true },
+              ),
+            ],
+            preferredContentType,
+          );
+
+          expect(factory).toContain('new Blob([');
+          expect(handler).toContain('new HttpResponse(binaryBody');
+        },
+      );
+
+      it.each([
+        ['application/json', ''],
+        [
+          'application/vnd.pet+json',
+          ", headers: { 'Content-Type': 'application/vnd.pet+json' }",
+        ],
+      ])(
+        'serves a %s candidate next to a binary one as JSON',
+        (contentType, headers) => {
+          const { handler } = generateFor([
+            blobResponse(contentType, pet, { value: 'Pet' }),
+            blobResponse('application/zip', undefined),
+          ]);
+
+          expect(handler).toContain(
+            'binaryBody instanceof Blob\n      ? new HttpResponse(binaryBody',
+          );
+          expect(handler).toContain(
+            "headers: { 'Content-Type': 'application/zip' }",
+          );
+          expect(handler).toContain(
+            `: HttpResponse.json(binaryBody, { status: 200${headers} })`,
+          );
+        },
+      );
+
+      it('keeps the no-content branch when JSON and binary are mixed', () => {
+        const { handler } = generateFor([
+          blobResponse('application/json', pet, { value: 'Pet' }),
+          blobResponse('application/zip', undefined),
+          blobResponse('', undefined, { key: '204', value: 'void' }),
+        ]);
+
+        expect(handler).toContain('new HttpResponse(null, { status: 204 })');
+        expect(handler).toContain('binaryBody instanceof Blob');
+        expect(handler).toContain('HttpResponse.json(binaryBody');
+      });
+
+      it('sends text next to a binary response unencoded', () => {
+        const { handler } = generateFor([
+          blobResponse('text/plain', { type: 'string' }, { value: 'string' }),
+          blobResponse('application/zip', undefined),
+        ]);
+
+        expect(handler).toMatch(
+          /typeof binaryBody === 'string'\s+\? new HttpResponse\(binaryBody,[^?:]*status: 200,\s+headers: \{ 'Content-Type': 'text\/plain' \}\s+\}\)\s+: new HttpResponse\(binaryBody,[^?:]*status: 200,\s+headers: \{ 'Content-Type': 'application\/zip' \}/,
+        );
+        expect(handler).not.toContain('HttpResponse.json');
+      });
+
+      it('serves text, JSON and binary candidates with their own media type', () => {
+        const { handler } = generateFor([
+          blobResponse('text/plain', { type: 'string' }, { value: 'string' }),
+          blobResponse('application/json', pet, { value: 'Pet' }),
+          blobResponse('application/zip', undefined),
+        ]);
+
+        expect(handler).toMatch(
+          /typeof binaryBody === 'string'[\s\S]*'text\/plain'[\s\S]*binaryBody instanceof Blob\s[\s\S]*'application\/zip'[\s\S]*HttpResponse\.json\(binaryBody/,
+        );
+      });
+
+      it('does not take a bodyless response for JSON next to a binary one', () => {
+        const { handler } = generateFor([
+          blobResponse('application/zip', undefined),
+          blobResponse('application/json', undefined, {
+            key: '204',
+            value: 'void',
+          }),
+        ]);
+
+        expect(handler).toContain('new HttpResponse(null, { status: 204 })');
+        expect(handler).toContain('new HttpResponse(binaryBody');
+        expect(handler).not.toContain('HttpResponse.json');
+      });
+
+      it.each([
+        ['a string schema', { type: 'string' as const }, undefined],
+        ['a string schema', { type: 'string' as const }, 'application/zip'],
+        ['no schema', undefined, undefined],
+        ['no schema', undefined, 'application/zip'],
+      ])(
+        'mocks a referenced binary response with %s as Blob (%s, preference %s)',
+        (_, schema, preferredContentType) => {
+          const { handler, function: factory } = generateFor(
+            [
+              blobResponse('application/zip', schema, {
+                value: 'FileResponse',
+                isRef: true,
+              }),
+            ],
+            preferredContentType,
+          );
+
+          expect(factory).toContain('(): FileResponse => (new Blob([');
+          expect(handler).toContain('new HttpResponse(binaryBody');
+        },
+      );
+
+      it('keeps a referenced structured binary response on the JSON path', () => {
+        const { handler, function: factory } = generateFor([
+          blobResponse('application/zip', pet, {
+            value: 'FileResponse',
+            isRef: true,
+          }),
+        ]);
+
+        expect(factory).toContain('name: faker.string');
+        expect(handler).toContain('HttpResponse.json');
+        expect(handler).not.toContain('binaryBody');
+      });
+
+      it('mocks only the responses that match preferredContentType', () => {
+        const success = [
+          blobResponse(
+            'application/json',
+            { type: 'string' },
+            { value: 'string' },
+          ),
+          blobResponse('application/octet-stream', { type: 'string' }),
+        ];
+
+        const json = generateFor(success, 'application/json');
+        expect(json.function).not.toContain('new Blob([');
+        expect(json.handler).toContain('HttpResponse.json');
+
+        const binary = generateFor(success, 'application/octet-stream');
+        expect(binary.function).not.toContain('faker.helpers.arrayElement');
+        expect(binary.function).toContain('new Blob([');
+
+        const unmatched = generateFor(success, 'text/csv');
+        expect(unmatched.function).toContain('faker.helpers.arrayElement');
+      });
+
+      it('keeps the no-content response when filtering by preferredContentType', () => {
+        const { handler, function: factory } = generateFor(
+          [
+            blobResponse(
+              'application/json',
+              { type: 'string' },
+              { value: 'string' },
+            ),
+            blobResponse('application/octet-stream', { type: 'string' }),
+            blobResponse('', undefined, { key: '204', value: 'void' }),
+          ],
+          'application/json',
+        );
+
+        expect(factory).toContain('(faker.word.sample())');
+        expect(handler).toContain('new HttpResponse(null, { status: 204 })');
+      });
+    });
+
     it('should ignore unmatched preferredContentType and use spec-order content types', () => {
       const mixedVerbOptions = createTestGeneratorVerbOptions({
         ...mockVerbOptions,
@@ -836,6 +1386,75 @@ describe('generateMSW', () => {
       );
     });
 
+    const jsonAndText = {
+      'application/json': { schema: { $ref: '#/components/schemas/Value' } },
+      'text/plain': { schema: { type: 'string' } },
+    } as const;
+    it.each([
+      { schema: {}, zod: true, content: undefined, typed: false },
+      { schema: true, zod: false, content: jsonAndText, typed: false },
+      { schema: {}, zod: false, content: jsonAndText, typed: true },
+      {
+        schema: { description: 'Any JSON value' },
+        zod: true,
+        content: jsonAndText,
+        typed: false,
+      },
+      {
+        schema: { type: 'string' },
+        zod: true,
+        content: jsonAndText,
+        typed: true,
+      },
+      {
+        schema: {},
+        zod: false,
+        content: { 'application/octet-stream': {} },
+        typed: true,
+      },
+      {
+        schema: {},
+        zod: false,
+        content: { 'application/octet-stream': { schema: {} } },
+        typed: true,
+      },
+    ] as const)(
+      'types a referenced request body with %o',
+      ({ schema, zod, content, typed }) => {
+        const verb = createTestGeneratorVerbOptions({
+          ...mockVerbOptions,
+          verb: 'post',
+          body: {
+            definition: 'DataBody',
+            originalSchema: { $ref: '#/components/requestBodies/Data' },
+          },
+        });
+        const context = createTestContextSpec({
+          output: {
+            schemas: zod
+              ? { type: 'zod', path: './model', splitByTags: false }
+              : undefined,
+          },
+          spec: {
+            components: {
+              schemas: { Value: schema },
+              // @ts-expect-error A body can omit content with input validation disabled.
+              requestBodies: { Data: { content } },
+            },
+          },
+        });
+        const { implementation } = generateMSW(verb, {
+          ...baseOptions,
+          context,
+        });
+        const type = typed ? '{ id: string }, DataBody' : '{ id: string }';
+        expect(implementation.handler).toContain(`http.post<${type}>`);
+        expect(implementation.handler).toContain(
+          `HttpResponseResolver<${type}>`,
+        );
+      },
+    );
+
     it('should unwrap NonReadonly from the request body type', () => {
       const putVerbOptions = createTestGeneratorVerbOptions({
         ...mockVerbOptions,
@@ -917,7 +1536,9 @@ describe('generateMSW', () => {
         response: {
           ...mockVerbOptions.response,
           definition: { success: 'Blob' },
-          types: { success: [{ key: '200', value: 'Blob' }] },
+          types: {
+            success: [{ key: '200', value: 'Blob', contentType: 'IMAGE/PNG' }],
+          },
           contentTypes: ['IMAGE/PNG'],
         },
       });

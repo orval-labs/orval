@@ -226,6 +226,12 @@ describe('mock-types', () => {
   });
 
   describe('applyStrictMockReturnType', () => {
+    it('keeps the built-in Blob next to a schema of that name (#5001)', () => {
+      expect(
+        applyStrictMockReturnType('Blob | globalThis.Blob', ['Blob']),
+      ).toBe('BlobMock | globalThis.Blob');
+    });
+
     it('replaces known schema names with Mock suffixes', () => {
       expect(applyStrictMockReturnType('Pet | Error', ['Pet', 'Error'])).toBe(
         'PetMock | ErrorMock',
@@ -545,6 +551,24 @@ describe('mock-types', () => {
   });
 
   describe('buildStrictMockTypeFileHeader', () => {
+    it('qualifies the built-ins next to schemas of the same name (#5001)', () => {
+      const context = createTestContextSpec({
+        spec: {
+          components: {
+            schemas: { Blob: { type: 'object' }, Record: { type: 'object' } },
+          },
+        },
+      });
+      const header = buildStrictMockTypeFileHeader(
+        ['Payload'],
+        { Payload: 'binary' },
+        context,
+      );
+
+      expect(header).toContain('export type PayloadMock = globalThis.Blob;');
+      expect(header).toContain('M extends globalThis.Record<keyof T, unknown>');
+    });
+
     it('includes helpers and deduped schema mock aliases', () => {
       const header = buildStrictMockTypeFileHeader(['Pet', 'Pet']);
 

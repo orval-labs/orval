@@ -314,6 +314,7 @@ export interface NormalizedOperationOptions {
     properties?: MockProperties;
   };
   contentType?: OverrideOutputContentType;
+  splitByContentType?: boolean;
   query?: NormalizedQueryOptions;
   angular?: NormalizedAngularOptions;
   swr?: SwrOptions;
@@ -1986,6 +1987,11 @@ export type RuntimeValidation =
        * their status code. A status without a schema is returned as parsed.
        */
       errorResponses?: boolean;
+      /**
+       * Also validate each event of a `text/event-stream` response and each line
+       * of an ndjson one before it is yielded. An invalid one ends the stream.
+       */
+      streamEvents?: boolean;
     };
 
 /**
@@ -1999,6 +2005,8 @@ export interface NormalizedRuntimeValidation {
   standardSchema?: boolean;
   /** Set only when configured, so default normalized values are unchanged. */
   errorResponses?: boolean;
+  /** Set only when configured, so default normalized values are unchanged. */
+  streamEvents?: boolean;
 }
 
 /**
@@ -2031,6 +2039,23 @@ export interface NormalizedAngularRuntimeValidation extends NormalizedRuntimeVal
 }
 
 export type InfiniteQueryParamLocation = 'query' | 'body';
+
+export interface StreamedQueryOptions {
+  /**
+   * What a refetch does with the entries already received. Left to TanStack
+   * Query's own default, `'reset'`, when unset.
+   *
+   * - `'reset'`: clear them and go back to `pending`, or to `initialData` when
+   *   set (depends on the TanStack Query version)
+   * - `'append'`: keep them and add the new ones
+   * - `'replace'`: keep them until the new stream ends, then swap
+   *
+   * `'append'` and `'replace'` keep entries fetched with earlier credentials.
+   * The generated query key has no request headers, so use a separate key or
+   * `QueryClient` per user or tenant.
+   */
+  refetchMode?: 'append' | 'reset' | 'replace';
+}
 
 export interface QueryDocsOptions {
   /**
@@ -2085,6 +2110,10 @@ export interface NormalizedQueryOptions {
    * Extra JSDoc emitted on generated query and mutation hooks.
    */
   docs?: QueryDocsOptions;
+  /**
+   * Options for the queries of NDJSON and SSE operations.
+   */
+  streamedQuery?: StreamedQueryOptions;
 
   options?: Record<string, unknown>;
   queryKey?: NormalizedMutator;
@@ -2096,6 +2125,14 @@ export interface NormalizedQueryOptions {
   shouldFilterQueryKey?: boolean;
   queryKeyFilter?: string;
   shouldSplitQueryKey?: boolean;
+  /**
+   * Take the request body as `data` in the mutation variables, instead of
+   * naming it after its type. `pinia-colada` only: the TanStack Query clients
+   * always do.
+   *
+   * @default false
+   */
+  mutationBodyAsData?: boolean;
   useOperationIdAsQueryKey?: boolean;
   signal?: boolean;
   version?: 3 | 4 | 5;
@@ -2133,6 +2170,10 @@ export interface QueryOptions {
    */
   docs?: QueryDocsOptions;
   /**
+   * Options for the queries of NDJSON and SSE operations.
+   */
+  streamedQuery?: StreamedQueryOptions;
+  /**
    * Classify operations as Queries or Mutations, overriding the default
    * `GET` → Query rule. Useful for read-only `POST` search endpoints.
    */
@@ -2152,6 +2193,14 @@ export interface QueryOptions {
   shouldFilterQueryKey?: boolean;
   queryKeyFilter?: string;
   shouldSplitQueryKey?: boolean;
+  /**
+   * Take the request body as `data` in the mutation variables, instead of
+   * naming it after its type. `pinia-colada` only: the TanStack Query clients
+   * always do.
+   *
+   * @default false
+   */
+  mutationBodyAsData?: boolean;
   useOperationIdAsQueryKey?: boolean;
   signal?: boolean;
   version?: 3 | 4 | 5;
@@ -2221,9 +2270,14 @@ export interface AngularOptions {
 
 export interface NormalizedAngularOptions {
   provideIn: 'root' | 'any' | boolean;
-  client: 'httpClient' | 'httpResource' | 'both';
+  /**
+   * Always set at the output level. A tag or operation override that sets
+   * `httpResource.mutator` can omit it, which keeps the default for the HTTP
+   * method.
+   */
+  client?: 'httpClient' | 'httpResource' | 'both';
   runtimeValidation: NormalizedAngularRuntimeValidation;
-  httpResource?: AngularHttpResourceOptions;
+  httpResource?: NormalizedAngularHttpResourceOptions;
   baseUrl?: AngularBaseUrlOptions;
   queryObjectSerialization: 'spec' | 'legacy';
   /**
@@ -2257,6 +2311,19 @@ export interface AngularHttpResourceOptions {
    * Example: `(a, b) => a.id === b.id`.
    */
   equal?: string;
+  /**
+   * Changes the request of the generated `httpResource` functions. Takes the
+   * request as its only argument. Replaces `override.mutator` for these
+   * functions, while `HttpClient` service methods keep `override.mutator`.
+   */
+  mutator?: Mutator;
+}
+
+export interface NormalizedAngularHttpResourceOptions extends Omit<
+  AngularHttpResourceOptions,
+  'mutator'
+> {
+  mutator?: NormalizedMutator;
 }
 
 export interface SwrOptions {
@@ -2292,6 +2359,8 @@ export interface NormalizedFetchOptions {
   serializeResponseHeaders: boolean;
   jsonReviver?: Mutator;
   runtimeValidation: NormalizedRuntimeValidation;
+  /** Set only when configured, so default normalized values are unchanged. */
+  sseEvent?: FetchSseEvent;
   useRuntimeFetcher: boolean;
   httpClientInjection?: 'factory';
   /**
@@ -2309,6 +2378,8 @@ export interface NormalizedFetchOptions {
 }
 
 export type FetchRuntimeImplementationStyle = 'inline' | 'shared';
+
+export type FetchSseEvent = 'data' | 'full';
 
 export interface FetchOptions {
   /** Make inferred Promise-returning mutator operations async. @default false */
@@ -2344,6 +2415,13 @@ export interface FetchOptions {
   serializeResponseHeaders?: boolean;
   jsonReviver?: Mutator;
   runtimeValidation?: RuntimeValidation;
+  /**
+   * What a `text/event-stream` response yields for each event: its decoded
+   * `data`, or with `'full'` an `{ event, data, id }` object.
+   *
+   * @default 'data'
+   */
+  sseEvent?: FetchSseEvent;
   useRuntimeFetcher?: boolean;
   /**
    * When `'factory'`, wraps all generated functions inside a factory closure
@@ -2392,6 +2470,8 @@ export interface OperationOptions {
     data?: MockData;
     properties?: MockProperties;
   };
+  contentType?: OverrideOutputContentType;
+  splitByContentType?: boolean;
   query?: QueryOptions;
   angular?: AngularOptions;
   swr?: SwrOptions;
@@ -2471,6 +2551,38 @@ export interface ImportOpenApi {
   projectName?: string;
 }
 
+/** How the client sends a component, see `ContextSpec.jsonInput`. */
+export type JsonInputContext = Pick<
+  ContextSpec,
+  'jsonInput' | 'explodedRefs' | 'formEncoding'
+>;
+
+/**
+ * The form of a schema that `@orval/zod` renders for an `allOf` that decodes a
+ * value, see `ContextSpec.jsonInput`:
+ *
+ * - `wire` checks the value and decodes nothing.
+ * - `open` decodes, and with the `strict` option drops the undeclared keys of
+ *   an object, as another part can declare them.
+ * - `openWire` is the `wire` form of `open`.
+ * - `part` decodes, and records the base64 of each `Blob`, as `open` does.
+ */
+export type DecodeStep = 'wire' | 'open' | 'openWire' | 'part';
+
+/** A reference to a component that is part of a cycle. */
+export interface CircularRefTarget {
+  readonly ref: string;
+  readonly siblings: Readonly<Record<string, unknown>>;
+  readonly hasSiblings: boolean;
+  readonly key: string;
+  /** Set when the target is the value of a property, not the component. */
+  readonly property?: {
+    /** Left out for the additional properties. */
+    readonly name?: string;
+    readonly schema: OpenApiNonBooleanSchemaObject;
+  };
+}
+
 export interface ContextSpec {
   /** Position of an inline native enum in its source component, shared with its request variants. */
   requestEnums?: {
@@ -2506,11 +2618,67 @@ export interface ContextSpec {
    */
   arrayItemMockFactories?: Map<string, Set<string>>;
   /**
+   * Set by `@orval/zod` when it generates each component that is part of a
+   * cycle as a schema of its own, instead of as an unknown value.
+   */
+  circularRefs?: {
+    /** The schemas belong to a request body, without readOnly properties. */
+    isBody?: boolean;
+    /** The schemas belong to a response, without writeOnly properties. */
+    isResponse?: boolean;
+    /** The members of a composition around the current schema are inlined. */
+    isInlined?: boolean;
+    /**
+     * Renders a reference to a component, together with the keywords next to
+     * the ref and the keys that an `allOf` around it requires.
+     */
+    render?: (
+      target: CircularRefTarget,
+      required: readonly string[],
+      input?: JsonInputContext,
+      step?: DecodeStep,
+    ) => string;
+    /**
+     * The component in the input of an MCP tool, see `jsonInput`. Undefined for
+     * a step that decodes nothing.
+     */
+    getDefinition?: (
+      target: CircularRefTarget,
+      input?: JsonInputContext,
+      step?: DecodeStep,
+    ) => { functions: [string, unknown][]; consts: string[] } | undefined;
+  };
+  /**
+   * Set by `@orval/zod` for the input of an MCP tool, which is always JSON: the
+   * schemas decode a `Date` or `Blob` from a string. The value says how the
+   * client sends the current schema: as JSON, as a multipart form or as one of
+   * its parts. Only a part can be a `Blob`.
+   *
+   * Zod throws when one part of an `allOf` decodes a value and another passes
+   * the string on. So the parts become one object, if that object does the same.
+   * Otherwise the intersection first checks the value as it is on the wire. Then
+   * each part parses that value, and a generated helper merges the results.
+   */
+  jsonInput?: 'json' | 'form' | 'part';
+  /**
+   * The components around the current schema that the client splits into parts,
+   * with `formData.arrayHandling: 'explode'`. See `jsonInput`.
+   */
+  explodedRefs?: readonly string[];
+  /** The `encoding` of a multipart form, by property. See `jsonInput`. */
+  formEncoding?: Readonly<Record<string, { contentType?: string }>>;
+  /**
    * Set by `@orval/mock` while generating per-operation mock output so
    * file-scoped helpers (e.g. array-item factory dedup) can distinguish
    * separate mock generator files.
    */
   activeMockOutputType?: OutputMockType;
+  /**
+   * Names of all schemas and operations in the current output, used to pick a
+   * collision-free value alias for a schema named `Error` during runtime
+   * validation.
+   */
+  reservedSchemaNames?: ReadonlySet<string>;
 }
 
 /**
@@ -2871,6 +3039,12 @@ export interface GeneratorVerbOptions {
   methodName?: string;
   /** Resolved Axios URL-helper name when the output client emits one. */
   urlHelperName?: string;
+  /**
+   * Output-wide reserved schema and operation names, used to pick a
+   * collision-free value alias for a schema named `Error` during runtime
+   * validation.
+   */
+  reservedSchemaNames?: ReadonlySet<string>;
   typeName: string;
   response: GetterResponse;
   body: GetterBody;
@@ -2881,6 +3055,11 @@ export interface GeneratorVerbOptions {
   params: GetterParams;
   props: GetterProps;
   mutator?: GeneratorMutator;
+  /**
+   * Resolved `override.angular.httpResource.mutator`, set by the Angular client
+   * for `retrievalClient: 'both'`.
+   */
+  httpResourceMutator?: GeneratorMutator;
   formData?: GeneratorMutator;
   formUrlEncoded?: GeneratorMutator;
   paramsSerializer?: GeneratorMutator;
@@ -2906,6 +3085,17 @@ export interface GeneratorClient {
   implementation: string;
   imports: GeneratorImport[];
   mutators?: GeneratorMutator[];
+  /** Optional replacements for the operation's mutator bindings (e.g. local aliases). */
+  mutatorOverrides?: Partial<
+    Record<
+      | 'mutator'
+      | 'formData'
+      | 'formUrlEncoded'
+      | 'paramsSerializer'
+      | 'paramsFilter',
+      GeneratorMutator
+    >
+  >;
   /** When set, overrides the default verbOption.doc prepended to the implementation */
   docComment?: string;
   returnType?: (title?: string) => string;
@@ -2919,15 +3109,26 @@ export interface GeneratorMutatorParsingInfo {
    * re-export), so `numberOfParams` is the axios-style single-arg default.
    */
   isArityUnknown?: true;
+  /**
+   * A second argument is a type error: the TypeScript source declares one
+   * parameter that is not a rest parameter, and no overloads or type
+   * annotation that could allow more.
+   */
+  rejectsSecondArg?: true;
 }
 export interface GeneratorMutator {
   name: string;
+  localAlias?: string;
   path: string;
   default: boolean;
   hasErrorType: boolean;
   errorTypeName: string;
   hasSecondArg: boolean;
   hasThirdArg: boolean;
+  /** See {@link GeneratorMutatorParsingInfo.rejectsSecondArg}. */
+  rejectsSecondArg?: true;
+  /** Export that `name` renames in the file that imports it. */
+  exportName?: string;
   isHook: boolean;
   bodyTypeName?: string;
   useHooks?: boolean;
@@ -3007,6 +3208,7 @@ export type ClientHeaderBuilder = (params: {
   provideIn: boolean | 'root' | 'any';
   hasAwaitedType: boolean;
   output: NormalizedOutputOptions;
+  spec?: OpenApiDocument;
   verbOptions: Record<string, GeneratorVerbOptions>;
   tag?: string;
   isDefaultTagBucket?: boolean;
@@ -3058,8 +3260,16 @@ export type ClientMockBuilder = (
   generatorOptions: GeneratorOptions,
 ) => ClientMockGeneratorBuilder;
 
+/** Completes the operations of an output, in place, before they are rendered. */
+export type ClientVerbOptionsResolver = (
+  verbOptions: readonly GeneratorVerbOptions[],
+  output: NormalizedOutputOptions,
+  context: ContextSpec,
+) => Promise<void>;
+
 export interface ClientGeneratorsBuilder {
   client: ClientBuilder;
+  resolveVerbOptions?: ClientVerbOptionsResolver;
   header?: ClientHeaderBuilder;
   dependencies?: ClientDependenciesBuilder;
   footer?: ClientFooterBuilder;
@@ -3076,11 +3286,30 @@ export interface GetterResponse {
     errors: string;
   };
   isBlob: boolean;
+  /**
+   * The built-in `Blob`, set to `globalThis.Blob` when a component named `Blob`
+   * shadows it.
+   */
+  blobTypeName?: string;
   types: {
     success: ResReqTypesValue[];
     errors: ResReqTypesValue[];
   };
   contentTypes: string[];
+  /** A success response declares JSON without a schema, which `types` omits. */
+  hasUntypedJson?: boolean;
+  /**
+   * Every success body is text that a client must not parse as JSON: a string,
+   * XML, an event stream or ndjson. Other text with another schema, such as an
+   * integer, gets its declared type from the parse.
+   */
+  hasOnlyRawText?: boolean;
+  /**
+   * Every success body is a plain text string, and no declared error needs a
+   * JSON parse. Axios can then request text without changing an error body.
+   * Streams and XML do not count, because axios never parses those.
+   */
+  hasNoParsedBody?: boolean;
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;
@@ -3112,6 +3341,21 @@ export interface GetterBody {
   isOptional: boolean;
   isBlob: boolean;
   /**
+   * The rest of a body that is binary for only some of its media types, such
+   * as `Pet | Blob`. `contentType` is empty for a form and for several types.
+   * With `rawString`, one of several types is not JSON, so a string is sent as
+   * it is and any other value as JSON.
+   */
+  nonBlobBody?: Pick<GetterBody, 'contentType' | 'definition'> & {
+    rawString?: boolean;
+  };
+  /**
+   * Set for a JSON body that may be a string, number, boolean or `null`.
+   * `sometimes` means that the schema also admits an object or an array.
+   * See `generateJsonScalarBody`.
+   */
+  jsonScalar?: 'always' | 'sometimes';
+  /**
    * `namingConvention.properties` renames a key somewhere in the body schema,
    * so its Zod schema's parsed output no longer has the wire keys.
    */
@@ -3131,6 +3375,8 @@ export interface GetterParameters {
 
 export interface GetterParam {
   name: string;
+  /** Binding for a destructured path property that would shadow a helper. */
+  localName?: string;
   description?: string;
   definition: string;
   implementation: string;
@@ -3151,6 +3397,8 @@ export interface GetterParam {
     | { encode: string; nullable?: boolean }
     | { warning: string }
     | { error: string };
+  /** The `formatType` `decode` that `implementation` calls for the default. */
+  defaultDecode?: string;
   imports: GeneratorImport[];
 }
 
@@ -3171,9 +3419,9 @@ export interface GetterQueryParam {
   /**
    * Names of query parameters whose declared schema is non-primitive
    * (object, array of objects, or untyped). Used by Angular generators to
-   * preserve these values through the default `filterParams` helper instead
-   * of silently dropping them — the user's `paramsSerializer`, `mutator`, or
-   * `paramsFilter` is then responsible for handling them. See issue #3326.
+   * preserve these values through the default `filterParams` helper in a
+   * `mutator` call instead of silently dropping them — the user's `mutator` is
+   * then responsible for handling them. See issue #3326.
    */
   nonPrimitiveKeys?: string[];
   /**
@@ -3292,6 +3540,8 @@ export type ResReqTypesValue = ScalarValue & {
   formatTypeError?: string;
   formatTypeWarnings?: string[];
   isRef?: boolean;
+  /** The schema is a `$ref` to a component typed `string`. */
+  isStringAlias?: boolean;
   hasReadonlyProps?: boolean;
   key: string;
   contentType: string;
@@ -3300,12 +3550,24 @@ export type ResReqTypesValue = ScalarValue & {
     contentType: string;
     originalSchema?: OpenApiSchemaObject;
   }[];
+  /**
+   * The type of each media type that the alias of a referenced response joins.
+   * Set for the Angular client and with `useDatesTransform`, which
+   * converts the JSON ones.
+   */
+  representations?: ResReqTypesValue[];
 };
+
+/** What the global names depend on. Hand-built callers may omit the spec. */
+export type GlobalTypeContext = Pick<ContextSpec, 'output'> &
+  Partial<Pick<ContextSpec, 'spec'>>;
 
 export interface FinalizeMockImplementationOptions {
   mockOptions?: Pick<MockOptions, 'required' | 'nonNullable'>;
   strictSchemaTypeNames?: readonly string[];
   strictMockSchemaKinds?: Readonly<Record<string, StrictMockSchemaKind>>;
+  /** For the names of the built-ins, see `getGlobalTypeNames`. */
+  context?: GlobalTypeContext;
 }
 
 export interface WriteSpecBuilder {
@@ -3396,6 +3658,7 @@ export type GeneratorClientHeader = (data: {
   hasAwaitedType: boolean;
   titles: GeneratorClientExtra;
   output: NormalizedOutputOptions;
+  spec?: OpenApiDocument;
   verbOptions: Record<string, GeneratorVerbOptions>;
   tag?: string;
   isDefaultTagBucket?: boolean;
@@ -3501,7 +3764,10 @@ export type OpenApiSchemasObject = Record<string, OpenApiSchemaObject>;
 export type OpenApiReferenceObject = ReferenceObject;
 export type OpenApiComponentsObject = ComponentsObject;
 export type OpenApiPathsObject = PathsObject;
-export type OpenApiPathItemObject = PathItemObject;
+/** Adds the `query` operation of OpenAPI 3.2, which the 3.1 types lack. */
+export type OpenApiPathItemObject = PathItemObject & {
+  query?: OperationObject;
+};
 export type OpenApiResponsesObject = ResponsesObject;
 export type OpenApiResponseObject = ResponseObject;
 export type OpenApiParameterObject = ParameterObject;
