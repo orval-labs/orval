@@ -3304,6 +3304,12 @@ export interface GetterResponse {
    * integer, gets its declared type from the parse.
    */
   hasOnlyRawText?: boolean;
+  /**
+   * Every success body is a plain text string, and no declared error needs a
+   * JSON parse. Axios can then request text without changing an error body.
+   * Streams and XML do not count, because axios never parses those.
+   */
+  hasNoParsedBody?: boolean;
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;

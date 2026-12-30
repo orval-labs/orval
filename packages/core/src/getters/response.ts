@@ -172,6 +172,23 @@ export function getResponse({
     successMediaTypes.every(({ contentType, schema }) =>
       isRawText(contentType, schema, context),
     );
+  const hasNoParsedBody =
+    hasOnlyRawText &&
+    successMediaTypes.every(
+      ({ contentType }) =>
+        getMediaTypeKind(contentType) === 'text' &&
+        !isXmlContentType(contentType),
+    ) &&
+    // The media type filter is for typing, so errors are checked without it.
+    entries.every(([status, response]) => {
+      if (!response || status.startsWith('2')) return true;
+      const { content } = isInlineSchema(response)
+        ? response
+        : resolveRef<OpenApiResponseObject>(response, context).schema;
+      return Object.entries(content ?? {}).every(([contentType, { schema }]) =>
+        isRawText(contentType, schema, context),
+      );
+    });
 
   const imports = filteredTypes.flatMap(({ imports, representations = [] }) => [
     ...imports,
@@ -219,6 +236,7 @@ export function getResponse({
     contentTypes,
     ...(hasUntypedJson && { hasUntypedJson }),
     ...(hasOnlyRawText && { hasOnlyRawText }),
+    ...(hasNoParsedBody && { hasNoParsedBody }),
     schemas,
     originalSchema: responses,
   };
