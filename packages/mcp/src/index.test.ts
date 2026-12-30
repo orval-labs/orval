@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { GetterPropType, type OpenApiInfoObject } from '@orval/core';
+import {
+  GetterPropType,
+  type OpenApiInfoObject,
+  OutputHttpClient,
+} from '@orval/core';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -464,7 +468,10 @@ describe('header parameters', () => {
     verb: 'patch',
     operationName: 'updateItem',
     typeName: 'updateItem',
-    override: generateAllZodSchemas,
+    override: {
+      ...generateAllZodSchemas,
+      fetch: { includeHttpResponseReturnType: true },
+    },
     route: '/items/${id}',
     pathRoute: '/items/{id}',
     params: [
@@ -597,6 +604,7 @@ describe('header parameters', () => {
       verb: 'get',
       operationName: 'getItem',
       typeName: 'getItem',
+      override: { fetch: { includeHttpResponseReturnType: true } },
       route: '/items/${version}',
       pathRoute: '/items/{version}',
       params: [versionParam],
@@ -660,6 +668,7 @@ describe('header parameters', () => {
       verb: 'get',
       operationName: 'getItem',
       typeName: 'getItem',
+      override: { fetch: { includeHttpResponseReturnType: true } },
       route: '/items/${filter}/${id}',
       pathRoute: '/items/{filter}/{id}',
       params: [filterParam, idParam],
@@ -1092,5 +1101,220 @@ describe('generateSkillsFileContent', () => {
     expect(() => generateSkillsFileContent(root)).toThrow(
       'is not a regular file',
     );
+  });
+});
+
+describe('fetch override compatibility and event streams', () => {
+  const customHandler = {
+    path: '/project/custom-handler.ts',
+    name: 'customHandler',
+    default: false,
+  };
+  const mutator = {
+    name: 'customFetch',
+    path: '/project/custom-fetch.ts',
+    default: false,
+    hasErrorType: false,
+    errorTypeName: '',
+    hasSecondArg: true,
+    hasThirdArg: false,
+    isHook: false,
+  };
+  const defaultFetch = { includeHttpResponseReturnType: true };
+  const generateHandlerFor = (
+    verb: Parameters<typeof createTestGeneratorVerbOptions>[0] = {},
+    output: CreateTestContextSpecOptions['output'] = {},
+  ) => {
+    const handlerContext = createTestContextSpec({
+      spec,
+      output: { target: '/project/src/handlers.ts', ...output },
+    });
+    const operation = createTestGeneratorVerbOptions({
+      operationName: 'listPets',
+      typeName: 'listPets',
+      ...verb,
+      override: {
+        ...verb.override,
+        fetch: { ...defaultFetch, ...verb.override?.fetch },
+      },
+    });
+    return generateMcp(
+      operation,
+      {
+        route: operation.route,
+        pathRoute: operation.pathRoute,
+        override: handlerContext.output.override,
+        context: handlerContext,
+        output: handlerContext.output.target,
+      },
+      'mcp',
+    );
+  };
+
+  it('rejects includeHttpResponseReturnType: false without a custom handler', () => {
+    expect(() =>
+      generateHandlerFor({
+        override: { fetch: { includeHttpResponseReturnType: false } },
+      }),
+    ).toThrow(
+      /override\.fetch\.includeHttpResponseReturnType: false.*listPets/,
+    );
+    expect(() =>
+      generateHandlerFor({
+        mutator,
+        override: { fetch: { includeHttpResponseReturnType: false } },
+      }),
+    ).toThrow(/includeHttpResponseReturnType: false/);
+  });
+
+  it('allows includeHttpResponseReturnType: false with an inferred mutator, custom handler, or operation override', () => {
+    expect(() =>
+      generateHandlerFor({
+        mutator: { ...mutator, inferred: true },
+        override: { fetch: { includeHttpResponseReturnType: false } },
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      generateHandlerFor(
+        { override: { fetch: { includeHttpResponseReturnType: false } } },
+        { override: { mcp: { handler: customHandler } } },
+      ),
+    ).not.toThrow();
+
+    // Global false overridden to true on the operation compiles today.
+    expect(() =>
+      generateHandlerFor(
+        { override: { fetch: { includeHttpResponseReturnType: true } } },
+        { override: { fetch: { includeHttpResponseReturnType: false } } },
+      ),
+    ).not.toThrow();
+  });
+
+  it('rejects requestOptions: false even with a custom handler or mutator', () => {
+    expect(() =>
+      generateHandlerFor({ override: { requestOptions: false } }),
+    ).toThrow(/override\.requestOptions: false.*listPets/);
+
+    expect(() =>
+      generateHandlerFor(
+        { override: { requestOptions: false } },
+        { override: { mcp: { handler: customHandler } } },
+      ),
+    ).toThrow(/override\.requestOptions: false.*listPets/);
+
+    expect(() =>
+      generateHandlerFor({ mutator, override: { requestOptions: false } }),
+    ).toThrow(/override\.requestOptions: false.*listPets/);
+  });
+
+  it('allows static requestOptions objects and operation-level true over global false', () => {
+    expect(() =>
+      generateHandlerFor({
+        override: { requestOptions: { credentials: 'include' } },
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      generateHandlerFor(
+        { override: { requestOptions: true } },
+        { override: { requestOptions: false } },
+      ),
+    ).not.toThrow();
+  });
+
+  it('catches forceSuccessResponse errors only when the client throws them', async () => {
+    const withForce = await generateHandlerFor({
+      override: { fetch: { forceSuccessResponse: true } },
+    });
+    expect(withForce.implementation).toContain('try {');
+    expect(withForce.implementation).toContain(
+      'error instanceof globalThis.Error',
+    );
+    expect(withForce.implementation).toContain(
+      "typeof error.status === 'number'",
+    );
+    expect(withForce.implementation).toContain(
+      'JSON.stringify(error.info ?? null)',
+    );
+    expect(withForce.implementation).toContain('throw error;');
+
+    const withDefault = await generateHandlerFor();
+    expect(withDefault.implementation).not.toContain('catch (error)');
+
+    const withMutator = await generateHandlerFor({
+      mutator,
+      override: { fetch: { forceSuccessResponse: true } },
+    });
+    expect(withMutator.implementation).not.toContain('catch (error)');
+
+    const withSseMutator = await generateHandlerFor({
+      mutator,
+      override: { fetch: { forceSuccessResponse: true } },
+      response: {
+        types: {
+          success: [{ key: '200', contentType: 'text/event-stream' }],
+        },
+      },
+    });
+    expect(withSseMutator.implementation).toContain('catch (error)');
+
+    const withKy = await generateHandlerFor(
+      { override: { fetch: { forceSuccessResponse: true } } },
+      { httpClient: OutputHttpClient.KY },
+    );
+    expect(withKy.implementation).not.toContain('catch (error)');
+
+    const withCustomHandler = await generateHandlerFor(
+      { override: { fetch: { forceSuccessResponse: true } } },
+      { override: { mcp: { handler: customHandler } } },
+    );
+    expect(withCustomHandler.implementation).not.toContain('catch (error)');
+  });
+
+  it('passes reconnect: false before ...options in custom handlers for event streams only', async () => {
+    const sse = await generateHandlerFor(
+      {
+        operationName: 'streamEvents',
+        typeName: 'streamEvents',
+        response: {
+          types: {
+            success: [{ key: '200', contentType: 'text/event-stream' }],
+          },
+        },
+      },
+      { override: { mcp: { handler: customHandler } } },
+    );
+    expect(sse.implementation).toContain('reconnect: false,');
+    expect(sse.implementation.indexOf('reconnect: false,')).toBeLessThan(
+      sse.implementation.indexOf('...options,'),
+    );
+
+    const sseWithMutator = await generateHandlerFor(
+      {
+        mutator,
+        response: {
+          types: {
+            success: [{ key: '200', contentType: 'text/event-stream' }],
+          },
+        },
+      },
+      { override: { mcp: { handler: customHandler } } },
+    );
+    expect(sseWithMutator.implementation).toMatch(
+      /\.\.\.\(\{ reconnect: false \} as object\),\s+\.\.\.options,/,
+    );
+
+    const json = await generateHandlerFor(
+      {
+        response: {
+          types: {
+            success: [{ key: '200', contentType: 'application/json' }],
+          },
+        },
+      },
+      { override: { mcp: { handler: customHandler } } },
+    );
+    expect(json.implementation).not.toContain('reconnect');
   });
 });

@@ -32,6 +32,7 @@ import {
   type NormalizedMcpSkillsOptions,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
+  OutputHttpClient,
   getKey,
   getPropertyAccessor,
   pascal,
@@ -190,6 +191,7 @@ const getResponseReader = (
   const format = getStreamFormat(verbOption, context);
   if (!format) {
     return {
+      isEventStream: false,
       errorText: 'JSON.stringify(res.data ?? null)',
       readData: '',
       data: 'res.data',
@@ -211,6 +213,7 @@ const getResponseReader = (
           collectItems('res.stream as AsyncIterable<unknown>');
 
   return {
+    isEventStream: format === 'sse',
     // The client reads a failed event stream itself, and returns its `data`.
     errorText:
       format === 'sse'
@@ -463,16 +466,86 @@ ${handlerArgsTypes.join('\n')}
   const fetchArgs = fetchParams.length > 0 ? `${fetchParams.join(', ')}, ` : '';
 
   const { record } = getGlobalTypeNames(options.context);
-  const { errorText, readData, data, requestOptions } = getResponseReader(
-    verbOptions,
-    options.context,
-  );
+  const { isEventStream, errorText, readData, data, requestOptions } =
+    getResponseReader(verbOptions, options.context);
 
   const customHandler = options.override.mcp.handler;
+  // Use the operation's merged override, matching `packages/fetch`.
+  if (verbOptions.override.requestOptions === false) {
+    throw new Error(
+      `[orval/mcp] \`override.requestOptions: false\` is not supported for \`${verbOptions.operationName}\`: the generated MCP handler passes request options to the client function. Remove \`override.requestOptions: false\` or set \`override.requestOptions: true\`.`,
+    );
+  }
+  // Only a mutator with an inferred return type can add the envelope itself.
+  if (
+    !customHandler &&
+    !verbOptions.mutator?.inferred &&
+    !verbOptions.override.fetch.includeHttpResponseReturnType
+  ) {
+    throw new Error(
+      `[orval/mcp] \`override.fetch.includeHttpResponseReturnType: false\` is not supported for \`${verbOptions.operationName}\` without a custom handler: the default MCP handler reads \`status\` and \`data\` from the response envelope. Set \`override.fetch.includeHttpResponseReturnType: true\` or configure \`override.mcp.handler\`.`,
+    );
+  }
+
+  const usesKy =
+    options.context.output.httpClient === OutputHttpClient.KY &&
+    !verbOptions.mutator;
+  // `packages/fetch` throws `{ status, info }` for non-ky built-in calls and
+  // non-hook SSE mutators; other mutators and ky own error handling.
+  const clientThrowsOnError =
+    verbOptions.override.fetch.forceSuccessResponse &&
+    !usesKy &&
+    (!verbOptions.mutator || (isEventStream && !verbOptions.mutator.isHook));
+
+  const callAndHandleError = clientThrowsOnError
+    ? `let res;
+  try {
+    res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
+  } catch (error) {
+    if (
+      error instanceof globalThis.Error &&
+      'status' in error &&
+      typeof error.status === 'number' &&
+      'info' in error
+    ) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(error.info ?? null),
+          },
+        ],
+        isError: true,
+      };
+    }
+    throw error;
+  }`
+    : `const res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
+
+  if (res.status >= 400) {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: ${errorText},
+        },
+      ],
+      isError: true,
+    };
+  }`;
+
+  // The client takes `reconnect` out before it calls a mutator, whose own type
+  // for the options may forbid it, so that type must not see it.
+  const reconnectDefault = isEventStream
+    ? verbOptions.mutator
+      ? '\n    ...({ reconnect: false } as object),'
+      : '\n    reconnect: false,'
+    : '';
+
   const handlerImplementation = customHandler
     ? `
 export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, ctx: ServerContext, toStructuredContent: (data: unknown) => { success: true; data: ${record}<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
-  const fetcher = (overrides?: RequestInit) => ${verbOptions.operationName}(${fetchArgs}{
+  const fetcher = (overrides?: RequestInit) => ${verbOptions.operationName}(${fetchArgs}{${reconnectDefault}
     ...options,
     ...overrides,
     headers: {
@@ -485,19 +558,7 @@ export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit
 };`
     : `
 export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, toStructuredContent: (data: unknown) => { success: true; data: ${record}<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
-  const res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
-
-  if (res.status >= 400) {
-    return {
-      content: [
-        {
-          type: 'text' as const,
-          text: ${errorText},
-        },
-      ],
-      isError: true,
-    };
-  }
+  ${callAndHandleError}
 ${readData}
   const text = JSON.stringify(${data} ?? null);
   const result = toStructuredContent(${data});
