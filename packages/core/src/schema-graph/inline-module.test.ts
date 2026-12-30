@@ -346,6 +346,7 @@ describe('stripComments with template expressions', () => {
     ['a negation after for await', 'for await (v of w)!/[`]/.test(v)'],
     ['a negation after of', 'for (v of!/[`]/.test(v)) w()'],
     ['of in a for head', 'for (const x of /["]/.source) { Foo(); }'],
+    ['of after a loop variable named of', 'for (of of /["]/.source) {}'],
     ['an arrow', '() => /[`]/.test(v)'],
   ])('reads a slash after %s as a regular expression', (_, expression) => {
     const code = `${expression}; use('encode', Signal);`;
@@ -361,6 +362,14 @@ describe('stripComments with template expressions', () => {
     ['an identifier named of', 'const a = of / 2;'],
     ['a member named of', 'const a = x.of / 2;'],
     ['of starting a classic for head', 'for (of / 2;;) { break; }'],
+    [
+      'an identifier named of after the loop separator',
+      'for (const x of of / 2 ? [1] : []) { Foo(x); }',
+    ],
+    [
+      'an identifier named of after a for-in separator',
+      'for (const x in of / 2 ? [1] : []) { Foo(x); }',
+    ],
   ])('reads a slash after %s as a division', (_, expression) => {
     const code = `${expression} /* encode */ use(Signal);`;
     const stripped = stripComments(code, { keepTemplateExpressions: true });

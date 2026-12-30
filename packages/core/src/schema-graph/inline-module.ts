@@ -166,7 +166,14 @@ export const stripComments = (
   // regex statement can follow (`if (x) /re/.test(y)`), and whether it
   // heads a for statement, where `of` is a keyword an expression can
   // follow (`for (const x of /re/.source)`).
-  const parens: { control: boolean; forHead: boolean }[] = [];
+  const parens: {
+    control: boolean;
+    forHead: boolean;
+    separatorSeen: boolean;
+    braceDepth: number;
+    bracketDepth: number;
+  }[] = [];
+  let brackets = 0;
   let regexAllowed = true;
   let afterDot = false;
   let prev: string | undefined;
@@ -277,14 +284,23 @@ export const stripComments = (
       emit(word);
       i = stop - 1;
       // The `of` of a for head follows the loop variable or pattern, so
-      // an expression, and a regex literal, can follow it. An identifier
-      // or member named `of` divides instead (`of / 2`, `x.of / 2`), as
+      // an expression, and a regex literal, can follow it. Only the first
+      // separator counts: an identifier or member named `of` divides
+      // instead (`of / 2`, `x.of / 2`, `for (const x of of / 2)`), as
       // does `of` opening a classic for head (`for (of / 2;;)`).
-      const forOf =
-        word === 'of' &&
-        parens.at(-1)?.forHead === true &&
+      const frame = parens.at(-1);
+      const separator =
+        !afterDot &&
+        frame?.forHead === true &&
+        !frame.separatorSeen &&
+        frame.braceDepth === braces.length &&
+        frame.bracketDepth === brackets &&
         prev !== undefined &&
         (/^[A-Za-z_$][\w$]*$/.test(prev) || prev === ']' || prev === '}');
+      const forOf = word === 'of' && separator;
+      if (separator && (word === 'of' || word === 'in')) {
+        frame.separatorSeen = true;
+      }
       regexAllowed = !afterDot && (REGEX_AFTER_KEYWORD.has(word) || forOf);
       // A method can have the name of a statement (`list.with(0, 1) / 2`).
       if (afterDot && PAREN_KEYWORD.has(word)) prev = 'value';
@@ -327,6 +343,9 @@ export const stripComments = (
         parens.push({
           control: prev !== undefined && PAREN_KEYWORD.has(prev),
           forHead: prev === 'for',
+          separatorSeen: false,
+          braceDepth: braces.length,
+          bracketDepth: brackets,
         });
         regexAllowed = true;
         afterDot = false;
@@ -357,6 +376,16 @@ export const stripComments = (
         afterDot = true;
         regexAllowed = false;
         prev = '.';
+      } else if (c === '[') {
+        brackets++;
+        regexAllowed = true;
+        afterDot = false;
+        prev = c;
+      } else if (c === ']') {
+        brackets = Math.max(0, brackets - 1);
+        regexAllowed = false;
+        afterDot = false;
+        prev = c;
       } else if ((c === '+' && next === '+') || (c === '-' && next === '-')) {
         emit(next);
         i++;
