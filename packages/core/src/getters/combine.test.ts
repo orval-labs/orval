@@ -217,6 +217,85 @@ describe('combineSchemas (allOf required handling)', () => {
     );
   });
 
+  const clash = {
+    type: 'object',
+    properties: {
+      pet_name: { type: 'string' },
+      'pet-name': { type: 'string' },
+    },
+  } satisfies OpenApiSchemaObject;
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a scalar', { type: 'string' }],
+    ['a nullable scalar', { type: ['string', 'null'] }],
+    ['an enum', { type: 'string', enum: ['a'] }],
+    ['an untyped enum', { enum: ['a'] }],
+  ])('takes no name from the properties of %s', (_, scalar) => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Clash' },
+          { $ref: '#/components/schemas/Scalar' },
+        ],
+        required: ['pet_name'],
+      },
+      {
+        Clash: clash,
+        Scalar: { ...scalar, properties: snakeBase.properties },
+      },
+    );
+
+    expect(value).not.toContain("'petName'");
+  });
+
+  it('does not take a second name from a multi-type member', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Clash' },
+          { $ref: '#/components/schemas/Multi' },
+        ],
+        required: ['pet_name'],
+      },
+      {
+        Clash: clash,
+        Multi: {
+          type: ['string', 'object'],
+          properties: snakeBase.properties,
+        },
+      },
+    );
+
+    expect(value).not.toContain("'petName'");
+  });
+
+  it.each(['oneOf', 'anyOf'] as const)(
+    'takes names from the object a nullable %s emits',
+    (composition) => {
+      const value = combineCamelCase(
+        {
+          allOf: [
+            { $ref: '#/components/schemas/Nullable' },
+            { $ref: '#/components/schemas/Snake' },
+          ],
+          required: ['pet_name'],
+        },
+        {
+          Snake: snakeBase,
+          Nullable: {
+            // Not emitted: only the object member and `null` are.
+            properties: clash.properties,
+            [composition]: [snakeBase, { type: 'null' }],
+          },
+        },
+      );
+
+      expect(value).toBe(
+        "Nullable & Snake & Required<Pick<Nullable & Snake, 'petName'>>",
+      );
+    },
+  );
+
   it('keeps a required key that no schema declares', () => {
     const value = combineCamelCase(
       {

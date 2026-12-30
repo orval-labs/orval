@@ -29,7 +29,11 @@ import {
 import { getCombinedEnumValue, hasEnumMetadata, getEnumMembers } from './enum';
 import { getAliasedImports, getImportAliasForRefOrValue } from './imports';
 import { getKey, getStringLiteralTypeUnion } from './keys';
-import { type FormDataContext, isClosedEmptyObjectSchema } from './object';
+import {
+  type FormDataContext,
+  getNullableObjectMember,
+  isClosedEmptyObjectSchema,
+} from './object';
 import {
   getPropertyNamingConvention,
   getRenamedPropertyKeys,
@@ -604,6 +608,17 @@ function canMergeInlineAllOf(
   );
 }
 
+/** Whether `getScalar` emits a scalar, array or enum, ignoring `properties`. */
+function ignoresProperties(schema: OpenApiNonBooleanSchemaObject): boolean {
+  const type = schema.type as string | string[] | undefined;
+  const types = [type ?? (schema.items ? 'array' : [])]
+    .flat()
+    .filter((member) => member !== 'null');
+  return (
+    Boolean(schema.enum) || (types.length > 0 && !types.includes('object'))
+  );
+}
+
 /**
  * The names that `required` keys have in the emitted types. Each composed
  * schema renames its own properties under `namingConvention.properties`, so
@@ -632,6 +647,20 @@ function getEmittedPropertyNames(
     }
     if (!isInlineSchema(schema)) {
       visit(derefComponentSchema(schema.$ref, context, seenRefs));
+      return;
+    }
+    if (ignoresProperties(schema)) {
+      return;
+    }
+    const nullableObjectMember = getNullableObjectMember(schema);
+    if (nullableObjectMember) {
+      visit(nullableObjectMember);
+      return;
+    }
+    // A type array such as `['string', 'object']` is emitted as a union.
+    const types = [schema.type].flat().filter((type) => type !== 'null');
+    if (types.length > 1) {
+      unionMembers.push({ ...schema, type: 'object' } as OpenApiSchemaObject);
       return;
     }
     // Read the shape the model is generated from: merged inline members can
