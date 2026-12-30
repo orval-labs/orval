@@ -139,6 +139,7 @@ export const getJsonBranchSchemas = (
   response: GeneratorVerbOptions['response'],
   override: GeneratorVerbOptions['override'],
   output: NormalizedOutputOptions,
+  toValueRef = getSchemaValueRef,
 ) => {
   if (
     !override.angular.runtimeValidation.enabled ||
@@ -173,7 +174,12 @@ export const getJsonBranchSchemas = (
   const branches = [...byContentType.values()].map((type) => ({
     contentType: type.contentType as string,
     value: type.value,
-    schema: resolveValidatableSchema(response.imports, type.value, output),
+    schema: resolveValidatableSchema(
+      response.imports,
+      type.value,
+      output,
+      toValueRef,
+    ),
   }));
   if (!branches.some(({ schema }) => schema)) return [];
   // Only a referenced response gets a deserializer that converts each

@@ -2963,6 +2963,100 @@ describe('angular HttpClient generator', () => {
       }
     });
 
+    // A schema named `ErrorSchema` takes the alias an `Error` schema would
+    // otherwise parse through, so the branch parser has to number past it
+    // instead of parsing with that other schema (#5053).
+    it('parses an Error JSON branch through its collision-free alias (#5053)', () => {
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+      const context = createContextSpec(output);
+      context.spec.components = {
+        schemas: {
+          Error: { type: 'object' },
+          Pet: { type: 'object' },
+          ErrorSchema: { type: 'object' },
+        },
+      };
+      const verb = createVerbOption({
+        override: {
+          ...createVerbOption().override,
+          angular: angularOverride('httpClient', true),
+        },
+        response: baseResponse({
+          definition: { success: 'Error | Pet', errors: 'unknown' },
+          imports: [{ name: 'Error' }, { name: 'Pet' }],
+          types: {
+            success: [
+              createSuccessType('Error', 'application/json'),
+              createSuccessType('Pet', 'application/vnd.pet+json'),
+            ],
+            errors: [],
+          },
+          contentTypes: ['application/json', 'application/vnd.pet+json'],
+        }),
+      });
+
+      const impl = generateHttpClientImplementation(
+        verb,
+        createGeneratorOptions({ context }),
+      );
+
+      expect(impl).toContain('ErrorSchema2.parse');
+      expect(impl).toContain('Pet.parse');
+      expect(impl).not.toContain('ErrorSchema.parse');
+      expect(impl).not.toContain('Error.parse');
+    });
+
+    // A bodyless referenced 204 leaves one media type but a union data
+    // type no schema parses, so the alias declares the raw JSON type, not
+    // the schema output whose defaults and transforms never ran (#5053).
+    it('declares the raw JSON type beside a bodyless referenced 204 (#5053)', async () => {
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+      const verb = createVerbOption({
+        override: {
+          ...createVerbOption().override,
+          angular: angularOverride('httpClient', true),
+        },
+        response: baseResponse({
+          definition: { success: 'Pet | EmptyResponse', errors: 'unknown' },
+          imports: [{ name: 'Pet' }, { name: 'EmptyResponse' }],
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              {
+                ...createSuccessType('EmptyResponse', ''),
+                key: '204',
+                isRef: true,
+              },
+            ],
+            errors: [],
+          },
+          contentTypes: ['application/json', ''],
+        }),
+      });
+
+      const result = await generateAngular(
+        verb,
+        createGeneratorOptions({ context: createContextSpec(output) }),
+        'angular',
+        output,
+      );
+
+      expect(result.returnType?.()).toContain(
+        'export type GetPetByIdClientResult = NonNullable<Pet | EmptyResponse>',
+      );
+      expect(result.returnType?.()).not.toContain('PetOutput');
+    });
+
     it('drops the TData generic on validated mutation (POST) methods', () => {
       const output = createOutput({
         schemas: {

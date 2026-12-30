@@ -171,10 +171,10 @@ const getClientResultType = (
   // Several JSON schemas that no branch parser can tell apart are returned
   // unparsed, so the alias declares their raw types, not schema outputs.
   const unparsedJson =
-    getJsonSuccessValues(response).length > 1 &&
-    getJsonBranchSchemas(response, override, output).length === 0 &&
-    (getUniqueContentTypes(response).length > 1 ||
-      !resolveValidatableSchema(response.imports, dataType, output));
+    getUniqueContentTypes(response).length > 1
+      ? getJsonSuccessValues(response).length > 1 &&
+        getJsonBranchSchemas(response, override, output).length === 0
+      : !resolveValidatableSchema(response.imports, dataType, output);
   return (
     dedupeUnionType(
       successTypes
@@ -1235,7 +1235,7 @@ export const generateHttpClientImplementation = (
   // strip another branch's fields, so the dispatch parses each branch with
   // its own schema and declares that schema's output type (#5053).
   const jsonBranches = hasMultipleContentTypes
-    ? getJsonBranchSchemas(response, override, context.output).map(
+    ? getJsonBranchSchemas(response, override, context.output, toValueRef).map(
         (branch) => ({
           ...branch,
           returnType: getGeneratedResponseType(
