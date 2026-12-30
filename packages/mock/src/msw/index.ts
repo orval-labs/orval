@@ -14,6 +14,7 @@ import {
   type GlobalMockOptions,
   hasZodSchemaTypes,
   isBinaryContentType,
+  isBodylessResponse,
   isEmptySchemaObject,
   isFunction,
   isInlineSchema,
@@ -369,8 +370,17 @@ function generateDefinition(
     ? responsesByPreference.find(
         (r) =>
           !isRawBinaryResponse(r) &&
+          // Core records a bodyless response as `application/json`.
+          !isBodylessResponse(r) &&
           (r.contentType.toLowerCase().includes('json') ||
             isStructuredResponse(r, context)),
+      )
+    : undefined;
+  // A string next to a `Blob` is the body of the text response and keeps that
+  // response's media type.
+  const textResponseBesideBinary = isBinaryResponse
+    ? responsesByPreference.find(
+        (r) => !isRawBinaryResponse(r) && isTextLikeContentType(r.contentType),
       )
     : undefined;
   // The media type of a structured schema that only has binary ones, so an
@@ -602,10 +612,13 @@ function generateDefinition(
       { status: ${statusCode}
       })`;
   } else if (isBinaryResponse) {
-    const rawResponse = `new HttpResponse(binaryBody,
+    const getRawResponse = (
+      contentType: string,
+    ) => `new HttpResponse(binaryBody,
       { status: ${statusCode},
-        headers: { 'Content-Type': '${jsStringLiteralEscape(binaryContentType)}' }
+        headers: { 'Content-Type': '${jsStringLiteralEscape(contentType)}' }
       })`;
+    const rawResponse = getRawResponse(binaryContentType);
     let binaryResponse = rawResponse;
     if (jsonResponseBesideBinary) {
       const { contentType } = jsonResponseBesideBinary;
@@ -613,22 +626,21 @@ function generateDefinition(
         contentType === 'application/json'
           ? ''
           : `, headers: { 'Content-Type': '${jsStringLiteralEscape(contentType)}' }`;
-      // A string can also be the body of a text response, which is not encoded.
-      const isRawBody = `binaryBody instanceof ${getGlobalTypeNames(context).blob}${
-        responsesByPreference.some((r) => isTextLikeContentType(r.contentType))
-          ? ` || typeof binaryBody === 'string'`
-          : ''
-      }`;
-      binaryResponse = `${isRawBody}
+      binaryResponse = `binaryBody instanceof ${getGlobalTypeNames(context).blob}
       ? ${rawResponse}
       : HttpResponse.json(binaryBody, { status: ${statusCode}${headers} })`;
+    }
+    if (textResponseBesideBinary) {
+      binaryResponse = `typeof binaryBody === 'string'
+      ? ${getRawResponse(textResponseBesideBinary.contentType)}
+      : ${binaryResponse}`;
     }
     // A binary success next to a 204 No Content (e.g. `Blob | void`) must
     // branch at runtime: `new HttpResponse()` does not accept void.
     responseBody = isVoidUnionType
       ? `binaryBody === undefined
       ? new HttpResponse(null, { status: ${noContentStatusCode} })
-      : ${jsonResponseBesideBinary ? `(${binaryResponse})` : binaryResponse}`
+      : ${binaryResponse === rawResponse ? binaryResponse : `(${binaryResponse})`}`
       : binaryResponse;
   } else if (isVoidUnionType) {
     // Runtime branching for void union types (e.g. 200 JSON + 204 No Content).

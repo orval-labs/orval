@@ -1174,6 +1174,34 @@ describe('generateMSW', () => {
           blobResponse('application/zip', undefined),
         ]);
 
+        expect(handler).toMatch(
+          /typeof binaryBody === 'string'\s+\? new HttpResponse\(binaryBody,[^?:]*status: 200,\s+headers: \{ 'Content-Type': 'text\/plain' \}\s+\}\)\s+: new HttpResponse\(binaryBody,[^?:]*status: 200,\s+headers: \{ 'Content-Type': 'application\/zip' \}/,
+        );
+        expect(handler).not.toContain('HttpResponse.json');
+      });
+
+      it('serves text, JSON and binary candidates with their own media type', () => {
+        const { handler } = generateFor([
+          blobResponse('text/plain', { type: 'string' }, { value: 'string' }),
+          blobResponse('application/json', pet, { value: 'Pet' }),
+          blobResponse('application/zip', undefined),
+        ]);
+
+        expect(handler).toMatch(
+          /typeof binaryBody === 'string'[\s\S]*'text\/plain'[\s\S]*binaryBody instanceof Blob\s[\s\S]*'application\/zip'[\s\S]*HttpResponse\.json\(binaryBody/,
+        );
+      });
+
+      it('does not take a bodyless response for JSON next to a binary one', () => {
+        const { handler } = generateFor([
+          blobResponse('application/zip', undefined),
+          blobResponse('application/json', undefined, {
+            key: '204',
+            value: 'void',
+          }),
+        ]);
+
+        expect(handler).toContain('new HttpResponse(null, { status: 204 })');
         expect(handler).toContain('new HttpResponse(binaryBody');
         expect(handler).not.toContain('HttpResponse.json');
       });
