@@ -50,26 +50,6 @@ const isUnknown = (schema: unknown) =>
 const asArray = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : [];
 
-/** The object keywords that a `$ref` and its siblings both contribute to. */
-const mergeObjectKeywords = (
-  target: SchemaNode,
-  siblings: SchemaNode,
-): SchemaNode => ({
-  ...(isObject(target.properties) &&
-    isObject(siblings.properties) && {
-      properties: { ...target.properties, ...siblings.properties },
-    }),
-  ...(target.required !== undefined &&
-    siblings.required !== undefined && {
-      required: [
-        ...new Set([
-          ...asArray(target.required),
-          ...asArray(siblings.required),
-        ]),
-      ],
-    }),
-});
-
 /**
  * Derives a schema for the input side of each recursive schema, so that the
  * model generator can write the type a caller passes to `parse`. It differs
@@ -248,11 +228,19 @@ export const createRecursiveInputs = (
     );
 
   // `owner` is the outermost composition: one member can require the key that
-  // another one gives a default.
+  // another one gives a default. `inlined` has the references replaced by their
+  // targets on the way to this node.
   const toInput = (
     node: unknown,
-    acceptsUndefined = false,
-    owner?: SchemaNode,
+    {
+      acceptsUndefined = false,
+      owner,
+      inlined = new Set(),
+    }: {
+      acceptsUndefined?: boolean;
+      owner?: SchemaNode;
+      inlined?: ReadonlySet<unknown>;
+    } = {},
   ): unknown => {
     if (!isObject(node)) return node;
     const schema = node as SchemaNode;
@@ -273,15 +261,13 @@ export const createRecursiveInputs = (
     }
     const refTarget = getTarget(schema);
     if (owner && isObject(refTarget) && hasRelaxedKey(owner, refTarget)) {
+      // A base schema can list the subtype that extends it.
+      if (inlined.has(refTarget)) return {};
       const { $ref: _ref, ...siblings } = schema;
+      // The siblings replace the keywords of the target, as in the validator.
       return toInput(
-        {
-          ...refTarget,
-          ...siblings,
-          ...mergeObjectKeywords(refTarget, siblings),
-        },
-        false,
-        owner,
+        { ...refTarget, ...siblings },
+        { owner, inlined: new Set([...inlined, refTarget]) },
       );
     }
     if (typeof schema.$ref === 'string' && isComponentRef(schema.$ref)) {
@@ -294,14 +280,18 @@ export const createRecursiveInputs = (
     }
     for (const key of COMPOSITION_KEYS) {
       if (Array.isArray(schema[key])) {
-        input[key] = schema[key].map((member) => toInput(member, false, root));
+        input[key] = schema[key].map((member) =>
+          toInput(member, { owner: root, inlined }),
+        );
       }
     }
     for (const key of VALUE_KEYS) {
-      if (key in schema) input[key] = toInput(schema[key]);
+      if (key in schema) input[key] = toInput(schema[key], { inlined });
     }
     if (Array.isArray(schema.prefixItems)) {
-      input.prefixItems = schema.prefixItems.map((item) => toInput(item));
+      input.prefixItems = schema.prefixItems.map((item) =>
+        toInput(item, { inlined }),
+      );
     }
     if (isObject(schema.properties)) {
       input.properties = Object.fromEntries(
@@ -309,7 +299,7 @@ export const createRecursiveInputs = (
           key,
           // Zod adds `undefined` to the type of a key with a default, which
           // `exactOptionalPropertyTypes` tells apart from an optional key.
-          toInput(property, !exactOptional),
+          toInput(property, { acceptsUndefined: !exactOptional, inlined }),
         ]),
       );
     }
@@ -331,7 +321,9 @@ export const createRecursiveInputs = (
   for (const { name, schema } of recursive) {
     const input = inputKeys.get(name);
     if (!input) continue;
-    const inputSchema = toInput(schema, true) as OpenApiSchemaObject;
+    const inputSchema = toInput(schema, {
+      acceptsUndefined: true,
+    }) as OpenApiSchemaObject;
     byName.set(name, {
       schema: inputSchema,
       name: input.name,

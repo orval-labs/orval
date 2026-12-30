@@ -417,6 +417,98 @@ export const wrong: Holder = { node: {} };`,
     expect(errors).toEqual([]);
   });
 
+  it('ends the inlining of a base schema and its subtype', async () => {
+    const { source } = await check(
+      {
+        Base: {
+          type: 'object',
+          required: ['label'],
+          oneOf: [ref('Dog')],
+        },
+        Dog: {
+          allOf: [
+            ref('Base'),
+            { type: 'object', properties: { bark: { type: 'boolean' } } },
+          ],
+        },
+        Node: {
+          allOf: [
+            ref('Base'),
+            {
+              type: 'object',
+              properties: {
+                label: { type: 'string', default: 'a' },
+                next: ref('Node'),
+              },
+            },
+          ],
+        },
+      },
+      `export const holder: Holder = { node: { next: {} } };`,
+    );
+
+    // The output types of this cycle do not compile, with or without inputs.
+    expect(source).toContain('zod.ZodType<Node, NodeInput>');
+  });
+
+  it('ends the inlining of a schema that contains the composition', async () => {
+    const { errors } = await check(
+      {
+        Requirements: {
+          type: 'object',
+          required: ['label'],
+          properties: {
+            node: {
+              allOf: [
+                ref('Requirements'),
+                {
+                  type: 'object',
+                  properties: { label: { type: 'string', default: 'a' } },
+                },
+              ],
+            },
+          },
+        },
+        Node: ref('Requirements'),
+      },
+      `export type Node = Holder['node'];`,
+    );
+
+    expect(errors).toEqual([]);
+  });
+
+  it('lets the properties next to a $ref replace those of its target', async () => {
+    const { errors } = await check(
+      {
+        Labelled: {
+          ...labelled,
+          properties: { ...labelled.properties, extra: { type: 'number' } },
+        },
+        Node: {
+          allOf: [
+            {
+              ...ref('Labelled'),
+              properties: labelled.properties,
+              additionalProperties: true,
+            },
+            {
+              type: 'object',
+              additionalProperties: true,
+              properties: {
+                label: { type: 'string', default: 'a' },
+                next: ref('Node'),
+              },
+            },
+          ],
+        },
+      },
+      `export const holder: Holder = { node: { label: 'a', extra: 'wire' } };`,
+      { zod: { version: 4, strict: { body: true } } },
+    );
+
+    expect(errors).toEqual([]);
+  });
+
   it('compiles defaults with exactOptionalPropertyTypes', async () => {
     const { errors } = await check(
       {
