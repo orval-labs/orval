@@ -43,24 +43,13 @@ export const getSchemaKind = (
   leftOutByParent = new Set<OpenApiSchemaObject>(),
 ): SchemaKind | undefined => {
   if (schemaOrRef === undefined) return;
-  const resolved = isInlineSchema(schemaOrRef)
-    ? undefined
-    : resolveRef<OpenApiSchemaObject>(schemaOrRef, context);
-  const schema = resolved ? resolved.schema : schemaOrRef;
+  const schema = isInlineSchema(schemaOrRef)
+    ? schemaOrRef
+    : resolveRef<OpenApiSchemaObject>(schemaOrRef, context).schema;
   if (typeof schema !== 'object') return;
-  const targetName = resolved?.imports.at(-1)?.schemaName;
-  const targetSchema = targetName
-    ? context.spec.components?.schemas?.[targetName]
-    : undefined;
-  const visitKey =
-    typeof targetSchema === 'object'
-      ? targetSchema
-      : resolved && typeof schemaOrRef === 'object'
-        ? (schemaOrRef as OpenApiSchemaObject)
-        : schema;
   // A schema that contains itself adds nothing on the second visit.
-  if (visits.open.has(visitKey)) {
-    leftOutByParent.add(visitKey);
+  if (visits.open.has(schema)) {
+    leftOutByParent.add(schema);
     return;
   }
   if (isBinarySchema(schema)) return 'binary';
@@ -97,7 +86,7 @@ export const getSchemaKind = (
     return 'other';
   }
 
-  const known = visits.known.get(visitKey);
+  const known = visits.known.get(schema);
   if (known && [...known.leftOut].every((other) => visits.open.has(other))) {
     for (const other of known.leftOut) leftOutByParent.add(other);
     return known.kind;
@@ -117,7 +106,7 @@ export const getSchemaKind = (
     );
     return kinds.size > 1 ? 'other' : [...kinds][0];
   };
-  visits.open.add(visitKey);
+  visits.open.add(schema);
   const kinds = new Set(
     [
       ...getKinds(schema.allOf),
@@ -125,12 +114,12 @@ export const getSchemaKind = (
       getUnionKind(schema.anyOf),
     ].filter((kind) => kind !== undefined),
   );
-  visits.open.delete(visitKey);
+  visits.open.delete(schema);
 
   const kind = kinds.size > 1 ? 'other' : [...kinds][0];
   // A schema that left itself out keeps that in `leftOut`: its result holds
   // for this visit only, not inside another schema of the same cycle.
-  visits.known.set(visitKey, { kind, leftOut });
+  visits.known.set(schema, { kind, leftOut });
   for (const other of leftOut) leftOutByParent.add(other);
   return kind;
 };

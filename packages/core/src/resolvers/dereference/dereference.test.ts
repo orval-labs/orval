@@ -809,6 +809,19 @@ describe('dereference', () => {
           });
         });
 
+        it('keeps unrelated inherited anchors when $defs keys collide', () => {
+          const collidingPair = {
+            ...ref('Pair'),
+            $defs: { item: { $dynamicAnchor: 'ownerType', ...ref('Owner') } },
+          };
+          expect(
+            dereference(collidingPair, context, options).properties,
+          ).toEqual({
+            item: pet,
+            owner: { type: 'string' },
+          });
+        });
+
         it.each([
           ['named', ref('WrappedPets')],
           ['inline', wrapped],

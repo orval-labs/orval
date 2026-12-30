@@ -153,18 +153,37 @@ export function resolveRef<
   ]);
   if (isBoundAlias(schema) && isObject(resolved.schema)) {
     const target = resolved.schema as OpenApiNonBooleanSchemaObject;
-    resolved.schema = {
-      ...target,
-      $defs: mergeDynamicDefs(target.$defs, schema.$defs),
-    } as TSchema;
+    let byTarget = boundAliasMergeCache.get(schema);
+    if (!byTarget) {
+      byTarget = new WeakMap();
+      boundAliasMergeCache.set(schema, byTarget);
+    }
+    let merged = byTarget.get(target);
+    if (!merged) {
+      merged = {
+        ...target,
+        $defs: mergeDynamicDefs(target.$defs, schema.$defs) as NonNullable<
+          OpenApiNonBooleanSchemaObject['$defs']
+        >,
+      };
+      byTarget.set(target, merged);
+    }
+    resolved.schema = merged as TSchema;
   }
   return resolved;
 }
 
+const boundAliasMergeCache = new WeakMap<
+  object,
+  WeakMap<object, OpenApiNonBooleanSchemaObject>
+>();
+
 /**
- * Merge `$defs` from a target schema and a referencing schema so that an
- * override binding a `$dynamicAnchor` replaces any inherited entry for the
- * same anchor, even when they use different `$defs` keys.
+ * Merge `$defs` from a target schema and a referencing schema so that:
+ * 1. An override binding a `$dynamicAnchor` replaces any inherited entry for
+ *    the same anchor, even when they use different `$defs` keys.
+ * 2. An inherited entry binding a different `$dynamicAnchor` is preserved under
+ *    a non-colliding key if its `$defs` key collides with an override key.
  */
 export function mergeDynamicDefs(
   targetDefs: Record<string, unknown> | undefined,
@@ -177,6 +196,7 @@ export function mergeDynamicDefs(
     }
   }
   const merged: Record<string, unknown> = {};
+  const preservedCollisions: [string, unknown][] = [];
   if (targetDefs) {
     for (const [key, def] of Object.entries(targetDefs)) {
       const anchor =
@@ -184,10 +204,23 @@ export function mergeDynamicDefs(
           ? def.$dynamicAnchor
           : undefined;
       if (anchor !== undefined && overriddenAnchors.has(anchor)) continue;
+      if (anchor !== undefined && Object.hasOwn(overrideDefs, key)) {
+        preservedCollisions.push([anchor, def]);
+        continue;
+      }
       merged[key] = def;
     }
   }
-  return { ...merged, ...overrideDefs };
+  Object.assign(merged, overrideDefs);
+  for (const [anchor, def] of preservedCollisions) {
+    let key = anchor;
+    let suffix = 1;
+    while (Object.hasOwn(merged, key)) {
+      key = `${anchor}__inherited_${suffix++}`;
+    }
+    merged[key] = def;
+  }
+  return merged;
 }
 
 /**
