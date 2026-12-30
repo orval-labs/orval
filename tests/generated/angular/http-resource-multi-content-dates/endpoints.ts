@@ -216,6 +216,11 @@ export function getEventResource(
 ): HttpResourceRef<string | undefined>;
 export function getEventResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<GetEvent200One, unknown, true>,
+): HttpResourceRef<GetEvent200One | undefined>;
+export function getEventResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetEventAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<GetEvent200One, unknown, true>
@@ -267,6 +272,11 @@ export function getEventReportResource(
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getEventReportResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Event, unknown, true>,
+): HttpResourceRef<Event | undefined>;
+export function getEventReportResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetEventReportAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Event, unknown, true>
@@ -315,6 +325,11 @@ export function getEventDocumentResource(
   accept: 'application/vnd.api+json',
   options?: OrvalHttpResourceOptions<EventDocument, unknown, true>,
 ): HttpResourceRef<EventDocument | undefined>;
+export function getEventDocumentResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Event, unknown, true>,
+): HttpResourceRef<Event | undefined>;
 export function getEventDocumentResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetEventDocumentAccept = 'application/json',
@@ -370,6 +385,11 @@ export function getEventCopyResource(
 ): HttpResourceRef<Event | undefined>;
 export function getEventCopyResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Event, unknown, true>,
+): HttpResourceRef<Event | undefined>;
+export function getEventCopyResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetEventCopyAccept = 'application/json',
   options?: OrvalHttpResourceOptions<Event, unknown, true>,
 ): HttpResourceRef<Event | undefined> {
@@ -409,6 +429,11 @@ export function getNameResource(
   accept: 'application/vnd.api+json',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
+export function getNameResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<string, unknown>,
+): HttpResourceRef<string | undefined>;
 export function getNameResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetNameAccept = 'application/json',
@@ -457,6 +482,11 @@ export function getNameFaultResource(
   accept: 'application/vnd.api+json',
   options?: OrvalHttpResourceOptions<Error[], unknown>,
 ): HttpResourceRef<Error[] | undefined>;
+export function getNameFaultResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Error, unknown>,
+): HttpResourceRef<Error | undefined>;
 export function getNameFaultResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetNameFaultAccept = 'application/json',

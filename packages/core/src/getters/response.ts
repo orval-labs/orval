@@ -31,7 +31,7 @@ interface GetResponseOptions {
   context: ContextSpec;
   contentType?: OverrideOutputContentType;
   generatePrimitiveSchemas?: boolean;
-  /** Sets `representations` on the referenced success responses. */
+  /** Sets `representations` on the referenced success and `default` responses. */
   resolveRepresentations?: boolean;
 }
 
@@ -127,9 +127,11 @@ export function getResponse({
       generatePrimitiveSchemas,
       noContent ? undefined : contentType,
     );
+    // A `default` response is read as the success one when there is no 2xx,
+    // so it resolves the same representations (#5053).
     const representations =
       resolveRepresentations &&
-      status.startsWith('2') &&
+      (status.startsWith('2') || status === 'default') &&
       !isInlineSchema(response)
         ? getReferencedResponseTypes(response, context, contentType)
         : undefined;

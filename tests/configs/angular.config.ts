@@ -860,6 +860,29 @@ export default defineConfig({
       target: '../specifications/angular-multi-content-dispatch.yaml',
     },
   },
+  // The same dispatch through `HttpClient`, whose JSON branch parses with
+  // the schema it names.
+  httpClientMultiContentDispatchZod: {
+    output: {
+      target:
+        '../generated/angular/http-client-multi-content-dispatch-zod/endpoints.ts',
+      schemas: {
+        type: 'zod',
+        path: '../generated/angular/http-client-multi-content-dispatch-zod/model',
+      },
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          runtimeValidation: true,
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-dispatch.yaml',
+    },
+  },
   // JSON media types with different schemas, and a schema named `Error`.
   httpResourceMultiContentParseZod: {
     output: {
