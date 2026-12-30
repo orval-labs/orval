@@ -398,6 +398,18 @@ describe('stripComments with template expressions', () => {
       'an await using loop variable named of',
       'for (await using of of /["]/.source) { Signal(); } const quote = /"/;',
     ],
+    [
+      'a member named const',
+      'for (obj.const of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a member named let',
+      'for (obj.let of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a member named var',
+      'for (obj.var of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
   ])('keeps references after %s', (_, expression) => {
     const code = `${expression} /* encode */`;
     const stripped = stripComments(code, { keepTemplateExpressions: true });

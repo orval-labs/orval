@@ -178,6 +178,7 @@ export const stripComments = (
   let afterDot = false;
   let prev: string | undefined;
   let prevPrev: string | undefined;
+  let prevAfterDot = false;
   let hasOpenLiteral = false;
   const ternary: number[] = [];
   const classifyBrace = (): 'object' | 'block' => {
@@ -295,10 +296,11 @@ export const stripComments = (
       // where `of` can be the variable name.
       const frame = parens.at(-1);
       const binding =
-        prev === 'const' ||
-        prev === 'let' ||
-        prev === 'var' ||
-        (prev === 'using' && prevPrev === 'await');
+        !prevAfterDot &&
+        (prev === 'const' ||
+          prev === 'let' ||
+          prev === 'var' ||
+          (prev === 'using' && prevPrev === 'await'));
       const separator =
         !afterDot &&
         !binding &&
@@ -318,6 +320,7 @@ export const stripComments = (
       if (afterDot && PAREN_KEYWORD.has(word)) prev = 'value';
       // `for await (...)` heads a statement as `for (...)` does.
       else if (word !== 'await' || prev !== 'for') prev = word;
+      prevAfterDot = afterDot;
       afterDot = false;
     } else if (/[0-9]/.test(c)) {
       let stop = i + 1;
