@@ -147,10 +147,18 @@ export function resolveRef<
     throw new Error(`${REF_NOT_FOUND_PREFIX}: ${refPath}`);
   }
 
-  return resolveRef<TSchema>(currentSchema, { ...context }, [
+  const resolved = resolveRef<TSchema>(currentSchema, { ...context }, [
     ...imports,
     { name, schemaName: originalName },
   ]);
+  if (isBoundAlias(schema) && isObject(resolved.schema)) {
+    const target = resolved.schema as OpenApiNonBooleanSchemaObject;
+    resolved.schema = {
+      ...target,
+      $defs: { ...target.$defs, ...schema.$defs },
+    } as TSchema;
+  }
+  return resolved;
 }
 
 /**
@@ -172,7 +180,9 @@ export interface BoundAliasInfo {
 /** Check whether a schema reference has at least one `$defs` entry with both `$dynamicAnchor` and `$ref`. */
 function isBoundAlias(
   schema: OpenApiReferenceObject | OpenApiNonBooleanSchemaObject,
-): boolean {
+): schema is OpenApiReferenceObject & {
+  $defs: NonNullable<OpenApiNonBooleanSchemaObject['$defs']>;
+} {
   // `$defs` is a schema keyword. A `$ref` with `$defs` siblings is a Schema Object in OAS 3.1.
   if (!('$defs' in schema)) return false;
   const defs = schema.$defs;
@@ -440,6 +450,7 @@ export function buildDynamicScope(
     if (unboundAnchors.length > 0) {
       const uniqueNames = dynamicAnchorsToUniqueParamNames(unboundAnchors);
       for (const anchor of unboundAnchors) {
+        if (Object.hasOwn(scope, anchor)) continue;
         const paramName = uniqueNames.get(anchor);
         if (paramName === undefined) continue;
         scope[anchor] = {
@@ -469,13 +480,11 @@ export function buildDynamicScope(
  *     differs from `buildDynamicScope`, which treats unbound `$defs` anchors as
  *     generic parameters (`isParameter`); inline subschemas are concrete
  *     instances, so the anchor resolves to the inline schema object itself.
- *   - `$defs` `$dynamicAnchor` *with* a `$ref` → intentionally NOT collected
- *     here. Such anchors rely on `resolveDynamicRef`'s global fallback (which
- *     finds them when the `$ref` target declares the same anchor). Fully
- *     resolving them would duplicate `buildDynamicScope`'s `$defs` logic.
+ *   - With a context, a component `$ref` in `$defs` binds the named component.
  */
 export function buildInlineDynamicScope(
   schema: OpenApiSchemaObject,
+  context?: ContextSpec,
 ): Record<string, DynamicScopeEntry> {
   const scope: Record<string, DynamicScopeEntry> = {};
   const schemaRecord = schema as Record<string, unknown>;
@@ -496,11 +505,17 @@ export function buildInlineDynamicScope(
     for (const defSchema of Object.values(defs)) {
       if (!defSchema || typeof defSchema !== 'object') continue;
       const defRecord = defSchema as Record<string, unknown>;
+      const anchor = defRecord.$dynamicAnchor;
+      if (typeof anchor !== 'string') continue;
+      const ref = defRecord.$ref;
       if (
-        typeof defRecord.$dynamicAnchor === 'string' &&
-        !(defSchema as OpenApiReferenceObject).$ref
+        context &&
+        typeof ref === 'string' &&
+        ref.startsWith(COMPONENT_SCHEMAS_PREFIX)
       ) {
-        const anchor = defRecord.$dynamicAnchor;
+        const { name, originalName } = getRefInfo(ref, context);
+        scope[anchor] = { name, schemaName: originalName };
+      } else if (!ref) {
         scope[anchor] = {
           name: anchor,
           schemaName: anchor,

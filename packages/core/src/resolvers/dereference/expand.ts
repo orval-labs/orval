@@ -274,7 +274,16 @@ function mergeWithTarget(
     options.onUnresolvedRef?.(ref, context.parents ?? []);
     return;
   }
-  return { ...target, ...omitBy(schema, (_, key) => key === '$ref') };
+  const siblings = omitBy(schema, (_, key) => key === '$ref');
+  if (
+    options.dynamicRefs &&
+    isObject(siblings.$defs) &&
+    isObject(target) &&
+    isObject(target.$defs)
+  ) {
+    siblings.$defs = { ...target.$defs, ...siblings.$defs };
+  }
+  return { ...target, ...siblings };
 }
 
 const isBareRef = (schema: Record<string, unknown>): boolean =>
