@@ -74,6 +74,23 @@ export const createRecursiveInputs = (
       override: { ...baseContext.output.override, useBigInt: false },
     },
   };
+  const { override } = context.output;
+  const inputContext: ContextSpec = {
+    ...context,
+    optionalAcceptsUndefined: !exactOptional,
+    output: {
+      ...context.output,
+      override: {
+        ...override,
+        namingConvention: {
+          ...override.namingConvention,
+          properties: undefined,
+        },
+        // The output type already declares the enum objects.
+        enumGenerationType: 'union',
+      },
+    },
+  };
   const schemas = (context.spec.components?.schemas ?? {}) as Record<
     string,
     OpenApiSchemaObject
@@ -88,6 +105,15 @@ export const createRecursiveInputs = (
     return schema === undefined ? [] : [{ name, key, schema }];
   });
 
+  // The names of the models that a type declares for inline objects and enums.
+  const getModelNames = (
+    schema: OpenApiSchemaObject,
+    name: string,
+    schemaContext: ContextSpec,
+  ) =>
+    resolveValue({ schema, name, context: schemaContext }).schemas.map(
+      (model) => model.name,
+    );
   const taken = new Set([
     ...Object.keys(schemas).map(
       (key) =>
@@ -95,16 +121,13 @@ export const createRecursiveInputs = (
           .name,
     ),
     ...entries.flatMap(({ name }) => [name, `${name}Output`]),
-    // The output types declare models for inline objects and enums.
     ...recursive.flatMap(({ name, schema }) =>
-      resolveValue({ schema, name, context }).schemas.map(
-        (model) => model.name,
-      ),
+      getModelNames(schema, name, context),
     ),
   ]);
 
   const inputKeys = new Map<string, { key: string; name: string }>();
-  for (const { name, key } of recursive) {
+  for (const { name, key, schema } of recursive) {
     if (canonicalName(name) !== name) continue;
     for (let attempt = 1; ; attempt++) {
       const inputKey = `${key}Input${attempt === 1 ? '' : attempt}`;
@@ -112,23 +135,29 @@ export const createRecursiveInputs = (
         `${SCHEMAS_PREFIX}${encodeJsonPointerSegment(inputKey)}`,
         context,
       ).name;
-      if (taken.has(inputName)) continue;
-      taken.add(inputName);
+      const names = [
+        inputName,
+        ...getModelNames(schema, inputName, inputContext),
+      ];
+      if (names.some((candidate) => taken.has(candidate))) continue;
+      for (const candidate of names) taken.add(candidate);
       inputKeys.set(name, { key: inputKey, name: inputName });
       break;
     }
   }
 
-  const { useDates, formatType } = context.output.override;
+  const { useDates, formatType } = override;
   const coerces = (type: ZodCoerceType) =>
     Array.isArray(coerce) ? coerce.includes(type) : coerce;
   // In Zod 3 only the `preprocess` around a coerced array widens the input.
-  const isCoerced = ({ type, format }: SchemaNode): boolean =>
-    (Array.isArray(type) ? type : [type]).some((member) => {
+  const isCoerced = (schema: SchemaNode): boolean => {
+    const { type, format } = schema;
+    return (Array.isArray(type) ? type : [type]).some((member) => {
       if (member === 'array') {
         return Array.isArray(coerce) && coerces('array');
       }
-      if (!isZodV4) return false;
+      // Enums and constants are matched as they are.
+      if (!isZodV4 || 'enum' in schema || 'const' in schema) return false;
       if (member === 'integer' || member === 'number') return coerces('number');
       if (member === 'boolean') return coerces('boolean');
       if (member !== 'string') return false;
@@ -139,6 +168,7 @@ export const createRecursiveInputs = (
           (format === 'date' || format === 'date-time'))
       );
     });
+  };
 
   const getTarget = ({ $ref }: SchemaNode): unknown =>
     typeof $ref === 'string' && isComponentRef($ref)
@@ -164,6 +194,26 @@ export const createRecursiveInputs = (
   const hasDefault = (node: unknown) =>
     some(node, (schema) => schema.default !== undefined);
 
+  const hasDefaultFor = (node: unknown, key: string) =>
+    some(
+      node,
+      ({ properties }) =>
+        isObject(properties) &&
+        Object.hasOwn(properties, key) &&
+        hasDefault((properties as SchemaNode)[key]),
+    );
+  // Whether a referenced member requires a key that only the composition around
+  // it gives a default, so that its own type cannot leave the key out.
+  const requiresDefaultOf = (owner: SchemaNode, target: unknown) =>
+    some(target, ({ required }) =>
+      asArray(required).some(
+        (key) =>
+          typeof key === 'string' &&
+          hasDefaultFor(owner, key) &&
+          !hasDefaultFor(target, key),
+      ),
+    );
+
   // `owner` is the outermost composition: one member can require the key that
   // another one gives a default.
   const toInput = (
@@ -185,8 +235,12 @@ export const createRecursiveInputs = (
     const root = owner ?? schema;
     const input: SchemaNode = { ...schema };
     // The wire value of a custom format is a plain string.
-    if (getCustomFormatType(schema, context.output.override)) {
+    if (getCustomFormatType(schema, override)) {
       delete input.format;
+    }
+    const refTarget = getTarget(schema);
+    if (owner && refTarget && requiresDefaultOf(owner, refTarget)) {
+      return toInput(refTarget, false, owner);
     }
     if (typeof schema.$ref === 'string' && isComponentRef(schema.$ref)) {
       const target = inputKeys.get(
@@ -222,14 +276,7 @@ export const createRecursiveInputs = (
       input.required = schema.required.filter(
         (key: string) =>
           // Zod 3 makes a key whose type is `unknown` optional.
-          (isZodV4 || !isUnknown(properties[key])) &&
-          !some(
-            root,
-            ({ properties }) =>
-              isObject(properties) &&
-              Object.hasOwn(properties, key) &&
-              hasDefault((properties as SchemaNode)[key]),
-          ),
+          (isZodV4 || !isUnknown(properties[key])) && !hasDefaultFor(root, key),
       );
     }
     return input;
@@ -251,29 +298,16 @@ export const createRecursiveInputs = (
     inputSchemas[input.key] = inputSchema;
   }
 
-  const { override } = context.output;
   return {
     byName,
     ownerOf,
     context: {
-      ...context,
+      ...inputContext,
       spec: {
         ...context.spec,
         components: {
           ...context.spec.components,
           schemas: { ...schemas, ...inputSchemas },
-        },
-      },
-      output: {
-        ...context.output,
-        override: {
-          ...override,
-          namingConvention: {
-            ...override.namingConvention,
-            properties: undefined,
-          },
-          // The output type already declares the enum objects.
-          enumGenerationType: 'union',
         },
       },
     },

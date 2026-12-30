@@ -68,10 +68,12 @@ describe('input types of recursive schemas', () => {
     {
       zod = { version: 4 },
       override,
+      compilerOptions,
       ...output
     }: Omit<OutputOptions, 'target' | 'override'> & {
       zod?: NonNullable<OutputOptions['override']>['zod'];
       override?: OutputOptions['override'];
+      compilerOptions?: Record<string, unknown>;
     } = {},
   ) => {
     await generateSpec(
@@ -121,6 +123,7 @@ describe('input types of recursive schemas', () => {
           moduleResolution: 'bundler',
           target: 'ES2022',
           verbatimModuleSyntax: true,
+          ...compilerOptions,
         },
       },
     );
@@ -279,6 +282,84 @@ export const moneyCodec = zod.codec(zod.string(), zod.custom<Money>(), {
           },
         },
       },
+    );
+
+    expect(errors).toEqual([]);
+  });
+
+  it('avoids name clashes between nested models of the input and the output', async () => {
+    const nested = {
+      type: 'object',
+      properties: { a: { type: 'string' } },
+    };
+    const { errors } = await check(
+      nodeWith({ meta: nested, input_meta: nested }),
+      `export const holder: Holder = { node: { meta: {}, input_meta: {} } };`,
+    );
+
+    expect(errors).toEqual([]);
+  });
+
+  it.each([
+    ['string', 'a', 'b'],
+    ['number', 1, 2],
+  ])('keeps a %s enum typed when its type is coerced', async (type, a, b) => {
+    const { errors } = await check(
+      nodeWith({ kind: { type, enum: [a] }, fixed: { type, const: a } }),
+      `const kind = ${JSON.stringify(a)};
+export const holder: Holder = { node: { kind, fixed: kind } };
+// @ts-expect-error not a member of the enum
+export const wrong: Holder = { node: { kind: ${JSON.stringify(b)}, fixed: kind } };`,
+      { zod: { version: 4, coerce: { body: true } } },
+    );
+
+    expect(errors).toEqual([]);
+  });
+
+  it('keeps a default optional when a referenced allOf member requires it', async () => {
+    const { errors } = await check(
+      {
+        Requirements: { type: 'object', required: ['label'] },
+        Node: {
+          allOf: [
+            ref('Requirements'),
+            {
+              type: 'object',
+              properties: {
+                label: { type: 'string', default: 'a' },
+                next: ref('Node'),
+              },
+            },
+          ],
+        },
+      },
+      `export const holder: Holder = { node: { next: {} } };`,
+    );
+
+    expect(errors).toEqual([]);
+  });
+
+  it('compiles defaults with exactOptionalPropertyTypes', async () => {
+    const { errors } = await check(
+      {
+        Node: {
+          type: 'object',
+          required: ['size', 'nested', 'children'],
+          properties: {
+            size: { type: 'number', default: 1 },
+            nested: {
+              type: 'object',
+              required: ['on'],
+              properties: { on: { type: 'boolean', default: true } },
+            },
+            children: { type: 'array', items: ref('Node') },
+          },
+        },
+      },
+      `export const holder: Holder = { node: { size: undefined, nested: {}, children: [] } };
+// @ts-expect-error the size is a number
+export const wrong: Holder = { node: { size: 'a', nested: {}, children: [] } };`,
+      { compilerOptions: { exactOptionalPropertyTypes: true } },
     );
 
     expect(errors).toEqual([]);

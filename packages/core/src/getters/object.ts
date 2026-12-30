@@ -593,11 +593,15 @@ export function getObject({
       const propValue =
         hasConst && !needsValueImport ? (constLiteral ?? alias) : alias;
 
-      const finalPropValue = isRequired
-        ? propValue
-        : context.output.override.useNullForOptional === true
+      const optionalPropValue =
+        context.output.override.useNullForOptional === true
           ? `${propValue} | null`
           : propValue;
+      const finalPropValue = isRequired
+        ? propValue
+        : context.optionalAcceptsUndefined
+          ? `${optionalPropValue} | undefined`
+          : optionalPropValue;
 
       const keyName =
         propertyConvention && !collisionKeys.has(key)

@@ -2552,6 +2552,11 @@ export interface ImportOpenApi {
 }
 
 export interface ContextSpec {
+  /**
+   * Types optional properties as `T | undefined`, as Zod infers them. It only
+   * matters to consumers with `exactOptionalPropertyTypes`.
+   */
+  optionalAcceptsUndefined?: boolean;
   /** Position of an inline native enum in its source component, shared with its request variants. */
   requestEnums?: {
     declarations: Map<string, { name: string; members: string }>;
