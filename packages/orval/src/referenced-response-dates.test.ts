@@ -608,6 +608,61 @@ export const httpResource = (_: unknown, options: unknown) => options;`,
     expect(Object.keys(await readX())).toEqual(['status', 'headers', 'stream']);
   });
 
+  // The shared runtime does not call a hook mutator.
+  it.each([
+    { style: 'inline', name: 'sendRaw' },
+    { style: 'inline', name: 'useSendRaw' },
+    { style: 'shared', name: 'sendRaw' },
+  ] as const)(
+    'returns the bare stream of the mutator $name untouched with the $style runtime',
+    async ({ style, name }) => {
+      // `Response.url` has only a getter, so converting it throws.
+      const event = object({ url: at }, ['url']);
+      await writeFile(
+        path.join(workspace, 'raw-mutator.ts'),
+        `export const sendRaw = async <T>(url: string, init: RequestInit) => {
+  const res = await fetch(url, init);
+  return (res.headers.get('content-type') === 'application/jsonl' ? res : await res.json()) as T;
+};
+export const useSendRaw = () => sendRaw;`,
+      );
+      await generate(
+        spec({ 'application/json': event, 'application/jsonl': event }),
+        {
+          client: 'fetch',
+          override: {
+            mutator: { path: './raw-mutator.ts', name },
+            fetch: {
+              runtimeImplementationStyle: style,
+              includeHttpResponseReturnType: false,
+            },
+          },
+        },
+      );
+      const respond = (type: string) => {
+        const response = new Response(JSON.stringify({ url: iso }), {
+          headers: { 'Content-Type': type },
+        });
+        Object.defineProperty(response, 'url', { get: () => iso });
+        vi.stubGlobal('fetch', () => Promise.resolve(response));
+        return response;
+      };
+      const client = await dynamicImport<
+        Record<string, () => Promise<unknown>>
+      >('./client.ts', workspace, false);
+      const readX =
+        name === 'sendRaw'
+          ? client.readX
+          : (client.useReadXHook() as unknown as () => Promise<unknown>);
+
+      expect(check()).toEqual([]);
+      const stream = respond('application/jsonl');
+      expect(await readX()).toBe(stream);
+      respond('application/json');
+      expect(await readX()).toStrictEqual({ url: date });
+    },
+  );
+
   it.each(readers.slice(0, 2))(
     'leaves the lines of a stream declared beside JSON alone in $name',
     async ({ output }) => {

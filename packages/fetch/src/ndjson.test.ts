@@ -341,6 +341,29 @@ describe('ndjson response detection', () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
+  it('parses a multiline json-seq record once', async () => {
+    const record = [
+      { at: 'a "quoted" ] } \\', nested: [{ b: [1, {}] }, []] },
+      { at: '[{' },
+    ];
+    const lines = `\x1e${JSON.stringify(record, null, 2)}\n`.split(/(?<=\n)/);
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      const entries = await collect(
+        toNdJsonStream(
+          new Response(
+            streamOf(lines.map((line) => new TextEncoder().encode(line))),
+          ),
+        ),
+      );
+
+      expect(entries).toEqual([record]);
+      expect(parse).toHaveBeenCalledOnce();
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   it('is iterable only without a mutator and other success types', () => {
     const context = createTestContextSpec();
     const mutator = {

@@ -72,6 +72,7 @@ import {
   getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getBareMutatorDateTransform,
   getEnvelopeContentTypeArgument,
   getEnvelopeDataCondition,
   getEnvelopeDataTarget,
@@ -951,9 +952,7 @@ export const generateSharedRequestFunction = (
     }
     return res;
   })`
-        : ndJsonMode === 'mixed'
-          ? `.then((value) => ${dateDeserializer.name}(value as ${successType}))`
-          : `.then(${dateDeserializer.name})`
+        : getBareMutatorDateTransform(response, dateDeserializer)
       : '';
 
   // An inferred mutator is specialized per operation through the adapter's

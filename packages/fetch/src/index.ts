@@ -95,6 +95,7 @@ import {
   getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getBareMutatorDateTransform,
   getEnvelopeContentTypeArgument,
   getEnvelopeDataCondition,
   getEnvelopeDataTarget,
@@ -1641,9 +1642,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const mutatorResponseTransform = (isHook: boolean) => {
     if (!dateDeserializer) return '';
     if (!override.fetch.includeHttpResponseReturnType) {
-      return isHook || ndJsonMode === 'mixed'
-        ? `.then((value) => ${dateDeserializer.name}(value as ${response.definition.success}))`
-        : `.then(${dateDeserializer.name})`;
+      return getBareMutatorDateTransform(response, dateDeserializer, isHook);
     }
     const head = isHook
       ? `.then((value) => {\n    const res = value as ${fetchResponseType};`

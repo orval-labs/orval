@@ -972,6 +972,8 @@ const toNdJsonStream = <T>(
       const decoder = new TextDecoder();
       let pending: string[] = [];
       let separator = '\n';
+      let depth = 0;
+      let scanned = 0;
       let isDone = false;
       try {
         while (!isDone) {
@@ -988,21 +990,32 @@ const toNdJsonStream = <T>(
           for (const end of lines) {
             const line = [...pending, end].join('');
             pending = [];
+            depth = 0;
+            scanned = 0;
             if (line.trim()) yield parseLine(line);
           }
           if (rest) pending.push(rest);
           // The next 0x1E can be long in coming, so a record that a newline
-          // completes is yielded without waiting for it.
+          // completes is yielded without waiting for it. A JSON string has no
+          // raw newline, so the brackets of each new part can be counted
+          // apart, which parses a record of many lines only once.
           if (separator === '\x1e' && rest.endsWith('\n')) {
-            const record = pending.join('');
-            let isComplete = true;
-            try {
-              JSON.parse(record);
-            } catch {
-              isComplete = false;
+            const part = pending.slice(scanned).join('');
+            scanned = pending.length;
+            let isString = false;
+            for (const token of part.match(/\\.|["[\]{}]/g) ?? []) {
+              if (token === '"') isString = !isString;
+              else if (!isString && token.length === 1) {
+                depth += token === '{' || token === '[' ? 1 : -1;
+              }
             }
-            pending = isComplete ? [] : [record];
-            if (isComplete) yield parseLine(record);
+            if (depth <= 0) {
+              const record = pending.join('');
+              pending = [];
+              depth = 0;
+              scanned = 0;
+              if (record.trim()) yield parseLine(record);
+            }
           }
         }
         const line = pending.join('');

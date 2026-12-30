@@ -1198,6 +1198,23 @@ export const getEnvelopeDataCondition = (response: GetterResponse) => {
 };
 
 /**
+ * Converts what a mutator without a response envelope resolves to. For JSON
+ * declared beside ndjson that can be the unread `Response` of the stream, whose
+ * properties must not be converted.
+ */
+export const getBareMutatorDateTransform = (
+  response: GetterResponse,
+  { name }: GeneratedDateDeserializer,
+  isHook = false,
+) => {
+  const converted = `${name}(value as ${response.definition.success})`;
+  if (getNdJsonMode(response) === 'mixed') {
+    return `.then((value) => value instanceof globalThis.Response ? value : ${converted})`;
+  }
+  return isHook ? `.then((value) => ${converted})` : `.then(${name})`;
+};
+
+/**
  * Where a mutator's response envelope `res` takes the converted body. The
  * envelopes of several responses form a union, whose own `data` accepts only
  * what every one of them does.
