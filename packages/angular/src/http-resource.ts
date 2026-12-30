@@ -105,6 +105,7 @@ import {
 import { logger } from './logger';
 import {
   getHttpClientResponseSchemas,
+  getTypeNameFromOriginalSchema,
   getOutputImports,
   resolveValidatableSchema,
   withDefaultSuccess,
@@ -598,6 +599,20 @@ const getJsonDeserializerGroups = (
   if (!hasSeveralContentTypes(verbOption)) return [];
 
   const { success } = verbOption.response.types;
+  const flattenedSuccess = success.flatMap((type) => [
+    type,
+    ...(type.additionalRepresentations ?? []).map((representation) => ({
+      ...type,
+      ...representation,
+      key: type.key,
+      value:
+        (representation as { value?: string }).value ??
+        getTypeNameFromOriginalSchema(
+          representation.originalSchema,
+          type.value,
+        ),
+    })),
+  ]);
   const { deserializer } = getDateHelperNames(verbOption.operationName);
   const takenNames = getReservedNames(verbOption, route);
   const groups = new Map<
@@ -607,7 +622,7 @@ const getJsonDeserializerGroups = (
   for (const contentType of getUniqueContentTypes(verbOption.response)) {
     if (!isJsonContentType(contentType)) continue;
 
-    const successTypes = success.filter(
+    const successTypes = flattenedSuccess.filter(
       (type) => type.contentType === contentType,
     );
     const key = JSON.stringify(
@@ -1192,7 +1207,22 @@ const getResourceValueTypes = (
 
   // A referenced response without content has no Accept overload and cannot
   // serve as the fallback for a declared media type.
-  const branches = response.types.success.filter((type) => type.contentType);
+  const branches = response.types.success.flatMap((type) =>
+    [
+      type,
+      ...(type.additionalRepresentations ?? []).map((representation) => ({
+        ...type,
+        ...representation,
+        key: type.key,
+        value:
+          (representation as { value?: string }).value ??
+          getTypeNameFromOriginalSchema(
+            representation.originalSchema,
+            type.value,
+          ),
+      })),
+    ].filter((entry) => entry.contentType),
+  );
   const responseSchemaImports = getHttpResourceResponseImports(response);
   const overall = [
     ...new Set(

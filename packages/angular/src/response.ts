@@ -48,15 +48,72 @@ export const resolveValidatableSchema = (
   return array && { ...array, importNames: array.elementNames };
 };
 
+export const getTypeNameFromOriginalSchema = (
+  schema: unknown,
+  fallback = 'unknown',
+): string => {
+  if (!schema || typeof schema !== 'object') return fallback;
+  const ref = (schema as { $ref?: unknown }).$ref;
+  if (typeof ref === 'string') {
+    const name = ref.split('/').pop();
+    return name || fallback;
+  }
+  const typeValue = (schema as { type?: unknown }).type;
+  const type = Array.isArray(typeValue) ? typeValue[0] : typeValue;
+  switch (type) {
+    case 'string':
+      return 'string';
+    case 'integer':
+    case 'number':
+      return 'number';
+    case 'boolean':
+      return 'boolean';
+    case 'array':
+    case 'object':
+      return 'unknown';
+    default:
+      break;
+  }
+  const constValue = (schema as { const?: unknown }).const;
+  if (constValue !== undefined) {
+    if (typeof constValue === 'string') return 'string';
+    if (typeof constValue === 'number') return 'number';
+    if (typeof constValue === 'boolean') return 'boolean';
+  }
+  const enumValues = (schema as { enum?: unknown }).enum;
+  if (Array.isArray(enumValues) && enumValues.length > 0) {
+    const types = new Set(enumValues.map((value) => typeof value));
+    if (types.size === 1) {
+      const only = [...types][0];
+      if (only === 'string') return 'string';
+      if (only === 'number') return 'number';
+      if (only === 'boolean') return 'boolean';
+    }
+  }
+  return fallback;
+};
+
 export const getJsonSuccessValues = (
   response: GeneratorVerbOptions['response'],
 ) => [
   ...new Set(
-    response.types.success
-      .filter(
-        ({ contentType }) => !!contentType && isJsonContentType(contentType),
-      )
-      .map(({ value }) => value),
+    response.types.success.flatMap((type) => {
+      const representations = [
+        type,
+        ...(type.additionalRepresentations ?? []).map((representation) => ({
+          contentType: representation.contentType,
+          value: getTypeNameFromOriginalSchema(
+            representation.originalSchema,
+            type.value,
+          ),
+        })),
+      ];
+      return representations
+        .filter(
+          ({ contentType }) => !!contentType && isJsonContentType(contentType),
+        )
+        .map(({ value }) => value);
+    }),
   ),
 ];
 

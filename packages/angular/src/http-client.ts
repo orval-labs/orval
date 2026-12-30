@@ -65,6 +65,7 @@ import { logger } from './logger';
 import {
   getHttpClientResponseSchemas,
   getJsonSuccessValues,
+  getTypeNameFromOriginalSchema,
   resolveValidatableSchema,
   withDefaultSuccess,
 } from './response';
@@ -418,7 +419,19 @@ export const getAcceptHelperName = (typeName: string) =>
 export const getUniqueContentTypes = (
   response: GeneratorVerbOptions['response'],
 ) => {
-  const successTypes = response.types.success;
+  // Count each `additionalRepresentations` entry as its own content type, so a
+  // referenced response that declares several media types is treated as
+  // multi-content even when the representations are not separate success
+  // entries (issue #5053).
+  const successTypes = response.types.success.flatMap((type) => [
+    type,
+    ...(type.additionalRepresentations ?? []).map((representation) => ({
+      ...type,
+      ...representation,
+      key: type.key,
+      value: (representation as { value?: string }).value ?? type.value,
+    })),
+  ]);
   const getContentTypes = (types: typeof successTypes) => [
     ...new Set(types.map((t) => t.contentType).filter(Boolean)),
   ];
@@ -829,12 +842,26 @@ export const generateHttpClientImplementation = (
       : getQueryParamsEncoding(queryParams, 'params');
     let mutatorResponseType: string | undefined;
     if (mutatorAcceptTypeName) {
-      const hasMutatorTextSuccess = response.types.success.some(
+      const mutatorSuccessTypes = response.types.success.flatMap((type) => [
+        type,
+        ...(type.additionalRepresentations ?? []).map((representation) => ({
+          ...type,
+          ...representation,
+          key: type.key,
+          value:
+            (representation as { value?: string }).value ??
+            getTypeNameFromOriginalSchema(
+              representation.originalSchema,
+              type.value,
+            ),
+        })),
+      ]);
+      const hasMutatorTextSuccess = mutatorSuccessTypes.some(
         ({ contentType, value }) =>
           !!contentType &&
           (isTextContentType(contentType) || value === 'string'),
       );
-      const hasMutatorBlobSuccess = response.types.success.some(
+      const hasMutatorBlobSuccess = mutatorSuccessTypes.some(
         ({ contentType }) =>
           !!contentType &&
           !isJsonContentType((contentType.split(';')[0] ?? '').trim()) &&
@@ -1152,11 +1179,28 @@ export const generateHttpClientImplementation = (
     });
   }
 
-  const textSuccessTypes = successTypes.filter(
+  // Flatten `additionalRepresentations` so a referenced response's further
+  // media types feed the text/blob branches and the per-content-type overloads
+  // (issue #5053).
+  const flattenedSuccessTypes = successTypes.flatMap((type) => [
+    type,
+    ...(type.additionalRepresentations ?? []).map((representation) => ({
+      ...type,
+      ...representation,
+      key: type.key,
+      value:
+        (representation as { value?: string }).value ??
+        getTypeNameFromOriginalSchema(
+          representation.originalSchema,
+          type.value,
+        ),
+    })),
+  ]);
+  const textSuccessTypes = flattenedSuccessTypes.filter(
     ({ contentType, value }) =>
       !!contentType && (isTextContentType(contentType) || value === 'string'),
   );
-  const blobSuccessTypes = successTypes.filter(
+  const blobSuccessTypes = flattenedSuccessTypes.filter(
     ({ contentType }) =>
       !!contentType &&
       !isJsonContentType(contentType) &&
@@ -1231,7 +1275,7 @@ export const generateHttpClientImplementation = (
     const optionalNonBodyPart = optionalNonBodyProps
       .map((p) => p.definition)
       .join(',\n    ');
-    const branchOverloads = successTypes
+    const branchOverloads = flattenedSuccessTypes
       .filter(({ contentType }) => !!contentType)
       .map(({ contentType, value }) => {
         const returnType = getGeneratedResponseType(
