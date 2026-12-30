@@ -29,7 +29,15 @@ import {
 import { getCombinedEnumValue, hasEnumMetadata, getEnumMembers } from './enum';
 import { getAliasedImports, getImportAliasForRefOrValue } from './imports';
 import { getKey, getStringLiteralTypeUnion } from './keys';
-import { type FormDataContext, isClosedEmptyObjectSchema } from './object';
+import {
+  type FormDataContext,
+  getNullableObjectMember,
+  isClosedEmptyObjectSchema,
+} from './object';
+import {
+  getPropertyNamingConvention,
+  getRenamedPropertyKeys,
+} from './property-renames';
 import { getRefInfo, isComponentRef } from './ref';
 import { getScalar } from './scalar';
 
@@ -588,6 +596,111 @@ function collectDeepPropertyKeys(
   return keys;
 }
 
+/** Whether inline `allOf` members are merged into the parent's own shape. */
+function canMergeInlineAllOf(
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): boolean {
+  return (
+    !context.output.override.aliasCombinedTypes &&
+    !schema.oneOf &&
+    !schema.anyOf
+  );
+}
+
+/** Whether `getScalar` emits a scalar, array or enum, ignoring `properties`. */
+function ignoresProperties(schema: OpenApiNonBooleanSchemaObject): boolean {
+  const type = schema.type as string | string[] | undefined;
+  const types = [type ?? (schema.items ? 'array' : [])]
+    .flat()
+    .filter((member) => member !== 'null');
+  return (
+    Boolean(schema.enum) || (types.length > 0 && !types.includes('object'))
+  );
+}
+
+/**
+ * The names that `required` keys have in the emitted types. Each composed
+ * schema renames its own properties under `namingConvention.properties`, so
+ * take the names from the schemas that declare the key.
+ */
+function getEmittedPropertyNames(
+  keys: string[],
+  schemas: (OpenApiSchemaObject | OpenApiReferenceObject | undefined)[],
+  context: ContextSpec,
+): string[] {
+  const convention = getPropertyNamingConvention(context.output);
+  if (!convention) {
+    return keys;
+  }
+  const names = new Map(keys.map((key) => [key, new Set<string>()]));
+  const seenRefs = new Set<string>();
+  const unionMembers: (OpenApiSchemaObject | OpenApiReferenceObject)[] = [];
+  // Keys named by a declaration outside every union. A union branch may spell
+  // such a key differently, but that name is not in `keyof` of the whole type.
+  let settled = new Set<string>();
+  const visit = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  ): void => {
+    if (schema === undefined || isBooleanJsonSchema(schema)) {
+      return;
+    }
+    if (!isInlineSchema(schema)) {
+      visit(derefComponentSchema(schema.$ref, context, seenRefs));
+      return;
+    }
+    if (ignoresProperties(schema)) {
+      return;
+    }
+    // A type array such as `['string', 'object']` is emitted as a union.
+    const types = [schema.type].flat().filter((type) => type !== 'null');
+    if (types.length > 1) {
+      unionMembers.push({ ...schema, type: 'object' } as OpenApiSchemaObject);
+      return;
+    }
+    const nullableObjectMember = getNullableObjectMember(schema);
+    if (nullableObjectMember) {
+      visit({
+        ...(nullableObjectMember as OpenApiNonBooleanSchemaObject),
+        enum: undefined,
+      });
+      return;
+    }
+    // Read the shape the model is generated from: merged inline members can
+    // collide, and then they keep their spec names.
+    const shape = canMergeInlineAllOf(schema, context)
+      ? normalizeAllOfSchema(schema)
+      : schema;
+    const declared = Object.keys(shape.properties ?? {});
+    const renamed = new Map(
+      getRenamedPropertyKeys(declared, convention).map(({ from, to }) => [
+        from,
+        to,
+      ]),
+    );
+    for (const key of declared) {
+      if (!settled.has(key)) {
+        names.get(key)?.add(renamed.get(key) ?? key);
+      }
+    }
+    unionMembers.push(...(shape.oneOf ?? []), ...(shape.anyOf ?? []));
+    for (const member of shape.allOf ?? []) {
+      visit(member);
+    }
+  };
+  for (const schema of schemas) {
+    visit(schema);
+  }
+  settled = new Set(keys.filter((key) => names.get(key)?.size));
+  // The queue grows while it is walked when unions are nested.
+  for (const member of unionMembers) {
+    visit(member);
+  }
+  return unique(
+    [...names].flatMap(([key, found]) => (found.size > 0 ? [...found] : [key])),
+  );
+}
+
 interface CombineValuesOptions {
   resolvedData: CombinedData;
   resolvedValue?: ScalarValue;
@@ -719,15 +832,23 @@ function combineValues({
       unresolvedRequiredProperties.filter((prop) =>
         pickableNonNullParentProperties.includes(prop),
       );
+    const getRequiredKeyUnion = (keys: string[]) =>
+      getStringLiteralTypeUnion(
+        getEmittedPropertyNames(
+          keys,
+          [parentSchema, ...resolvedData.originalSchema],
+          context,
+        ),
+      );
     let result = joined;
     if (pickableRequiredProperties.length > 0) {
-      result = `${result} & Required<Pick<${joined}, ${getStringLiteralTypeUnion(pickableRequiredProperties)}>>`;
+      result = `${result} & Required<Pick<${joined}, ${getRequiredKeyUnion(pickableRequiredProperties)}>>`;
     }
     if (unresolvedRequiredProperties.length > 0) {
-      result = `${result} & Required<Pick<${joined}, Extract<keyof (${joined}), ${getStringLiteralTypeUnion(unresolvedRequiredProperties)}>>>`;
+      result = `${result} & Required<Pick<${joined}, Extract<keyof (${joined}), ${getRequiredKeyUnion(unresolvedRequiredProperties)}>>>`;
     }
     if (nullableParentRequiredProperties.length > 0) {
-      result = `${result} & (Required<Pick<NonNullable<${joined}>, ${getStringLiteralTypeUnion(nullableParentRequiredProperties)}>> | null)`;
+      result = `${result} & (Required<Pick<NonNullable<${joined}>, ${getRequiredKeyUnion(nullableParentRequiredProperties)}>> | null)`;
     }
     if (
       pickableRequiredProperties.length > 0 ||
@@ -811,15 +932,10 @@ export function combineSchemas({
 
   // Normalize allOf schemas by merging inline objects into parent (fixes #2458)
   // Only applies when: using allOf, not in v7 compat mode, no sibling oneOf/anyOf
-  const canMergeInlineAllOf =
-    separator === 'allOf' &&
-    !context.output.override.aliasCombinedTypes &&
-    !schema.oneOf &&
-    !schema.anyOf;
-
-  const normalizedSchema = canMergeInlineAllOf
-    ? normalizeAllOfSchema(schema)
-    : schema;
+  const normalizedSchema =
+    separator === 'allOf' && canMergeInlineAllOf(schema, context)
+      ? normalizeAllOfSchema(schema)
+      : schema;
 
   // Bridge assertions: AnyOtherAttribute infects all schema property access
   const items = normalizedSchema[separator] ?? [];
