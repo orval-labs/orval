@@ -52,7 +52,12 @@ function encodeDatePathParameter(
   visit(param.originalSchema);
   if (!formats.size || encoders.size > 1) return param;
 
-  const encoder = [...encoders].at(0);
+  // An encoder of `date` alone would drop the time of a `date-time` member.
+  const encoder =
+    formats.has('date-time') &&
+    !getFormatTypeConfig('date-time', override)?.encode
+      ? undefined
+      : [...encoders].at(0);
   // A configured encoder can have the same name as the callback's parameter.
   let name = 'value';
   while (encoder?.includes(name)) name = `_${name}`;

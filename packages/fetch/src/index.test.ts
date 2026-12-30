@@ -3437,6 +3437,19 @@ describe.each([
     expect(urlBuilder).not.toContain('.toISOString()');
   });
 
+  it.each([
+    { anyOf: [dateSchema, timestampSchema] },
+    { anyOf: [timestampSchema, dateSchema] },
+  ])('keeps the time when only `date` has an encoder', (schema) => {
+    const context = makeContext([], true);
+    context.output.override.formatType = {
+      date: { type: 'Date', encode: 'formatDay' },
+    };
+    const code = implementation(schema, context);
+    expect(code).toContain('value.toISOString()');
+    expect(code).not.toContain('formatDay(');
+  });
+
   it('formats a date enum', () => {
     expect(
       implementation({ ...dateSchema, enum: ['2024-05-06', '2024-05-07'] }),
