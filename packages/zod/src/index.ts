@@ -510,23 +510,24 @@ const removeDirectionalProperties = (
       const kept = members.filter(
         (member: OpenApiSchemaObject) => !isEmptiedBy(member, flag),
       );
-      // A dropped member can still require properties that another member
-      // declares. `required` means the same next to `allOf`, so keep it here.
-      const carriedRequired =
+      // A dropped member still constrains the value: it can require properties
+      // that another member declares, and its `type` can rule out null.
+      // `required` means the same next to `allOf`, so it is kept here, and null
+      // is taken out of the types of the members that are kept.
+      const dropped =
         kept.length > 0
-          ? members
-              .filter((member: OpenApiSchemaObject) =>
-                isEmptiedBy(member, flag),
-              )
-              .flatMap((member: OpenApiSchemaObject) =>
-                typeof member === 'boolean'
-                  ? []
-                  : (member.required ?? []).filter(
-                      (name: string) =>
-                        !Object.hasOwn(member.properties ?? {}, name),
-                    ),
-              )
+          ? members.filter(
+              (
+                member: OpenApiSchemaObject,
+              ): member is OpenApiNonBooleanSchemaObject =>
+                typeof member !== 'boolean' && isEmptiedBy(member, flag),
+            )
           : [];
+      const carriedRequired = dropped.flatMap((member) =>
+        (member.required ?? []).filter(
+          (name: string) => !Object.hasOwn(member.properties ?? {}, name),
+        ),
+      );
       if (carriedRequired.length > 0) {
         result.required = [
           ...new Set([
@@ -535,13 +536,24 @@ const removeDirectionalProperties = (
           ]),
         ];
       }
+      const excludesNull = dropped.some(
+        ({ type }) =>
+          type !== undefined &&
+          type !== 'null' &&
+          !(Array.isArray(type) && type.includes('null')),
+      );
       result[key] =
         kept.length > 0
-          ? kept.map((member: OpenApiSchemaObject) =>
-              typeof member === 'boolean'
-                ? member
-                : removeDirectionalProperties(member, flag, true),
-            )
+          ? kept.map((member: OpenApiSchemaObject) => {
+              if (typeof member === 'boolean') return member;
+              const filtered = removeDirectionalProperties(member, flag, true);
+              const nonNull = Array.isArray(filtered.type)
+                ? filtered.type.filter((type: string) => type !== 'null')
+                : [];
+              return excludesNull && nonNull.length > 0
+                ? { ...filtered, type: nonNull }
+                : filtered;
+            })
           : [
               removeDirectionalProperties(
                 members[0] as OpenApiSchemaObject,

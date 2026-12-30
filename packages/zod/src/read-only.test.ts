@@ -183,6 +183,19 @@ describe('readOnly properties in request bodies', () => {
     expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
   });
 
+  it('keeps rejecting null when an allOf member whose properties are all readOnly is dropped', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        allReadOnly,
+        { type: ['object', 'null'], properties: { name: { type: 'string' } } },
+      ],
+    });
+    const [body] = validators(implementation);
+
+    expect(body.safeParse(null).success).toBe(false);
+    expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
+  });
+
   it('keeps an anyOf branch whose properties are all readOnly closed', async () => {
     const { implementation } = await generate(
       {
@@ -316,6 +329,22 @@ describe('writeOnly properties in responses', () => {
     const [, response] = validators(implementation);
 
     expect(response.safeParse({}).success).toBe(false);
+    expect(response.safeParse({ name: 'Ann' }).success).toBe(true);
+  });
+
+  it('keeps rejecting null when an allOf member whose properties are all writeOnly is dropped', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        {
+          type: 'object',
+          properties: { password: { type: 'string', writeOnly: true } },
+        },
+        { type: ['object', 'null'], properties: { name: { type: 'string' } } },
+      ],
+    });
+    const [, response] = validators(implementation);
+
+    expect(response.safeParse(null).success).toBe(false);
     expect(response.safeParse({ name: 'Ann' }).success).toBe(true);
   });
 
