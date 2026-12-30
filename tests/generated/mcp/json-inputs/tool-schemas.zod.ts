@@ -29,20 +29,16 @@ const __orvalDecodeAllOf = <Parts extends zod.ZodType[]>(
     value !== null &&
     [Object.prototype, null].includes(Object.getPrototypeOf(value));
 
-  const isBlob = (value: unknown) =>
-    typeof globalThis.Blob === 'function' && value instanceof globalThis.Blob;
+  const isDecoded = (value: unknown) => value instanceof Date;
   const isDecodedFrom = (text: unknown, value: unknown) =>
     typeof text === 'string' &&
-    (value instanceof Date
-      ? value.getTime() === new Date(text).getTime()
-      : isBlob(value));
+    value instanceof Date &&
+    value.getTime() === new Date(text).getTime();
   const isSame = (left: unknown, right: unknown) =>
     Object.is(left, right) ||
     (left instanceof Date &&
       right instanceof Date &&
-      left.getTime() === right.getTime()) ||
-    // Only the same base64 string gives both parts a `Blob`.
-    (isBlob(left) && isBlob(right));
+      left.getTime() === right.getTime());
 
   // A value that one part decoded wins from the string that another part kept.
   const mergeDecoded = (
@@ -72,11 +68,12 @@ const __orvalDecodeAllOf = <Parts extends zod.ZodType[]>(
       }
       return Object.fromEntries(merged);
     }
-    if (isSame(left, right) || right === input) return left;
-    if (left === input) return right;
-    // The input does not hold a default, or a renamed key under its new name.
+    if (isSame(left, right)) return left;
     if (isDecodedFrom(left, right)) return right;
     if (isDecodedFrom(right, left)) return left;
+    // Another string was decoded, from a key that gets the name of this one.
+    if (left === input && !isDecoded(right)) return right;
+    if (right === input && !isDecoded(left)) return left;
     addIssue('Intersection results could not be merged', path);
     return left;
   };

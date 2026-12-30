@@ -125,11 +125,11 @@ import {
   getBlobFunctions,
   type GetCircularDefinition,
   getComponentInput,
+  getItemContext,
   getPropertyContext,
   isObjectFunction,
   isUnionFunction,
   type NamedRefArgs,
-  renderDecodeTransform,
   someEntry,
 } from './json-input';
 import { logger } from './logger';
@@ -147,8 +147,10 @@ import {
 } from './unsupported';
 import {
   isWireStep,
+  renderDecode,
   renderDecodeAllOf,
   toOpenDefinition,
+  toPartStep,
   toWireDefinition,
 } from './zod-intersection-workaround';
 
@@ -3194,7 +3196,7 @@ export const generateZodValidationSchemaDefinition = (
                 const itemPath = joinPath(path, `prefixItems[${idx}]`);
                 return generateZodValidationSchemaDefinition(
                   dereference(item, context, itemPath),
-                  context,
+                  getItemContext(context, schema.items, item),
                   camel(`${name}-${idx}-item`),
                   strict,
                   isZodV4,
@@ -3221,7 +3223,7 @@ export const generateZodValidationSchemaDefinition = (
                 'rest',
                 generateZodValidationSchemaDefinition(
                   schema.items as OpenApiSchemaObject | undefined,
-                  context,
+                  getItemContext(context, schema.items),
                   camel(`${name}-item`),
                   strict,
                   isZodV4,
@@ -3284,7 +3286,7 @@ export const generateZodValidationSchemaDefinition = (
           generateZodValidationSchemaDefinition(
             // An omitted `items` allows any item, like `items: true`.
             schema.items ?? true,
-            context,
+            getItemContext(context, schema.items),
             camel(`${name}-item`),
             strict,
             isZodV4,
@@ -3499,7 +3501,7 @@ export const generateZodValidationSchemaDefinition = (
           }
         }
 
-        const propertyContext = getPropertyContext(context);
+        const additionalContext = getPropertyContext(context);
         const hasProperties = !!schema.properties;
         const properties = schema.properties ?? {};
         const hasDefinedProperties = Object.keys(properties).length > 0;
@@ -3551,7 +3553,10 @@ export const generateZodValidationSchemaDefinition = (
                   rules?.propertyOverrides?.[key] ??
                   generateZodValidationSchemaDefinition(
                     properties[key] as OpenApiSchemaObject | undefined,
-                    propertyContext,
+                    getPropertyContext(context, {
+                      key,
+                      schema: properties[key],
+                    }),
                     camel(`${name}-${key}`),
                     strict,
                     isZodV4,
@@ -3577,7 +3582,7 @@ export const generateZodValidationSchemaDefinition = (
               'catchall',
               generateZodValidationSchemaDefinition(
                 additionalPropertiesSchema,
-                propertyContext,
+                additionalContext,
                 camel(`${name}-additional-properties`),
                 strict,
                 isZodV4,
@@ -3634,7 +3639,7 @@ export const generateZodValidationSchemaDefinition = (
               isBoolean(schema.additionalProperties)
                 ? {}
                 : (schema.additionalProperties as OpenApiSchemaObject),
-              propertyContext,
+              additionalContext,
               name,
               strict,
               isZodV4,
@@ -5545,15 +5550,13 @@ export const parseZodValidationSchemaDefinition = (
   // Shorter tuple alternatives reuse validators from the same prefix.
   const appendedConsts = new Set<string>();
   const usedRefs = new Set<string>();
-  const renderNamedRef = ({
-    name,
-    circularRef,
-    required = [],
-    input,
-    step,
-  }: NamedRefArgs) => {
+  // Whether the current schema is a part that `splitDecodingAllOf` made.
+  let isPart = step === 'open' || step === 'part';
+  const renderNamedRef = (ref: NamedRefArgs) => {
+    const { name, circularRef, required = [], input } = ref;
     const render = context.circularRefs?.render;
     if (render && circularRef) {
+      const step = isPart ? toPartStep(ref) : ref.step;
       return render(circularRef, required, input, step);
     }
     usedRefs.add(name);
@@ -5710,12 +5713,15 @@ export const parseZodValidationSchemaDefinition = (
       }
       parts = parts.map(toOpenDefinition);
     }
+    const isNested = isPart;
+    isPart = true;
     const rendered = parts.map((part) => {
       appendConsts(part.consts);
       if (variant === 'mini') return renderMiniDefinition(part, fieldPath).expr;
       const value = parsePropertyChain(part.functions, fieldPath);
       return `${value.startsWith('.') ? 'zod' : ''}${value}`;
     });
+    isPart = isNested;
     return {
       definition: toWire(allOf),
       transform: renderDecodeAllOf(rendered),
@@ -6208,7 +6214,7 @@ ${Object.entries(objectArgs)
       }
 
       if (fn === 'decode') {
-        const transform = renderDecodeTransform(args as DecodeArgs);
+        const transform = renderDecode(args as DecodeArgs, isPart);
         current = {
           expr: zodMiniCall(
             'pipe',
@@ -6698,7 +6704,7 @@ ${Object.entries(objectArgs)
     }
 
     if (fn === 'decode') {
-      return `.transform(${renderDecodeTransform(args as DecodeArgs)})`;
+      return `.transform(${renderDecode(args as DecodeArgs, isPart)})`;
     }
 
     if (fn === 'passthrough') {
@@ -7043,7 +7049,7 @@ export const generateFormDataZodSchema = (
   }
 
   const formContext: ContextSpec = context.jsonInput
-    ? { ...context, jsonInput: 'form' }
+    ? { ...context, jsonInput: 'form', formEncoding: encoding }
     : context;
 
   // Precompute file type overrides for top-level properties only

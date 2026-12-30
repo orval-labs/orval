@@ -7,9 +7,17 @@ import {
   type DecodeStep,
   FormDataArrayHandling,
   getGlobalTypeNames,
+  isEffectivelyArraySchema,
+  isEffectivelyObjectSchema,
+  isJsonContainerSchema,
+  isJsonMediaType,
   isObject,
   type JsonInputContext,
+  type OpenApiReferenceObject,
+  type OpenApiSchemaObject,
+  resolveRef,
   unique,
+  unwrapNullableSchema,
 } from '@orval/core';
 
 import type { ZodValidationSchemaDefinition } from '.';
@@ -33,11 +41,6 @@ export interface NamedRefArgs {
   input?: JsonInputContext;
   step?: DecodeStep;
 }
-
-export const renderDecodeTransform = ({
-  type,
-  transform = `(value) => value as unknown as ${type}`,
-}: DecodeArgs): string => transform;
 
 /** Checks for a `Blob`, which a JSON input holds as base64. */
 export const getBlobFunctions = (
@@ -67,16 +70,38 @@ const explodesParts = (context: ContextSpec): boolean =>
   context.output.override.formData.arrayHandling ===
   FormDataArrayHandling.EXPLODE;
 
-/** The context for the values of an object. */
-export const getPropertyContext = (context: ContextSpec): ContextSpec => {
+type Schema = OpenApiSchemaObject | OpenApiReferenceObject;
+
+/** The schema as the form-data code of the client sees it. */
+const resolvePart = (schema: Schema, context: ContextSpec) =>
+  unwrapNullableSchema(
+    resolveRef<OpenApiSchemaObject>(schema as OpenApiReferenceObject, context)
+      .schema,
+    context,
+  );
+
+/**
+ * The context for a property of an object, or for the additional properties if
+ * `property` is left out.
+ */
+export const getPropertyContext = (
+  context: ContextSpec,
+  property?: { key: string; schema: Schema },
+): ContextSpec => {
   switch (context.jsonInput) {
     case 'form': {
-      return { ...context, jsonInput: 'part' };
+      const contentType =
+        property && context.formEncoding?.[property.key]?.contentType;
+      const isJson =
+        !!contentType &&
+        isJsonMediaType(contentType) &&
+        isJsonContainerSchema(resolvePart(property.schema, context), context);
+      return { ...context, jsonInput: isJson ? 'json' : 'part' };
     }
     case 'part': {
       // An object is one part, sent as JSON, unless `explode` gives each of its
-      // properties a part.
-      return explodesParts(context)
+      // declared properties a part.
+      return property && explodesParts(context)
         ? context
         : { ...context, jsonInput: 'json' };
     }
@@ -84,6 +109,29 @@ export const getPropertyContext = (context: ContextSpec): ContextSpec => {
       return context;
     }
   }
+};
+
+/**
+ * The context for a value of an array. The client gives each value a part, which
+ * is JSON for a nested array. It decides that for all values by the type of
+ * `items`, so also for those of `prefixItems`.
+ */
+export const getItemContext = (
+  context: ContextSpec,
+  items: Schema | undefined,
+  item = items,
+): ContextSpec => {
+  if (context.jsonInput !== 'part') return context;
+  const isArray = (schema: Schema | undefined) =>
+    isObject(schema) &&
+    isEffectivelyArraySchema(resolvePart(schema, context), context);
+  const isJsonObject =
+    isObject(items) &&
+    !explodesParts(context) &&
+    isEffectivelyObjectSchema(resolvePart(items, context), context);
+  return isJsonObject || isArray(items) || isArray(item)
+    ? { ...context, jsonInput: 'json' }
+    : context;
 };
 
 /**
@@ -95,13 +143,17 @@ export const getComponentInput = (
   { ref, parents, property }: CircularRef,
   context: ContextSpec,
 ): JsonInputContext => {
-  const { jsonInput, explodedRefs = [] } = context;
-  if (jsonInput === 'json' || !explodesParts(context)) return { jsonInput };
+  const { jsonInput, explodedRefs = [], formEncoding } = context;
+  const input: JsonInputContext = {
+    jsonInput,
+    ...(jsonInput === 'form' && formEncoding && { formEncoding }),
+  };
+  if (jsonInput === 'json' || !explodesParts(context)) return input;
   const above = [...explodedRefs, ...parents];
-  if (property) return { jsonInput, explodedRefs: unique(above) };
+  if (property) return { ...input, explodedRefs: unique(above) };
   return above.includes(ref)
     ? { jsonInput: 'json' }
-    : { jsonInput, explodedRefs: unique([...above, ref]) };
+    : { ...input, explodedRefs: unique([...above, ref]) };
 };
 
 // A discriminated union has the property after the name of its keyword.

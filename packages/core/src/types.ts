@@ -2541,7 +2541,10 @@ export interface ImportOpenApi {
 }
 
 /** How the client sends a component, see `ContextSpec.jsonInput`. */
-export type JsonInputContext = Pick<ContextSpec, 'jsonInput' | 'explodedRefs'>;
+export type JsonInputContext = Pick<
+  ContextSpec,
+  'jsonInput' | 'explodedRefs' | 'formEncoding'
+>;
 
 /**
  * The form of a schema that `@orval/zod` renders for an `allOf` that decodes a
@@ -2551,8 +2554,9 @@ export type JsonInputContext = Pick<ContextSpec, 'jsonInput' | 'explodedRefs'>;
  * - `open` decodes, and with the `strict` option drops the undeclared keys of
  *   an object, as another part can declare them.
  * - `openWire` is the `wire` form of `open`.
+ * - `part` decodes, and records the base64 of each `Blob`, as `open` does.
  */
-export type DecodeStep = 'wire' | 'open' | 'openWire';
+export type DecodeStep = 'wire' | 'open' | 'openWire' | 'part';
 
 /** A reference to a component that is part of a cycle. */
 export interface CircularRefTarget {
@@ -2648,6 +2652,8 @@ export interface ContextSpec {
    * with `formData.arrayHandling: 'explode'`. See `jsonInput`.
    */
   explodedRefs?: readonly string[];
+  /** The `encoding` of a multipart form, by property. See `jsonInput`. */
+  formEncoding?: Readonly<Record<string, { contentType?: string }>>;
   /**
    * Set by `@orval/mock` while generating per-operation mock output so
    * file-scoped helpers (e.g. array-item factory dedup) can distinguish

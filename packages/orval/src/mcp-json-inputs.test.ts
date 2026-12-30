@@ -72,6 +72,7 @@ const specOf = (
   bodies: Record<string, object>,
   schemas: Record<string, object> = {},
   contentType = 'application/json',
+  encoding?: Record<string, { contentType: string }>,
 ) => ({
   openapi: '3.1.0',
   info: { title: 'Bodies', version: '1.0.0' },
@@ -83,7 +84,9 @@ const specOf = (
           operationId,
           requestBody: {
             required: true,
-            content: { [contentType]: { schema } },
+            content: {
+              [contentType]: { schema, ...(encoding && { encoding }) },
+            },
           },
           responses: { 204: { description: 'ok' } },
         },
@@ -1250,11 +1253,21 @@ describe('mcp inputs that JSON cannot hold (#5111)', () => {
       directory: string,
       bodies: Record<string, object>,
       contentType?: string,
+      {
+        schemas = {},
+        ...options
+      }: OutputOptions['override'] & { schemas?: Record<string, object> } = {},
     ) => {
       await generateServer(
         `${directory}-${name}`,
-        { useDates: true, ...override },
-        { target: specOf(bodies, {}, contentType) },
+        {
+          useDates: true,
+          ...options,
+          zod: { ...override?.zod, ...options.zod } as NonNullable<
+            OutputOptions['override']
+          >['zod'],
+        },
+        { target: specOf(bodies, schemas, contentType) },
       );
       const file = `${directory}-${name}/tool-schemas.zod.ts`;
       expect(check([file])).toEqual([]);
@@ -1340,7 +1353,280 @@ describe('mcp inputs that JSON cannot hold (#5111)', () => {
       });
       expect(await bytes(bodyParams.file)).toEqual([0, 255, 128]);
     });
+
+    it('reject different files for one renamed key', async () => {
+      const file = { type: 'string', format: 'binary' };
+      const allOf = (left: object, right: object) => ({
+        allOf: [objectOf(left), objectOf(right)],
+      });
+      const schemas = await loadParts(
+        'files',
+        {
+          files: allOf({ 'file-name': file }, { file_name: file }),
+          textFirst: allOf({ 'file-name': text }, { file_name: file }),
+          textLast: allOf({ 'file-name': file }, { file_name: text }),
+          sameKey: allOf({ 'file-name': file }, { 'file-name': file }),
+        },
+        'multipart/form-data',
+        { namingConvention: { properties: 'camelCase' } },
+      );
+      const parse = (schema: string, bodyParams: object) =>
+        schemas[`${schema}Input`].safeParse({ bodyParams });
+
+      for (const schema of ['Files', 'TextFirst', 'TextLast']) {
+        for (const other of ['bbbb', 'aaaaaaaa']) {
+          expect(
+            parse(schema, { 'file-name': 'aaaa', file_name: other }),
+          ).toMatchObject({
+            success: false,
+            error: {
+              issues: [
+                {
+                  message: 'Intersection results could not be merged',
+                  path: ['bodyParams', 'fileName'],
+                },
+              ],
+            },
+          });
+        }
+        const { bodyParams } = schemas[`${schema}Input`].parse({
+          bodyParams: { 'file-name': BYTES, file_name: BYTES },
+        });
+        expect(await bytes(bodyParams.fileName)).toEqual([0, 255, 128]);
+      }
+      const { bodyParams } = schemas.SameKeyInput.parse({
+        bodyParams: { 'file-name': BYTES },
+      });
+      expect(await bytes(bodyParams.fileName)).toEqual([0, 255, 128]);
+    });
+
+    it('reject a renamed key that differs from one with its new name', async () => {
+      const file = { type: 'string', format: 'binary' };
+      const parts = {
+        file: [objectOf({ myFile: text }), objectOf({ 'my-file': file })],
+        day: [objectOf({ myDay: text }), objectOf({ 'my-day': DAY })],
+      };
+      const schemas = await loadParts(
+        'taken',
+        {
+          file: { allOf: parts.file },
+          fileReversed: { allOf: parts.file.toReversed() },
+          day: { allOf: parts.day },
+          dayReversed: { allOf: parts.day.toReversed() },
+        },
+        'multipart/form-data',
+        { namingConvention: { properties: 'camelCase' } },
+      );
+      const conflictAt = (key: string) => ({
+        success: false,
+        error: {
+          issues: [
+            {
+              message: 'Intersection results could not be merged',
+              path: ['bodyParams', key],
+            },
+          ],
+        },
+      });
+
+      for (const schema of [schemas.FileInput, schemas.FileReversedInput]) {
+        expect(
+          schema.safeParse({
+            bodyParams: { myFile: 'AAAA', 'my-file': BYTES },
+          }),
+        ).toMatchObject(conflictAt('myFile'));
+        const { bodyParams } = schema.parse({
+          bodyParams: { myFile: BYTES, 'my-file': BYTES },
+        });
+        expect(await bytes(bodyParams.myFile)).toEqual([0, 255, 128]);
+      }
+      for (const schema of [schemas.DayInput, schemas.DayReversedInput]) {
+        expect(
+          schema.safeParse({
+            bodyParams: { myDay: '2024-01-01', 'my-day': '2024-09-09' },
+          }),
+        ).toMatchObject(conflictAt('myDay'));
+        expect(
+          schema.parse({ bodyParams: { myDay: day, 'my-day': day } })
+            .bodyParams,
+        ).toMatchObject({ myDay: date });
+      }
+    });
+
+    it.each([false, true])(
+      'merge the files of a union and a recursive schema, with strict %s',
+      async (strict) => {
+        const file = { type: 'string', format: 'binary' };
+        const tree = { $ref: '#/components/schemas/Tree' };
+        const properties = {
+          choice: { anyOf: [file, { type: 'integer' }] },
+          tree,
+          treeOrText: { anyOf: [tree, { type: 'integer' }] },
+        };
+        const { SendInput } = await loadParts(
+          `tree-${strict}`,
+          {
+            send: {
+              allOf: [
+                objectOf({ ...properties, note: { ...text, minLength: 1 } }),
+                {
+                  anyOf: [
+                    objectOf({ ...properties, note: text }),
+                    { type: 'string' },
+                  ],
+                },
+              ],
+            },
+          },
+          'multipart/form-data',
+          {
+            schemas: { Tree: objectOf({ file, child: tree }) },
+            formData: { arrayHandling: 'explode' },
+            zod: { strict: { body: strict } },
+          },
+        );
+
+        const { bodyParams } = SendInput.parse({
+          bodyParams: {
+            choice: BYTES,
+            tree: { file: BYTES, child: { file: HELLO } },
+            treeOrText: { file: BYTES },
+            note: 'a',
+          },
+        });
+        const { choice, tree: decoded, treeOrText } = bodyParams;
+        for (const value of [
+          choice,
+          (decoded as { file: unknown }).file,
+          (treeOrText as { file: unknown }).file,
+        ]) {
+          expect(await bytes(value)).toEqual([0, 255, 128]);
+        }
+        expect(decoded).toMatchObject({ child: { file: HELLO } });
+      },
+    );
   });
+
+  // The client writes these values with `JSON.stringify`, in which a `Blob`
+  // would become `{}`.
+  it.each<[string, OutputOptions['override'], string]>([
+    ['default', {}, ''],
+    ['explode', { formData: { arrayHandling: 'explode' } }, '[0]'],
+  ])(
+    'keeps the base64 of a file that multipart sends inside JSON with %s',
+    async (name, override, index) => {
+      const file = { type: 'string', format: 'binary' };
+      const files = { type: 'array', items: file };
+      const listOf = (items: object) => ({ type: 'array', items });
+      const FILES = { $ref: '#/components/schemas/Files' };
+      const encoded = objectOf({
+        encodedFiles: files,
+        details: { $ref: '#/components/schemas/Details' },
+      });
+      const directory = `inside-json-${name}`;
+      await generateServer(directory, override, {
+        target: specOf(
+          {
+            send: objectOf({
+              files,
+              nested: listOf(files),
+              nullable: listOf({ anyOf: [FILES, { type: 'null' }] }),
+              tuple: { type: 'array', prefixItems: [file], items: files },
+              maps: listOf({ type: 'object', additionalProperties: file }),
+              ...encoded.properties,
+            }),
+            sendAll: { allOf: [encoded, objectOf({ note: file })] },
+            sendTree: {
+              allOf: [
+                { $ref: '#/components/schemas/Tree' },
+                objectOf({ note: file }),
+              ],
+            },
+          },
+          {
+            Files: files,
+            Details: objectOf({ file }),
+            Tree: objectOf({
+              ...encoded.properties,
+              child: { $ref: '#/components/schemas/Tree' },
+            }),
+          },
+          'multipart/form-data',
+          {
+            encodedFiles: { contentType: 'application/json' },
+            details: { contentType: 'application/vnd.api+json' },
+          },
+        ),
+      });
+      const schemas = (await load(
+        root,
+        directory,
+        'tool-schemas.zod.ts',
+      )) as Schemas;
+      const client = (await load(root, directory, 'http-client.ts')) as Record<
+        string,
+        (body: unknown) => Promise<unknown>
+      >;
+      const send = async (operation: string, input: object) => {
+        const fetchMock = vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(new Response(null, { status: 204 }));
+        vi.stubGlobal('fetch', fetchMock);
+        const schema = `${operation[0].toUpperCase()}${operation.slice(1)}Input`;
+        const { bodyParams } = schemas[schema].parse({ bodyParams: input });
+        await client[operation](bodyParams);
+        vi.unstubAllGlobals();
+        const form = fetchMock.mock.calls[0]?.[1]?.body as FormData;
+        return async (key: string) => {
+          const part = form.get(key);
+          return JSON.parse(
+            part instanceof Blob ? await part.text() : String(part),
+          ) as unknown;
+        };
+      };
+
+      const input = {
+        files: [BYTES],
+        nested: [[BYTES, HELLO]],
+        nullable: [[BYTES]],
+        tuple: [HELLO, [BYTES]],
+        maps: [{ any: BYTES }],
+      };
+      const encodedInput = { encodedFiles: [BYTES], details: { file: BYTES } };
+      const part = await send('send', { ...input, ...encodedInput });
+      const partOfAll = await send('sendAll', encodedInput);
+      const partOfTree = await send('sendTree', encodedInput);
+      expect({
+        nested: await part(`nested${index}`),
+        nullable: await part(`nullable${index}`),
+        tuple: await part(`tuple${index}`),
+        maps: await part(`maps${index}`),
+        encodedFiles: await part('encodedFiles'),
+        details: await part('details'),
+        encodedFilesOfAll: await partOfAll('encodedFiles'),
+        detailsOfAll: await partOfAll('details'),
+        encodedFilesOfTree: await partOfTree('encodedFiles'),
+        detailsOfTree: await partOfTree('details'),
+      }).toEqual({
+        nested: [BYTES, HELLO],
+        nullable: [BYTES],
+        tuple: HELLO,
+        maps: { any: BYTES },
+        encodedFiles: [BYTES],
+        details: { file: BYTES },
+        encodedFilesOfAll: [BYTES],
+        detailsOfAll: { file: BYTES },
+        encodedFilesOfTree: [BYTES],
+        detailsOfTree: { file: BYTES },
+      });
+
+      // The client gives each file of a plain list its own part.
+      const { bodyParams } = schemas.SendInput.parse({ bodyParams: input });
+      expect(await bytes((bodyParams.files as unknown[])[0])).toEqual([
+        0, 255, 128,
+      ]);
+    },
+  );
 
   it('decodes nested parts that `explode` sends on their own', async () => {
     await generateServer('explode', {

@@ -18,6 +18,7 @@ import type { DecodeStep, ZodVariantOption } from '@orval/core';
 import type { ZodValidationSchemaDefinition } from '.';
 import { getZodTypeName } from './compatible-v4';
 import {
+  type DecodeArgs,
   isUnionFunction,
   mapDefinitions,
   type NamedRefArgs,
@@ -27,6 +28,25 @@ import {
 // The names of operations and models never start with `__`, and the file can hold
 // both.
 const DECODE_ALL_OF = '__orvalDecodeAllOf';
+const DECODE_BLOB = '__orvalDecodeBlob';
+
+/**
+ * The function that decodes a string. In a part of a decoding `allOf`, a `Blob`
+ * is decoded with a helper that also records its base64, as two `Blob`s cannot be
+ * compared without reading them.
+ */
+export const renderDecode = (
+  { type, transform }: DecodeArgs,
+  isPart: boolean,
+): string => {
+  if (!transform) return `(value) => value as unknown as ${type}`;
+  return isPart && type !== 'Date' ? DECODE_BLOB : transform;
+};
+
+/** The step for a circular ref in a part of a decoding `allOf`. */
+export const toPartStep = ({ input, step }: NamedRefArgs) =>
+  // JSON holds no `Blob`.
+  step ?? (input?.jsonInput === 'json' ? undefined : 'part');
 
 /** The function that decodes a checked value with each of the rendered `parts`. */
 export const renderDecodeAllOf = (parts: readonly string[]): string =>
@@ -43,8 +63,24 @@ export const getDecodeAllOfHelper = (
   if (!implementation.includes(`${DECODE_ALL_OF}(`)) return '';
   const isMini = variant === 'mini';
   const zodType = `zod.${getZodTypeName(variant)}`;
+  const hasBlobs = implementation.includes(DECODE_BLOB);
+  const blobHelper = `// The base64 that each \`Blob\` in a part of an \`allOf\` comes from.
+const __orvalBlobSources = new WeakMap<object, string>();
 
-  return `type __OrvalAllOfOutput<Parts> = Parts extends [
+const __orvalGetBase64 = (value: unknown) =>
+  typeof value === 'object' && value !== null
+    ? __orvalBlobSources.get(value)
+    : undefined;
+
+const ${DECODE_BLOB} = (value: string) => {
+  const blob = new globalThis.Blob([zod.util.base64ToUint8Array(value)]);
+  __orvalBlobSources.set(blob, value);
+  return blob;
+};
+
+`;
+
+  return `${hasBlobs ? blobHelper : ''}type __OrvalAllOfOutput<Parts> = Parts extends [
   infer Part extends ${zodType},
   ...infer Rest,
 ]
@@ -65,20 +101,22 @@ const ${DECODE_ALL_OF} = <Parts extends ${zodType}[]>(
     value !== null &&
     [Object.prototype, null].includes(Object.getPrototypeOf(value));
 
-  const isBlob = (value: unknown) =>
-    typeof globalThis.Blob === 'function' && value instanceof globalThis.Blob;
+  const isDecoded = (value: unknown) =>
+    value instanceof Date${
+      hasBlobs ? ' || __orvalGetBase64(value) !== undefined' : ''
+    };
   const isDecodedFrom = (text: unknown, value: unknown) =>
     typeof text === 'string' &&
-    (value instanceof Date
-      ? value.getTime() === new Date(text).getTime()
-      : isBlob(value));
+    ((value instanceof Date && value.getTime() === new Date(text).getTime())${
+      hasBlobs ? ' || __orvalGetBase64(value) === text' : ''
+    });
   const isSame = (left: unknown, right: unknown) =>
     Object.is(left, right) ||
     (left instanceof Date &&
       right instanceof Date &&
-      left.getTime() === right.getTime()) ||
-    // Only the same base64 string gives both parts a \`Blob\`.
-    (isBlob(left) && isBlob(right));
+      left.getTime() === right.getTime())${
+        hasBlobs ? ' || isDecodedFrom(__orvalGetBase64(left), right)' : ''
+      };
 
   // A value that one part decoded wins from the string that another part kept.
   const mergeDecoded = (
@@ -108,11 +146,12 @@ const ${DECODE_ALL_OF} = <Parts extends ${zodType}[]>(
       }
       return Object.fromEntries(merged);
     }
-    if (isSame(left, right) || right === input) return left;
-    if (left === input) return right;
-    // The input does not hold a default, or a renamed key under its new name.
+    if (isSame(left, right)) return left;
     if (isDecodedFrom(left, right)) return right;
     if (isDecodedFrom(right, left)) return left;
+    // Another string was decoded, from a key that gets the name of this one.
+    if (left === input && !isDecoded(right)) return right;
+    if (right === input && !isDecoded(left)) return left;
     addIssue('Intersection results could not be merged', path);
     return left;
   };
