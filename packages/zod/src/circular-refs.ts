@@ -430,6 +430,7 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
   return createMarker(new CircularRef(ref, siblings, undefined, parents), {
     default: base.default,
     readOnly: base.readOnly,
+    writeOnly: base.writeOnly,
     ...node,
   });
 };
@@ -437,12 +438,18 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
 // Whoever holds the ref reads the annotations, so they stay next to it.
 const createMarker = (
   circularRef: CircularRef,
-  { default: defaultValue, readOnly, description }: Record<string, unknown>,
+  {
+    default: defaultValue,
+    readOnly,
+    writeOnly,
+    description,
+  }: Record<string, unknown>,
 ) =>
   ({
     [CIRCULAR_REF]: circularRef,
     ...(defaultValue !== undefined && { default: defaultValue }),
     ...(readOnly === true && { readOnly }),
+    ...(writeOnly === true && { writeOnly }),
     ...(typeof description === 'string' && { description }),
   }) as OpenApiNonBooleanSchemaObject;
 

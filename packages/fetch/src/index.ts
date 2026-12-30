@@ -93,9 +93,12 @@ import {
   formatSseDataParseMode,
   getSseDataParseMode,
   getSseNoContentMatch,
+  getSseYieldType,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getBareMutatorDateTransform,
   getEnvelopeContentTypeArgument,
+  getEnvelopeDataCondition,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
   getStreamEventValidation,
@@ -659,6 +662,8 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const hasMixedErrorContentTypes = errorHasJson && errorHasNonJson;
   const errorAlwaysJson =
     errorContentTypes.length === 0 || (errorHasJson && !errorHasNonJson);
+  const getYieldType = (dataType: string, status?: string) =>
+    getSseYieldType(dataType, { response, override }, context, status);
   const sseBareResultType = (() => {
     if (!isEventStream) return '';
     const streamItemTypes = [
@@ -677,13 +682,13 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     ];
     const parts = [
       ...(streamItemTypes.length > 0
-        ? [`AsyncIterable<${streamItemTypes.join(' | ')}>`]
+        ? [`AsyncIterable<${getYieldType(streamItemTypes.join(' | '))}>`]
         : []),
       ...nonStreamTypes,
     ];
     return parts.length > 0
       ? parts.join(' | ')
-      : `AsyncIterable<${response.definition.success || 'unknown'}>`;
+      : `AsyncIterable<${getYieldType(response.definition.success || 'unknown')}>`;
   })();
   const responseTypeName = fetchResponseTypeName(
     override.fetch.includeHttpResponseReturnType,
@@ -819,7 +824,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
       : isEventStream &&
           isSuccessEntry &&
           isContentTypeEventStream(r.contentType)
-        ? `stream: AsyncIterable<${dataType}>`
+        ? `stream: AsyncIterable<${getYieldType(dataType, r.key)}>`
         : `data: ${!isEventStream && isContentTypeNdJson(r.contentType) ? 'string' : dataType}`
   }
   ${readonly}status: ${statusType}
@@ -1359,9 +1364,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : 'return data'
   }
 `;
-  // Each yielded SSE value is the decoded `data:` payload, so the event schema
-  // (`schema` or `itemSchema`) is read as the payload type, not as the
-  // `{ data, event, id, retry }` envelope.
+  // The event schema (`schema` or `itemSchema`) is read as the type of the
+  // decoded `data:` payload, not as the `{ data, event, id, retry }` envelope.
   const sseEventTypes = [
     ...new Set(
       response.types.success
@@ -1469,6 +1473,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         ),
       })}`
     : undefined;
+  const isFullSseEvent = override.fetch.sseEvent === 'full';
   // Positional arguments after the SSE options; trailing defaults are dropped.
   const sseExtraArgs = [
     fetchReviver ? fetchReviver.name : 'undefined',
@@ -1479,6 +1484,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     // `useDatesTransform` / `formatType` decode each event's data.
     validateStreamEvent ??
       (isEventStream && dateDeserializer ? dateDeserializer.name : 'undefined'),
+    isFullSseEvent ? 'true' : 'undefined',
   ];
   while (sseExtraArgs.at(-1) === 'undefined') sseExtraArgs.pop();
   const sseExtraArgsStr =
@@ -1511,7 +1517,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const sseFetchCall = mutator ? sseFetchName : fetchFnCall;
   const sseFetchResponseImplementation = `${sseMutatorFetchDeclaration}const ${sseUrlName} = ${getUrlFnName}(${getUrlFnProperties});
   ${sseRequestInitDecl}const res = await ${isRequestOptions ? `${sseCall}.connect(${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${sseRetryOptionsName})` : `${sseFetchCall}(${sseUrlName}, ${sseTransportInitName})`};
-  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${isRequestOptions ? sseRetryOptionsName : 'undefined'}${sseExtraArgsStr});
+  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}${isFullSseEvent ? `, ${getYieldType(sseEventType)}` : ''}>(res, ${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${isRequestOptions ? sseRetryOptionsName : 'undefined'}${sseExtraArgsStr});
   ${
     override.fetch.includeHttpResponseReturnType
       ? `return { status: res.status, stream: ${sseStreamName}, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`
@@ -1640,16 +1646,14 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const mutatorResponseTransform = (isHook: boolean) => {
     if (!dateDeserializer) return '';
     if (!override.fetch.includeHttpResponseReturnType) {
-      return isHook
-        ? `.then((value) => ${dateDeserializer.name}(value as ${response.definition.success}))`
-        : `.then(${dateDeserializer.name})`;
+      return getBareMutatorDateTransform(response, dateDeserializer, isHook);
     }
     const head = isHook
       ? `.then((value) => {\n    const res = value as ${fetchResponseType};`
       : '.then((res) => {';
     const dataTarget = getEnvelopeDataTarget(response, override.useReadonly);
     return `${head}
-    if (${successStatusCondition}) {
+    if (${getEnvelopeDataCondition(response)}) {
       ${dataTarget} = ${dateDeserializer.name}(res.data as ${response.definition.success}${getEnvelopeContentTypeArgument(dateDeserializer, override)});
     }
     return res;

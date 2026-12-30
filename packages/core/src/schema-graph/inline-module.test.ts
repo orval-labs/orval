@@ -345,9 +345,73 @@ describe('stripComments with template expressions', () => {
     ['a negation in a spread', '({ ...!/[`]/.test(v) })'],
     ['a negation after for await', 'for await (v of w)!/[`]/.test(v)'],
     ['a negation after of', 'for (v of!/[`]/.test(v)) w()'],
+    ['of in a for head', 'for (const x of /["]/.source) { Foo(); }'],
+    ['of after a loop variable named of', 'for (of of /["]/.source) {}'],
     ['an arrow', '() => /[`]/.test(v)'],
   ])('reads a slash after %s as a regular expression', (_, expression) => {
     const code = `${expression}; use('encode', Signal);`;
+    const stripped = stripComments(code, { keepTemplateExpressions: true });
+    expect(stripped).toContain('Signal');
+    expect(stripped).not.toContain('encode');
+  });
+
+  // A slash after an identifier named `of` divides, unless `of` is the
+  // keyword of a for head. Read as a regex, it would swallow the comment
+  // opener and leave the comment text visible.
+  it.each([
+    ['an identifier named of', 'const a = of / 2;'],
+    ['a member named of', 'const a = x.of / 2;'],
+    ['of starting a classic for head', 'for (of / 2;;) { break; }'],
+    [
+      'an identifier named of after the loop separator',
+      'for (const x of of / 2 ? [1] : []) { Foo(x); }',
+    ],
+    [
+      'an identifier named of after a for-in separator',
+      'for (const x in of / 2 ? [1] : []) { Foo(x); }',
+    ],
+  ])('reads a slash after %s as a division', (_, expression) => {
+    const code = `${expression} /* encode */ use(Signal);`;
+    const stripped = stripComments(code, { keepTemplateExpressions: true });
+    expect(stripped).toContain('Signal');
+    expect(stripped).not.toContain('encode');
+  });
+
+  it.each([
+    [
+      'a const loop variable named of',
+      'for (const of of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a let loop variable named of',
+      'for (let of of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a var loop variable named of',
+      'for (var of of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a loop variable named using',
+      'for (using of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'an await using loop variable named of',
+      'for (await using of of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a member named const',
+      'for (obj.const of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a member named let',
+      'for (obj.let of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a member named var',
+      'for (obj.var of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+  ])('keeps references after %s', (_, expression) => {
+    const code = `${expression} /* encode */`;
     const stripped = stripComments(code, { keepTemplateExpressions: true });
     expect(stripped).toContain('Signal');
     expect(stripped).not.toContain('encode');

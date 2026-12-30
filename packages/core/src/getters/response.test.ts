@@ -768,4 +768,49 @@ describe('getResponse', () => {
       ]);
     });
   });
+
+  it('stops on allOf cycles through a bound generic alias for text responses', () => {
+    const cycleContext: ContextSpec = {
+      ...context,
+      spec: {
+        ...context.spec,
+        components: {
+          ...context.spec.components,
+          schemas: {
+            ...context.spec.components?.schemas,
+            Template: {
+              $defs: { item: { $dynamicAnchor: 'item', not: {} } },
+              allOf: [{ $ref: '#/components/schemas/Alias' }],
+            },
+            Alias: {
+              $ref: '#/components/schemas/Template',
+              $defs: {
+                item: {
+                  $dynamicAnchor: 'item',
+                  $ref: '#/components/schemas/Pet',
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const result = getResponse({
+      responses: {
+        '200': {
+          description: 'Text',
+          content: {
+            'text/plain': {
+              schema: { $ref: '#/components/schemas/Template' },
+            },
+          },
+        },
+      },
+      operationName: 'getCycleText',
+      context: cycleContext,
+    });
+
+    expect(result.isBlob).toBe(false);
+  });
 });
