@@ -305,6 +305,48 @@ describe('generateFetchExtraFiles', () => {
     expect(fetch.mock.calls[0]?.[1].body).toBe('{"id":1,"tags":[{"id":2}]}');
   });
 
+  it('omits the JSON Content-Type when an optional body is omitted', async () => {
+    const [runtimeFile] = await extraFiles();
+    const exports: {
+      execute?: (args: Record<string, unknown>) => Promise<unknown>;
+    } = {};
+    runInNewContext(toCommonJsScript(runtimeFile.content), {
+      exports,
+      URLSearchParams,
+      Headers,
+      Date,
+    });
+
+    const fetch = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(new Response(null, { status: 204 })),
+    );
+    await exports.execute?.({
+      url: '/documents',
+      method: 'DELETE',
+      body: undefined,
+      contentType: 'application/json',
+      options: { fetch },
+    });
+    expect(
+      new Request('https://example.com', fetch.mock.calls[0]?.[1]).headers.get(
+        'content-type',
+      ),
+    ).toBeNull();
+
+    await exports.execute?.({
+      url: '/documents',
+      method: 'POST',
+      body: { ids: [1, 2] },
+      contentType: 'application/json',
+      options: { fetch },
+    });
+    const sent = fetch.mock.calls[1]?.[1] as RequestInit;
+    expect(
+      new Request('https://example.com', sent).headers.get('content-type'),
+    ).toBe('application/json');
+    expect(sent.body).toBe('{"ids":[1,2]}');
+  });
+
   it('wires a global mutator through the client config', async () => {
     const files = await extraFiles({
       mutator: { name: 'customFetch', default: false },

@@ -1346,6 +1346,92 @@ ${generateRequestFunction(verb, makeOptions(context))}
   );
 });
 
+describe('inline optional JSON bodies (#5183)', () => {
+  it.each([true, false])(
+    'omits Content-Type when the body is omitted (requestOptions: %s)',
+    async (requestOptions) => {
+      const context = makeContext();
+      context.output.override.components.requestBodies.suffix = 'Body';
+      const body = getBody({
+        operationName: 'listPets',
+        context,
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  ids: { type: 'array', items: { type: 'integer' } },
+                },
+              },
+            },
+          },
+        },
+      });
+      const verb = makeVerbOptions({
+        verb: Verbs.DELETE,
+        body,
+        props: getProps({
+          body,
+          params: [],
+          operationName: 'listPets',
+          context,
+        }),
+        override: {
+          requestOptions,
+          fetch: { includeHttpResponseReturnType: true },
+        },
+      });
+      const source = `
+type Pet = { name?: string };
+${body.schemas.map((schema) => schema.model).join('\n')}
+${generateRequestFunction(verb, makeOptions(context))}
+`;
+      expect(
+        typeCheckFiles({ '/json-body.ts': source }, [
+          'lib.es2022.d.ts',
+          'lib.dom.d.ts',
+          'lib.dom.iterable.d.ts',
+        ]),
+      ).toEqual([]);
+
+      const requests: RequestInit[] = [];
+      const fetch = (_url: string, options: RequestInit) => {
+        requests.push(options);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      };
+      const listPets = runInNewContext(
+        `${toCommonJsScript(source)}; listPets`,
+        { exports: {}, fetch, Headers },
+      ) as (
+        body?: { ids?: number[] },
+        options?: RequestInit,
+      ) => Promise<unknown>;
+
+      await listPets();
+      const omitted = new Request('https://example.com', requests[0]);
+      expect(omitted.headers.get('content-type')).toBeNull();
+      expect(requests[0].body).toBeUndefined();
+
+      if (requestOptions) {
+        await listPets(undefined, {
+          headers: { 'Content-Type': 'application/vnd.test+json' },
+        });
+        expect(
+          new Request('https://example.com', requests[1]).headers.get(
+            'content-type',
+          ),
+        ).toBe('application/vnd.test+json');
+      }
+
+      await listPets({ ids: [1, 2] });
+      const sent = new Request('https://example.com', requests.at(-1));
+      expect(sent.headers.get('content-type')).toBe('application/json');
+      expect(requests.at(-1)?.body).toBe('{"ids":[1,2]}');
+    },
+  );
+});
+
 describe('inline optional form mutator types (#4507)', () => {
   it.each([
     ['multipart/form-data', false, true, true],

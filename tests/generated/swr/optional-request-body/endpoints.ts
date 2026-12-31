@@ -71,7 +71,11 @@ export const createPets = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(requiredPetBodyBody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(requiredPetBodyBody),
@@ -143,7 +147,11 @@ export const updatePets = async (
     ...options,
     method: 'PUT',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(optionalPetBodyBody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(optionalPetBodyBody),
@@ -215,7 +223,9 @@ export const createCookies = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(cookie === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(cookie),
@@ -289,7 +299,9 @@ export const updateCookies = async (
     ...options,
     method: 'PUT',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(cookie === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(cookie),

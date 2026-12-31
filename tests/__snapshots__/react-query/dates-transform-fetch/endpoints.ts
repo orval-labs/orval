@@ -1859,7 +1859,11 @@ export const updateAppointmentReminder = async (
     ...options,
     method: 'PATCH',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(reminderUpdate === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(

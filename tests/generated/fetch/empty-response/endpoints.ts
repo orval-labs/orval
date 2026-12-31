@@ -66,7 +66,7 @@ export const add = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      form === undefined ? {} : { 'Content-Type': 'application/json' },
       options?.headers,
     ),
     body: JSON.stringify(form),

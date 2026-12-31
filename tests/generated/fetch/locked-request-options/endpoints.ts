@@ -108,7 +108,11 @@ export const createPet = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(createPetBody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
       { 'X-Tenant': 'acme' },
     ),

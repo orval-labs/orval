@@ -150,7 +150,7 @@ const JSON_REQUEST_HEADERS = "{ 'Content-Type': 'application/json' }";
 // assembled. Match a standalone marker line so JSDoc text is left intact.
 const FETCH_JSON_OPTIONS_REFERENCE = '\0orval:fetch-json-options:';
 const FETCH_JSON_OPTIONS_CANDIDATE = new RegExp(
-  `\n([ \t]*)${FETCH_JSON_OPTIONS_REFERENCE}([A-Z]+):([$\\w]+)\0(?=\n)`,
+  `\n([ \t]*)${FETCH_JSON_OPTIONS_REFERENCE}([A-Z]+):([01]):([$\\w]+)\0(?=\n)`,
   'g',
 );
 
@@ -979,10 +979,14 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         )
       : [];
 
+  const defaultContentType =
+    body.contentType && !isFormDataContentType(body.contentType)
+      ? body.isOptional
+        ? `...(${body.implementation} === undefined ? {} : { 'Content-Type': '${jsStringLiteralEscape(body.contentType)}' })`
+        : `'Content-Type': '${jsStringLiteralEscape(body.contentType)}'`
+      : undefined;
   const defaultHeaders = [
-    ...(body.contentType && !isFormDataContentType(body.contentType)
-      ? [`'Content-Type': '${jsStringLiteralEscape(body.contentType)}'`]
-      : []),
+    ...(defaultContentType ? [defaultContentType] : []),
     ...(isNdJson && response.contentTypes.length === 1
       ? [`Accept: '${jsStringLiteralEscape(response.contentTypes[0])}'`]
       : isEventStream
@@ -1001,7 +1005,11 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     // A `Blob` brings its own type
     ...(nonBlobBody?.contentType
       ? [
-          `${getRawBodyCheck(body.implementation, nonBlobBody, context)} ? {} : { 'Content-Type': '${jsStringLiteralEscape(nonBlobBody.contentType)}' }`,
+          `${
+            body.isOptional
+              ? `(${body.implementation} === undefined || ${getRawBodyCheck(body.implementation, nonBlobBody, context)})`
+              : getRawBodyCheck(body.implementation, nonBlobBody, context)
+          } ? {} : { 'Content-Type': '${jsStringLiteralEscape(nonBlobBody.contentType)}' }`,
         ]
       : []),
     ...(overrideHeaders.length > 0 ? [`{ ${overrideHeaders.join(',')} }`] : []),
@@ -1205,6 +1213,10 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : schemaValueRef;
   // Both operation modes assemble the header from a tag but write one request
   // per file. Only mark an initializer that can share a helper in its module.
+  const optionalJsonHeaders =
+    body.isOptional && body.contentType === 'application/json'
+      ? `{ ...(${body.implementation} === undefined ? {} : ${JSON_REQUEST_HEADERS}) }`
+      : undefined;
   const canShareJsonRequestOptions =
     hoistHeadersHelper &&
     !isKyHttpClient &&
@@ -1217,7 +1229,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     !lockedFetchOptions &&
     !lockedFetchHeaders &&
     headerSources.length === 1 &&
-    headerSources[0] === JSON_REQUEST_HEADERS &&
+    (headerSources[0] === JSON_REQUEST_HEADERS ||
+      headerSources[0] === optionalJsonHeaders) &&
     bodyEncoding === 'json' &&
     requestBodyParams &&
     /^[$\w]+$/.test(requestBodyParams) &&
@@ -1228,7 +1241,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       withSchema && includeZodSchema ? `schema: ${mutatorSchemaRef}` : '';
 
     const requestProperties = canShareJsonRequestOptions
-      ? `${FETCH_JSON_OPTIONS_REFERENCE}${verb.toUpperCase()}:${requestBodyParams}\0`
+      ? `${FETCH_JSON_OPTIONS_REFERENCE}${verb.toUpperCase()}:${body.isOptional ? '1' : '0'}:${requestBodyParams}\0`
       : `${fetchMethodOption}${fetchHeadersOption ? ',' : ''}
     ${fetchHeadersOption}${fetchBodyOption ? ',' : ''}
     ${fetchBodyOption}${fetchSchemaOption ? `,\n    ${fetchSchemaOption}` : ''}${lockedFetchOptions ? `,\n    ${lockedFetchOptions}` : ''}`;
@@ -2062,8 +2075,10 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
     ? output.override.fetch.includeHttpResponseReturnType
     : needsHttpStatusCodeTypes(clientImplementation);
 
-  const jsonRequestCount =
-    clientImplementation.match(FETCH_JSON_OPTIONS_CANDIDATE)?.length ?? 0;
+  const jsonRequestCandidates = [
+    ...clientImplementation.matchAll(FETCH_JSON_OPTIONS_CANDIDATE),
+  ];
+  const jsonRequestCount = jsonRequestCandidates.length;
   const usesHeadersHelper =
     jsonRequestCount > 0 ||
     clientImplementation.includes(FETCH_HEADERS_REFERENCE);
@@ -2131,11 +2146,14 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
     jsonRequestCount > 1 && helperName
       ? getUniqueName('jsonRequestOptions', reservedNames)
       : undefined;
+  const hasOptionalJsonRequest = jsonRequestCandidates.some(
+    (match) => match[3] === '1',
+  );
   const jsonRequestOptionsHelper =
     jsonRequestOptionsName && helperName
       ? `const ${jsonRequestOptionsName} = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof ${helperName}>[number]) => ({
   method,
-  headers: ${helperName}(${JSON_REQUEST_HEADERS}, headers),
+  headers: ${helperName}(${hasOptionalJsonRequest ? 'body === undefined ? {} : ' : ''}${JSON_REQUEST_HEADERS}, headers),
   body: JSON.stringify(body${jsonReplacer}),
 });\n\n`
       : '';
@@ -2148,11 +2166,17 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
         transformed = transformed
           .replaceAll(
             FETCH_JSON_OPTIONS_CANDIDATE,
-            (_reference, indent: string, method: string, body: string) =>
+            (
+              _reference,
+              indent: string,
+              method: string,
+              optional: string,
+              body: string,
+            ) =>
               jsonRequestOptionsName
                 ? `\n${indent}...${jsonRequestOptionsName}('${method}', ${body}, options?.headers)`
                 : `\n${indent}method: '${method}',
-${indent}headers: ${helperName}(${JSON_REQUEST_HEADERS}, options?.headers),
+${indent}headers: ${helperName}(${optional === '1' ? `${body} === undefined ? {} : ${JSON_REQUEST_HEADERS}` : JSON_REQUEST_HEADERS}, options?.headers),
 ${indent}body: JSON.stringify(${body}${jsonReplacer})`,
           )
           .replaceAll(FETCH_HEADERS_REFERENCE, `${helperName}(`);

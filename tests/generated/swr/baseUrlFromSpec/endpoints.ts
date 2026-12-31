@@ -72,7 +72,11 @@ export const createPet = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(requiredPetBodyBody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(requiredPetBodyBody),

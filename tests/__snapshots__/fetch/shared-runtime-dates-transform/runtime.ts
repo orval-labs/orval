@@ -1143,12 +1143,15 @@ export const prepareRequest = <Options extends object = CallOptions>(
     onDisconnect: _onDisconnect,
     ...options
   } = callOptions;
+  const body = encodeRequestBody(args);
   const init: RequestInit = {
     ...options,
     method: args.method,
     headers: getHeaders(
       {
-        ...(args.contentType && args.contentType !== 'multipart/form-data'
+        ...(body !== undefined &&
+        args.contentType &&
+        args.contentType !== 'multipart/form-data'
           ? { 'Content-Type': args.contentType }
           : {}),
         ...(args.accept ? { Accept: args.accept } : {}),
@@ -1157,7 +1160,6 @@ export const prepareRequest = <Options extends object = CallOptions>(
       callOptions.headers,
     ),
   };
-  const body = encodeRequestBody(args);
   if (body === undefined) delete init.body;
   else init.body = body;
 

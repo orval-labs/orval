@@ -121,7 +121,10 @@ const jsonRequestOptions = <Method extends string>(
   headers: globalThis.Parameters<typeof getHeaders>[number],
 ) => ({
   method,
-  headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
+  headers: getHeaders(
+    body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers,
+  ),
   body: JSON.stringify(body),
 });
 
