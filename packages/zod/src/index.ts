@@ -7927,16 +7927,13 @@ export const generateFormDataZodSchema = (
           joinPath(joinPath(name, key), 'items'),
           { quiet: true },
         );
-        const itemFileType = resolvedItems
-          ? getFormDataFieldFileType(
-              resolvedItems,
-              encoding?.[key]?.contentType,
-            )
-          : undefined;
+        const itemFileType = getFormDataFieldFileType(
+          resolvedItems,
+          encoding?.[key]?.contentType,
+        );
         if (itemFileType) {
           const isRequired = schema.required?.includes(key);
-          const isNullable =
-            !!resolvedPropSchema && isSchemaNullable(resolvedPropSchema);
+          const isNullable = isSchemaNullable(resolvedPropSchema);
           const itemFileFunctions: [string, unknown][] =
             itemFileType === 'binary'
               ? getBlobFunctions(getPropertyContext(formContext))
