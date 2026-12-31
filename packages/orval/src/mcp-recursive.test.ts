@@ -49,6 +49,32 @@ const spec = {
     '/nullable': operation('saveNullable', ref('Linked')),
     '/empty-defaults': operation('saveEmptyDefaults', ref('EmptyDefaults')),
     '/empty-list': operation('saveEmptyList', ref('EmptyList')),
+    '/bound-defaults': operation('saveBoundDefaults', ref('BoundNode')),
+    '/undeclared': operation('saveUndeclared', ref('Undeclared')),
+    '/undeclared-only': operation('saveUndeclaredOnly', ref('UndeclaredOnly')),
+    '/nested-undeclared-only': operation(
+      'saveNestedUndeclaredOnly',
+      ref('NestedUndeclaredOnly'),
+    ),
+    '/inline-undeclared': operation(
+      'saveInlineUndeclared',
+      ref('InlineUndeclared'),
+    ),
+    '/composed-defaults': operation('saveComposedDefaults', ref('Composed')),
+    '/all-of-tuple': operation('saveAllOfTuple', ref('AllOfTuple')),
+    '/required-tree': operation('saveRequiredTree', ref('RequiredTree')),
+    '/required-default': operation(
+      'saveRequiredDefault',
+      ref('RequiredDefault'),
+    ),
+    '/default-node': operation('saveDefaultNode', ref('DefaultNode')),
+    '/map-node': operation('saveMapNode', ref('MapNode')),
+    '/root-record': operation('saveRootRecord', ref('RootRecord')),
+    '/rest-tuple-node': operation('saveRestTupleNode', ref('RestTupleNode')),
+    '/inline-array-node': operation(
+      'saveInlineArrayNode',
+      ref('InlineArrayNode'),
+    ),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -464,6 +490,307 @@ const spec = {
         },
       },
       EmptyList: { type: 'array', items: ref('EmptyList'), default: [] },
+      KindAnchor: {
+        $dynamicAnchor: 'kind',
+        type: 'string',
+        enum: ['a', 'b'],
+      },
+      PairAnchor: {
+        $dynamicAnchor: 'pair',
+        type: 'array',
+        prefixItems: [{ type: 'string' }, { type: 'number' }],
+      },
+      BaseNode: {
+        $dynamicAnchor: 'self',
+        type: 'object',
+        properties: {
+          kind: { $dynamicRef: '#kind' },
+          flag: { type: 'boolean', const: true },
+          pair: { $dynamicRef: '#pair' },
+          list: {
+            type: 'array',
+            items: { $dynamicRef: '#self' },
+            default: [{ kind: 'a', flag: true }],
+          },
+          pairs: {
+            type: 'array',
+            items: { $dynamicRef: '#self' },
+            default: [{ kind: 'a', flag: true, pair: ['b', 1], extra: 1 }],
+          },
+        },
+      },
+      BoundNode: { $dynamicAnchor: 'self', allOf: [ref('BaseNode')] },
+      // Its defaults set keys that no schema declares.
+      Undeclared: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['a', 'b'] },
+          flag: { type: 'boolean', const: true },
+          pair: {
+            type: 'array',
+            prefixItems: [{ type: 'string' }, { type: 'number' }],
+          },
+          config: {
+            type: 'object',
+            properties: {
+              label: { type: 'string' },
+              next: ref('Undeclared'),
+            },
+            default: { label: 'x', next: { flag: true }, extra: 1 },
+          },
+          nested: {
+            type: 'object',
+            properties: { next: ref('Undeclared') },
+            default: {
+              next: {
+                kind: 'a',
+                flag: true,
+                pair: ['b', 1],
+                extra: { more: [1] },
+              },
+              extra: 1,
+            },
+          },
+          next: {
+            ...ref('Undeclared'),
+            default: { kind: 'a', flag: true, nested: { next: {}, extra: 1 } },
+          },
+          list: {
+            type: 'array',
+            items: ref('Undeclared'),
+            // The first item sets no key of the component.
+            default: [{ extra: 1 }, { kind: 'a', flag: true, extra: 1 }],
+          },
+          pairs: {
+            type: 'array',
+            items: ref('Undeclared'),
+            default: [{ kind: 'a', flag: true, pair: ['b', 1], extra: 1 }],
+          },
+        },
+      },
+      // Reaches the recursive ref through `oneOf`, `anyOf`, and `allOf`.
+      Composed: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['a', 'b'] },
+          flag: { type: 'boolean', const: true },
+          oneOfList: {
+            type: 'array',
+            items: { oneOf: [ref('Composed'), { type: 'string' }] },
+            default: [
+              {
+                kind: 'a',
+                flag: true,
+                oneOfList: [],
+                anyOfList: [],
+                allOfList: [],
+              },
+            ],
+          },
+          anyOfList: {
+            type: 'array',
+            items: { anyOf: [ref('Composed'), { type: 'null' }] },
+            default: [
+              {
+                kind: 'a',
+                flag: true,
+                oneOfList: [],
+                anyOfList: [],
+                allOfList: [],
+              },
+            ],
+          },
+          allOfList: {
+            type: 'array',
+            items: {
+              allOf: [
+                ref('Composed'),
+                { type: 'object', properties: { tag: { type: 'string' } } },
+              ],
+            },
+            default: [
+              {
+                kind: 'a',
+                flag: true,
+                tag: 'x',
+                oneOfList: [],
+                anyOfList: [],
+                allOfList: [],
+              },
+            ],
+          },
+        },
+      },
+      // Single-item list and sibling defaults whose objects set only undeclared keys.
+      UndeclaredOnly: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['a', 'b'] },
+          list: {
+            type: 'array',
+            items: ref('UndeclaredOnly'),
+            default: [{ extra: 1 }],
+          },
+          next: {
+            ...ref('UndeclaredOnly'),
+            default: { extra: 1 },
+          },
+        },
+      },
+      // Undeclared-only defaults (top-level and nested inline) behind nested anyOf/oneOf.
+      NestedUndeclaredOnly: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['a', 'b'] },
+          child: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['a', 'b'] },
+            },
+          },
+          list: {
+            type: 'array',
+            items: {
+              anyOf: [
+                { oneOf: [ref('NestedUndeclaredOnly'), { type: 'string' }] },
+                { type: 'null' },
+              ],
+            },
+            default: [{ extra: 1 }],
+          },
+          inlineList: {
+            type: 'array',
+            items: {
+              anyOf: [
+                { oneOf: [ref('NestedUndeclaredOnly'), { type: 'string' }] },
+                { type: 'null' },
+              ],
+            },
+            default: [{ child: { extra: 1 } }],
+          },
+        },
+      },
+      // Undeclared-only default inside a nested inline object property.
+      InlineUndeclared: {
+        type: 'object',
+        properties: {
+          child: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['a', 'b'] },
+            },
+          },
+          list: {
+            type: 'array',
+            items: ref('InlineUndeclared'),
+            default: [{ child: { extra: 1 } }],
+          },
+        },
+      },
+      // Tuple behind `allOf` with `items` before `prefixItems`, and vice versa.
+      AllOfTuple: {
+        type: 'object',
+        properties: {
+          first: {
+            allOf: [
+              { type: 'array', items: {} },
+              {
+                type: 'array',
+                prefixItems: [{ type: 'string' }, { type: 'number' }],
+              },
+            ],
+          },
+          second: {
+            allOf: [
+              {
+                type: 'array',
+                prefixItems: [{ type: 'string' }, { type: 'number' }],
+              },
+              { type: 'array', items: {} },
+            ],
+          },
+          list: {
+            type: 'array',
+            items: ref('AllOfTuple'),
+            default: [{ first: ['a', 1], second: ['b', 2] }],
+          },
+        },
+      },
+      // Recursive component without defaults (verifies Zod 3 input stays strict).
+      RequiredTree: {
+        type: 'object',
+        required: ['name', 'next'],
+        properties: {
+          name: { type: 'string' },
+          next: ref('RequiredTree'),
+        },
+      },
+      // Required enum property with a default alongside a required property without one.
+      RequiredDefault: {
+        type: 'object',
+        required: ['id', 'label'],
+        properties: {
+          id: { type: 'string' },
+          label: { type: 'string', enum: ['a', 'b'], default: 'a' },
+          next: ref('RequiredDefault'),
+        },
+      },
+      // Component-level default with a required property.
+      DefaultNode: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string' },
+          children: { type: 'array', items: ref('DefaultNode') },
+        },
+        default: { id: 'root' },
+      },
+      // Component-level default referenced through `additionalProperties`.
+      MapNode: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string' },
+          children: { type: 'object', additionalProperties: ref('MapNode') },
+        },
+        default: { id: 'root' },
+      },
+      // Self-referencing root record with a default.
+      RootRecord: {
+        type: 'object',
+        additionalProperties: ref('RootRecord'),
+        default: { child: {} },
+      },
+      // Tuple with a defaulted prefix item and a rest `items` schema.
+      RestTupleNode: {
+        type: 'object',
+        properties: {
+          tuple: {
+            type: 'array',
+            prefixItems: [{ type: 'string', default: 'a' }],
+            items: { type: 'string' },
+          },
+          next: ref('RestTupleNode'),
+        },
+      },
+      // Array of inline objects mixing required and defaulted properties.
+      InlineArrayNode: {
+        type: 'object',
+        properties: {
+          children: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['id', 'label'],
+              properties: {
+                id: { type: 'string' },
+                label: { type: 'string', default: 'x' },
+              },
+            },
+          },
+          next: ref('InlineArrayNode'),
+        },
+      },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -630,22 +957,215 @@ export const NodeSchema = models;
   });
 
   // The MCP SDK does not take these schemas, so only their own module compiles.
-  it.each<[string, OutputOptions['override'], string, Record<string, unknown>]>(
-    [
-      [
-        'zod-3',
-        { zod: { version: 3 } },
-        'zod/v3',
-        // The input type of a component with a default does not fit its model.
-        { ...spec, paths: { ...spec.paths, '/empty-list': {} } },
-      ],
-      ['zod-mini', { zod: { version: 4, variant: 'mini' } }, 'zod', spec],
-    ],
-  )('compiles the schemas of %s', async (name, override, zod, target) => {
+  it.each<[string, OutputOptions['override'], string]>([
+    ['zod-3', { zod: { version: 3 } }, 'zod/v3'],
+    ['zod-mini', { zod: { version: 4, variant: 'mini' } }, 'zod'],
+  ])('compiles the schemas of %s', async (name, override, zod) => {
     const output = { override, schemas: `./${name}/models` };
-    await generateServer(name, output, target);
+    await generateServer(name, output);
 
     expect(check([`${name}/tool-schemas.zod.ts`], zod)).toEqual([]);
+  });
+
+  it('keeps declared-property validation on undeclared-only defaults and strict Zod 3 input types', async () => {
+    await generateServer('type-assertions-v3', {
+      override: { zod: { version: 3 } },
+      schemas: './type-assertions-v3/models',
+    });
+    await writeFile(
+      path.join(root, 'type-assertions-v3/check.ts'),
+      `import type * as zod from 'zod';
+import {
+  SaveDefaultNodeBody,
+  SaveEmptyListBody,
+  SaveInlineArrayNodeBody,
+  SaveInlineUndeclaredBody,
+  SaveMapNodeBody,
+  SaveNestedUndeclaredOnlyBody,
+  SaveRequiredDefaultBody,
+  SaveRequiredTreeBody,
+  SaveRestTupleNodeBody,
+  SaveRootRecordBody,
+  SaveUndeclaredOnlyBody,
+} from './tool-schemas.zod';
+
+type UndeclaredOnlyInput = zod.input<typeof SaveUndeclaredOnlyBody>;
+const validUndeclared: UndeclaredOnlyInput = { list: [{ kind: 'a' }] };
+// @ts-expect-error declared property \`kind\` must still reject invalid values
+const badUndeclared: UndeclaredOnlyInput = { list: [{ kind: 'wrong' }] };
+
+type NestedUndeclaredOnlyInput = zod.input<typeof SaveNestedUndeclaredOnlyBody>;
+const validNestedUndeclared: NestedUndeclaredOnlyInput = {
+  list: [{ kind: 'a' }, 'text', null],
+  inlineList: [{ child: { kind: 'b' } }],
+};
+// @ts-expect-error declared property \`kind\` must still reject invalid values
+const badNestedUndeclared: NestedUndeclaredOnlyInput = { list: [{ kind: 'wrong' }] };
+// @ts-expect-error nested inline property \`child.kind\` must still reject invalid values
+const badNestedInlineUndeclared: NestedUndeclaredOnlyInput = { inlineList: [{ child: { kind: 'wrong' } }] };
+
+type InlineUndeclaredInput = zod.input<typeof SaveInlineUndeclaredBody>;
+const validInlineUndeclared: InlineUndeclaredInput = {
+  list: [{ child: { kind: 'a' } }],
+};
+// @ts-expect-error declared property \`child.kind\` must still reject invalid values
+const badInlineUndeclared: InlineUndeclaredInput = { list: [{ child: { kind: 'wrong' } }] };
+
+type RequiredTreeInput = zod.input<typeof SaveRequiredTreeBody>;
+// @ts-expect-error \`next\` is required on RequiredTree
+const missingNext: RequiredTreeInput = { name: 'x' };
+// @ts-expect-error nested \`next\` requires \`name\` and \`next\`
+const emptyNext: RequiredTreeInput = { name: 'x', next: {} };
+
+type RequiredDefaultInput = zod.input<typeof SaveRequiredDefaultBody>;
+const omittedDefault: RequiredDefaultInput = { id: '1', next: { id: '2' } };
+const validEnumDefault: RequiredDefaultInput = {
+  id: '1',
+  label: 'b',
+  next: { id: '2', label: 'a' },
+};
+// @ts-expect-error \`id\` stays required
+const missingId: RequiredDefaultInput = {};
+// @ts-expect-error nested \`id\` stays required
+const missingNestedId: RequiredDefaultInput = { id: '1', next: {} };
+// @ts-expect-error defaulted enum \`label\` must reject values outside the enum
+const badEnumDefault: RequiredDefaultInput = { id: '1', next: { id: '2', label: 'bad' } };
+// @ts-expect-error component has no top-level default
+const undefinedRequiredDefault: RequiredDefaultInput = undefined;
+
+type DefaultNodeInput = zod.input<typeof SaveDefaultNodeBody>;
+const defaultNodeUndefined: DefaultNodeInput = undefined;
+const defaultNodeValid: DefaultNodeInput = {
+  id: '1',
+  children: [undefined, { id: '2' }],
+};
+// @ts-expect-error \`id\` stays required when an object is given
+const defaultNodeMissingId: DefaultNodeInput = {};
+// @ts-expect-error nested \`id\` stays required when an object is given
+const defaultNodeMissingNestedId: DefaultNodeInput = { id: '1', children: [{}] };
+
+type MapNodeInput = zod.input<typeof SaveMapNodeBody>;
+const mapNodeValid: MapNodeInput = {
+  id: '1',
+  children: { a: undefined, b: { id: '2' } },
+};
+// @ts-expect-error map value object must still satisfy required \`id\`
+const mapNodeMissingId: MapNodeInput = { id: '1', children: { a: {} } };
+
+type RootRecordInput = zod.input<typeof SaveRootRecordBody>;
+const rootRecordUndefined: RootRecordInput = undefined;
+const rootRecordValid: RootRecordInput = { a: undefined, b: { c: {} } };
+// @ts-expect-error root record must reject non-record values
+const rootRecordBad: RootRecordInput = 'nope';
+
+type RestTupleNodeInput = zod.input<typeof SaveRestTupleNodeBody>;
+const restTupleValid: RestTupleNodeInput = {
+  next: { tuple: [undefined, 'b', 'c'] },
+};
+// @ts-expect-error tuple rest element must be a string
+const restTupleBad: RestTupleNodeInput = { next: { tuple: [undefined, 123] } };
+
+type InlineArrayNodeInput = zod.input<typeof SaveInlineArrayNodeBody>;
+const inlineArrayValid: InlineArrayNodeInput = {
+  next: { children: [{ id: '1' }] },
+};
+// @ts-expect-error inline array item must keep required \`id\`
+const inlineArrayMissingId: InlineArrayNodeInput = { next: { children: [{}] } };
+
+type EmptyListInput = zod.input<typeof SaveEmptyListBody>;
+const emptyListOk: EmptyListInput = [undefined, [[]]];
+// @ts-expect-error non-array input is rejected
+const emptyListBad: EmptyListInput = 'nope';
+
+void [
+  validUndeclared,
+  badUndeclared,
+  validNestedUndeclared,
+  badNestedUndeclared,
+  badNestedInlineUndeclared,
+  validInlineUndeclared,
+  badInlineUndeclared,
+  missingNext,
+  emptyNext,
+  omittedDefault,
+  validEnumDefault,
+  missingId,
+  missingNestedId,
+  badEnumDefault,
+  undefinedRequiredDefault,
+  defaultNodeUndefined,
+  defaultNodeValid,
+  defaultNodeMissingId,
+  defaultNodeMissingNestedId,
+  mapNodeValid,
+  mapNodeMissingId,
+  rootRecordUndefined,
+  rootRecordValid,
+  rootRecordBad,
+  restTupleValid,
+  restTupleBad,
+  inlineArrayValid,
+  inlineArrayMissingId,
+  emptyListOk,
+  emptyListBad,
+];
+`,
+    );
+
+    expect(
+      check(
+        [
+          'type-assertions-v3/tool-schemas.zod.ts',
+          'type-assertions-v3/check.ts',
+        ],
+        'zod/v3',
+      ),
+    ).toEqual([]);
+
+    await generateServer('type-assertions-v4', {
+      schemas: './type-assertions-v4/models',
+    });
+    await writeFile(
+      path.join(root, 'type-assertions-v4/check.ts'),
+      `import type * as zod from 'zod';
+import {
+  SaveInlineUndeclaredBody,
+  SaveNestedUndeclaredOnlyBody,
+  SaveUndeclaredOnlyBody,
+} from './tool-schemas.zod';
+
+type UndeclaredOnlyOutput = zod.infer<typeof SaveUndeclaredOnlyBody>;
+const validList: UndeclaredOnlyOutput = { list: [{ kind: 'a' }], next: { kind: 'b' } };
+// @ts-expect-error declared property \`kind\` must still reject invalid values in list
+const badList: UndeclaredOnlyOutput = { list: [{ kind: 'wrong' }], next: {} };
+// @ts-expect-error declared property \`kind\` must still reject invalid values in next
+const badNext: UndeclaredOnlyOutput = { list: [], next: { kind: 'wrong' } };
+
+type NestedUndeclaredOnlyOutput = zod.infer<typeof SaveNestedUndeclaredOnlyBody>;
+const validNestedList: NestedUndeclaredOnlyOutput = {
+  list: [{ kind: 'a' }, 'text', null],
+  inlineList: [{ child: { kind: 'b' } }],
+};
+// @ts-expect-error declared property \`kind\` must still reject invalid values in nested union
+const badNestedList: NestedUndeclaredOnlyOutput = { list: [{ kind: 'wrong' }] };
+// @ts-expect-error declared property \`child.kind\` must still reject invalid values in nested union
+const badNestedInlineList: NestedUndeclaredOnlyOutput = { inlineList: [{ child: { kind: 'wrong' } }] };
+
+type InlineUndeclaredOutput = zod.infer<typeof SaveInlineUndeclaredBody>;
+const validInlineList: InlineUndeclaredOutput = { list: [{ child: { kind: 'a' } }] };
+// @ts-expect-error declared property \`child.kind\` must still reject invalid values
+const badInlineList: InlineUndeclaredOutput = { list: [{ child: { kind: 'wrong' } }] };
+
+void [validList, badList, badNext, validNestedList, badNestedList, badNestedInlineList, validInlineList, badInlineList];
+`,
+    );
+
+    expect(
+      check([
+        'type-assertions-v4/tool-schemas.zod.ts',
+        'type-assertions-v4/check.ts',
+      ]),
+    ).toEqual([]);
   });
 
   it.each<[string, OutputOptions]>([
@@ -659,18 +1179,25 @@ export const NodeSchema = models;
       },
     ],
   ])('compiles as the module of a spec with %s', async (_, output) => {
+    const specFile = path.join(root, 'spec.json');
+    await writeFile(specFile, JSON.stringify(spec));
     const options = await normalizeOptions(
       {
-        input: { target: spec },
-        output: { target: './module.ts', client: 'mcp', ...output },
+        input: { target: specFile },
+        output: {
+          target: './module.ts',
+          client: 'mcp',
+          contentMapper: { schemas: true, client: true },
+          ...output,
+        },
       },
       root,
     );
-    await writeFile(
-      path.join(root, 'module.ts'),
-      await generateContentMapperOutput(root, options),
-    );
+    const source = await generateContentMapperOutput(root, options);
+    await writeFile(path.join(root, 'module.ts'), source);
 
+    expect(source).toContain('createMcpServer');
+    expect(source).toContain('zod.lazy(');
     expect(check(['module.ts'])).toEqual([]);
   });
 

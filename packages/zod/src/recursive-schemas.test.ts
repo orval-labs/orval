@@ -678,6 +678,233 @@ describe.each([
     }
   });
 
+  describe('a filled default that sets a circular ref', () => {
+    const kind = { type: 'string', enum: ['a', 'b'] };
+    const flag = { type: 'boolean', const: true };
+    const pair = {
+      type: 'array',
+      prefixItems: [{ type: 'string' }, { type: 'number' }],
+    };
+    const list = (items: object, item: object) => ({
+      type: 'array',
+      items,
+      default: [item],
+    });
+    const plain = { kind: 'a', flag: true, extra: 1, list: [] };
+    const tuple = {
+      flag: true,
+      pair: ['a', 1],
+      extra: { more: [1] },
+      list: [],
+    };
+
+    it.each([
+      [
+        'a list',
+        plain,
+        'ListDefault = [{ "kind": "a" as const, "flag": true as const, "extra": 1 as const, "list": [] }];',
+      ],
+      [
+        'a list with a tuple',
+        tuple,
+        '[{ ...{ "flag": true as const, "pair": ["a" as const, 1 as const], "extra": { ...{ "more": [1 as const] } }, "list": [] } }]',
+      ],
+    ])('narrows the literals of %s', async (_, item, expected) => {
+      const components = {
+        Tree: {
+          type: 'object',
+          properties: { kind, flag, pair, list: list(ref('Tree'), item) },
+        },
+        Kind: { $dynamicAnchor: 'kind', ...kind },
+        Pair: { $dynamicAnchor: 'pair', ...pair },
+        BaseNode: {
+          $dynamicAnchor: 'self',
+          type: 'object',
+          properties: {
+            kind: { $dynamicRef: '#kind' },
+            flag,
+            pair: { $dynamicRef: '#pair' },
+            list: list({ $dynamicRef: '#self' }, item),
+          },
+        },
+        BoundNode: { $dynamicAnchor: 'self', allOf: [ref('BaseNode')] },
+      } as unknown as typeof schemas;
+
+      for (const name of ['Tree', 'BoundNode']) {
+        const { request } = await generate(name, options, true, components);
+        expect(request).toContain(expected);
+        for (const schema of await load(name, true, components)) {
+          // Zod 3 parses its defaults, which drops the undeclared keys.
+          const { extra: _extra, ...declared } = item;
+          expect(schema.safeParse({}).data).toMatchObject({ list: [declared] });
+        }
+      }
+    });
+
+    it.each([
+      [
+        'an object',
+        plain,
+        'ConfigDefault = { "next": { "kind": "a" as const, "flag": true as const, "extra": 1 as const, "list": [] }, "extra": 1 as const };',
+      ],
+      [
+        'an object with a tuple',
+        tuple,
+        '{ ...{ "next": { ...{ "flag": true as const, "pair": ["a" as const, 1 as const], "extra": { ...{ "more": [1 as const] } }, "list": [] } }, "extra": 1 as const } }',
+      ],
+    ])('narrows the literals of %s', async (_, next, expected) => {
+      const components = {
+        Tree: {
+          type: 'object',
+          properties: {
+            kind,
+            flag,
+            pair,
+            list: { type: 'array', items: ref('Tree') },
+            config: {
+              type: 'object',
+              properties: { next: ref('Tree') },
+              default: { next, extra: 1 },
+            },
+          },
+        },
+      } as unknown as typeof schemas;
+
+      const { request } = await generate('Tree', options, true, components);
+
+      expect(request).toContain(expected);
+    });
+
+    it.each<[string, (self: object) => object]>([
+      ['oneOf', (self) => ({ oneOf: [self, { type: 'string' }] })],
+      ['anyOf', (self) => ({ anyOf: [self, { type: 'null' }] })],
+      [
+        'allOf',
+        (self) => ({
+          allOf: [
+            self,
+            { type: 'object', properties: { tag: { type: 'string' } } },
+          ],
+        }),
+      ],
+    ])(
+      'narrows a filled default reaching a circular ref through %s',
+      async (_, wrap) => {
+        const components = {
+          Tree: {
+            type: 'object',
+            properties: {
+              kind,
+              flag,
+              list: list(wrap(ref('Tree')), {
+                kind: 'a',
+                flag: true,
+                list: [],
+              }),
+            },
+          },
+        } as unknown as typeof schemas;
+
+        const { request } = await generate('Tree', options, true, components);
+
+        expect(request).toContain(
+          '"kind": "a" as const, "flag": true as const',
+        );
+        for (const schema of await load('Tree', true, components)) {
+          expect(schema.safeParse({}).data).toMatchObject({
+            list: [{ kind: 'a', flag: true, list: [] }],
+          });
+        }
+      },
+    );
+
+    it('escapes reference sentinels in inline tuple defaults', async () => {
+      const components = {
+        Tree: {
+          type: 'object',
+          properties: {
+            pair,
+            list: list(ref('Tree'), {
+              pair: ['__REF_Tree__', 1],
+              list: [],
+            }),
+          },
+        },
+      } as unknown as typeof schemas;
+
+      const { request } = await generate('Tree', options, true, components);
+
+      expect(request).toContain('\\u005f_REF_Tree__');
+      for (const schema of await load('Tree', true, components)) {
+        expect(schema.safeParse({}).data).toMatchObject({
+          list: [{ pair: ['__REF_Tree__', 1], list: [] }],
+        });
+      }
+    });
+
+    it('terminates when a tuple-like property has a cyclic allOf', async () => {
+      const components = {
+        Pair: { type: 'array', allOf: [ref('Pair')] },
+        Tree: {
+          type: 'object',
+          properties: {
+            pair: ref('Pair'),
+            list: list(ref('Tree'), { pair: ['x', 1], list: [] }),
+          },
+        },
+      } as unknown as typeof schemas;
+
+      const { request } = await generate('Tree', options, true, components);
+
+      expect(request).toContain('"pair": ["x" as const, 1 as const]');
+    });
+
+    it.each([
+      ['items before prefixItems', [{ type: 'array', items: {} }, pair]],
+      ['prefixItems before items', [pair, { type: 'array', items: {} }]],
+    ])(
+      'detects a tuple in allOf regardless of member order (%s)',
+      async (_, members) => {
+        const components = {
+          Tree: {
+            type: 'object',
+            properties: {
+              pair: { allOf: members },
+              list: list(ref('Tree'), { pair: ['x', 1], list: [] }),
+            },
+          },
+        } as unknown as typeof schemas;
+
+        const { request } = await generate('Tree', options, true, components);
+
+        expect(request).toContain(
+          '[{ ...{ "pair": ["x" as const, 1 as const], "list": [] } }]',
+        );
+        expect(request).not.toContain('ListDefault =');
+      },
+    );
+  });
+
+  it('keeps the empty default of an object with a circular property in a constant', async () => {
+    const components = {
+      Tree: {
+        type: 'object',
+        properties: {
+          empty: {
+            type: 'object',
+            properties: { next: ref('Tree') },
+            default: {},
+          },
+        },
+      },
+    } as unknown as typeof schemas;
+
+    const { request } = await generate('Tree', options, true, components);
+
+    expect(request).toContain('export const saveBodyEmptyDefault = {};');
+    expect(request).toContain('\nconst treeSchemaEmptyDefault = {};');
+  });
+
   it('leaves readOnly properties out of the body at every level', async () => {
     const [body, response] = await load('Node');
     const value = {
