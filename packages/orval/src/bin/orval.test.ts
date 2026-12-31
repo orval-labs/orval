@@ -137,13 +137,16 @@ describe('built CLI', () => {
       cwd: workspace,
       env: { NO_COLOR: '1', FORCE_COLOR: undefined, CI: undefined },
       stdin: 'ignore',
-      all: true,
       reject: false,
       timeout: RUN_TIMEOUT,
     });
     // A run that timed out or was killed has no exit code.
     if (result.exitCode === undefined) throw result;
-    return { exitCode: result.exitCode, output: result.all };
+    return {
+      exitCode: result.exitCode,
+      stdout: result.stdout,
+      stderr: result.stderr,
+    };
   };
 
   /** Every path in the workspace, with the content and mtime of each file. */
@@ -177,60 +180,98 @@ describe('built CLI', () => {
       name: 'an unknown option',
       args: ['--nope'],
       message: "unknown option '--nope'",
+      beforeBanner: true,
     },
     {
       name: 'an unknown client',
       args: ['--client', 'nope'],
       message: /--client.*'nope' is invalid.*\bfetch\b/,
+      beforeBanner: true,
     },
     {
       name: 'an unknown mode',
       args: ['--mode', 'nope'],
       message: /--mode.*'nope' is invalid.*\btags-split\b/,
+      beforeBanner: true,
     },
     {
       name: '--config with --input',
       args: ['--config', CONFIG, '--input', 'spec.json'],
       message: /--input.*cannot be used with.*--config/,
+      beforeBanner: true,
     },
     {
       name: '--outdated with --watch',
       args: ['--outdated', '--watch'],
       message: /--outdated.*cannot be used with.*--watch/,
+      beforeBanner: true,
     },
     {
       name: 'an unknown project',
       args: ['--project', 'pets', 'nope'],
-      message: /Project not found in config: nope$/m,
+      message: /^🛑 Project not found in config: nope$/m,
+      beforeBanner: false,
     },
     {
       name: 'a missing config file',
       args: ['--config', 'nope.config.mjs'],
-      message: 'Config file nope.config.mjs does not exist',
+      message: /^🛑 Config file nope\.config\.mjs does not exist$/,
+      beforeBanner: true,
+    },
+    {
+      name: 'a missing spec in --input',
+      args: ['--input', 'nope.yaml', '--output', CLIENT],
+      message: /^🛑 ENOENT:.*nope\.yaml/m,
+      beforeBanner: false,
     },
     {
       name: 'an invalid spec in --input',
       args: ['--input', 'invalid.json', '--output', CLIENT],
       message: 'OpenAPI spec validation failed',
+      beforeBanner: false,
     },
     {
       name: 'an invalid spec in the config',
       args: ['--config', 'invalid.config.mjs'],
       message: 'OpenAPI spec validation failed',
+      beforeBanner: false,
     },
   ])(
-    'exits with 1 and writes nothing for $name',
+    'exits with 1, reports on stderr and writes nothing for $name',
     { timeout: 2 * RUN_TIMEOUT },
-    async ({ args, message }) => {
+    async ({ args, message, beforeBanner }) => {
       await writeJson('invalid.json', { info: SPEC.info });
       await writeConfig('invalid.config.mjs', {
         pets: project('./invalid.json'),
       });
       const before = await snapshot();
 
-      const { exitCode, output } = await runCli(...args);
+      const { exitCode, stdout, stderr } = await runCli(...args);
 
-      expect(output).toMatch(message);
+      expect(stderr).toMatch(message);
+      expect(stderr).not.toMatch(/^\s+at\s+/m);
+      if (beforeBanner) {
+        expect(stdout).toBe('');
+      } else {
+        expect(stdout).toMatch(/^🍻 orval /);
+        expect(stdout).not.toMatch(/🛑|^error:/m);
+      }
+      expect(exitCode).toBe(1);
+      expect(await snapshot()).toEqual(before);
+    },
+  );
+
+  it(
+    'prints a single error line on stderr without a stack trace when no config file exists',
+    { timeout: 2 * RUN_TIMEOUT },
+    async () => {
+      await rm(path.join(workspace, CONFIG));
+      const before = await snapshot();
+
+      const { exitCode, stdout, stderr } = await runCli();
+
+      expect(stderr).toBe(`🛑 No config file found in ${workspace}`);
+      expect(stdout).toBe('');
       expect(exitCode).toBe(1);
       expect(await snapshot()).toEqual(before);
     },
@@ -251,12 +292,13 @@ describe('built CLI', () => {
       await writeJson('spec.json', UNSUPPORTED_SPEC);
       await writeConfig(CONFIG, { ...config, pets: project('./spec.json') });
 
-      const { exitCode, output } = await runCli(...args);
+      const { exitCode, stdout, stderr } = await runCli(...args);
 
-      expect(output).toContain('in: cookie');
-      expect(output).toContain('in: querystring');
-      expect(output).toContain('additionalOperations');
-      expect(output).toContain('3 warning(s) due to failOnWarnings');
+      expect(stdout).toContain('in: cookie');
+      expect(stdout).toContain('in: querystring');
+      expect(stdout).toContain('additionalOperations');
+      expect(stdout).not.toContain('🛑');
+      expect(stderr).toContain('3 warning(s) due to failOnWarnings');
       expect(exitCode).toBe(1);
     },
   );
@@ -272,33 +314,39 @@ describe('built CLI', () => {
         return result;
       };
 
-      expect(await runCli()).toMatchObject({ exitCode: 0 });
+      const generated = await runCli();
+      expect(generated.exitCode).toBe(0);
+      expect(generated.stderr).toBe('');
 
       const current = await check('--clean');
-      expect(current.output).toContain('All generated files are up to date');
+      expect(current.stdout).toContain('All generated files are up to date');
+      expect(current.stderr).toBe('');
       expect(current.exitCode).toBe(0);
 
       // Only `clean` would remove the stale file, so only `clean` reports it.
       await writeFile(path.join(workspace, STALE), '// stale\n');
       const withoutClean = await check();
-      expect(withoutClean.output).toContain(
+      expect(withoutClean.stdout).toContain(
         'All generated files are up to date',
       );
+      expect(withoutClean.stderr).toBe('');
       expect(withoutClean.exitCode).toBe(0);
 
       const obsolete = await check('--clean');
-      expect(obsolete.output).toContain(`obsolete: ${STALE}`);
-      expect(obsolete.output).not.toMatch(/outdated: |missing: /);
+      expect(obsolete.stderr).toContain(`obsolete: ${STALE}`);
+      expect(obsolete.stderr).not.toMatch(/outdated: |missing: /);
+      expect(obsolete.stdout).not.toContain('🛑');
       expect(obsolete.exitCode).toBe(1);
 
       await appendFile(path.join(workspace, CLIENT), '// edited\n');
       await rm(path.join(workspace, MODEL));
-      const { exitCode, output } = await check('--clean');
+      const { exitCode, stdout, stderr } = await check('--clean');
 
-      expect(output).toContain(`outdated: ${CLIENT}`);
-      expect(output).toContain(`missing: ${MODEL}`);
-      expect(output).toContain(`obsolete: ${STALE}`);
-      expect(output).toContain('3 outdated generated file(s)');
+      expect(stderr).toContain(`outdated: ${CLIENT}`);
+      expect(stderr).toContain(`missing: ${MODEL}`);
+      expect(stderr).toContain(`obsolete: ${STALE}`);
+      expect(stderr).toContain('3 outdated generated file(s)');
+      expect(stdout).not.toContain('🛑');
       expect(exitCode).toBe(1);
     },
   );

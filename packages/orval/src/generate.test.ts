@@ -341,8 +341,9 @@ describe('generate - reporter defaults', () => {
   });
 
   it('installs consoleReporter when no outer reporter is active', async () => {
-    // oxlint-disable-next-line eslint/no-empty-function
-    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     vi.mocked(generateSpec).mockRejectedValueOnce(
       new Error('generation failed'),
     );
@@ -350,17 +351,18 @@ describe('generate - reporter defaults', () => {
     try {
       await generate({ input: 'spec.yaml', output: 'out.ts' }, '/workspace');
 
-      expect(consoleLog).toHaveBeenCalledWith(
+      expect(consoleError).toHaveBeenCalledWith(
         expect.stringContaining('generation failed'),
       );
     } finally {
-      consoleLog.mockRestore();
+      consoleError.mockRestore();
     }
   });
 
   it('installs consoleReporter after setProjectName without an outer reporter', async () => {
-    // oxlint-disable-next-line eslint/no-empty-function
-    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     vi.mocked(generateSpec).mockRejectedValueOnce(
       new Error('generation failed'),
     );
@@ -369,18 +371,19 @@ describe('generate - reporter defaults', () => {
       setProjectName('petstore');
       await generate({ input: 'spec.yaml', output: 'out.ts' }, '/workspace');
 
-      expect(consoleLog).toHaveBeenCalledWith(
+      expect(consoleError).toHaveBeenCalledWith(
         expect.stringContaining('generation failed'),
       );
     } finally {
       setProjectName();
-      consoleLog.mockRestore();
+      consoleError.mockRestore();
     }
   });
 
   it('installs consoleReporter after a projectName-only scope', async () => {
-    // oxlint-disable-next-line eslint/no-empty-function
-    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     vi.mocked(generateSpec).mockRejectedValueOnce(
       new Error('generation failed'),
     );
@@ -390,11 +393,11 @@ describe('generate - reporter defaults', () => {
         generate({ input: 'spec.yaml', output: 'out.ts' }, '/workspace'),
       );
 
-      expect(consoleLog).toHaveBeenCalledWith(
+      expect(consoleError).toHaveBeenCalledWith(
         expect.stringContaining('generation failed'),
       );
     } finally {
-      consoleLog.mockRestore();
+      consoleError.mockRestore();
     }
   });
 

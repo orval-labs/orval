@@ -30,6 +30,10 @@ function writeConsole(event: OrvalReportEvent) {
   console.log(event.message);
 }
 
+function writeConsoleError(event: OrvalReportEvent) {
+  console.error(event.message);
+}
+
 export const noopReporter: OrvalReporter = {
   // oxlint-disable-next-line eslint/no-empty-function
   info() {},
@@ -46,7 +50,7 @@ export const noopReporter: OrvalReporter = {
 export const consoleReporter: OrvalReporter = {
   info: writeConsole,
   warn: writeConsole,
-  error: writeConsole,
+  error: writeConsoleError,
   verbose: writeConsole,
   debug: writeConsole,
 };

@@ -49,6 +49,9 @@ describe('logger', () => {
   it('is a no-op outside a reporter scope', () => {
     // oxlint-disable-next-line eslint/no-empty-function
     const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     const logger = createLogger('@orval/core');
 
     logger.info('hidden');
@@ -56,6 +59,7 @@ describe('logger', () => {
     logger.error('hidden');
 
     expect(consoleLog).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it('sets the project name without a callback wrap', () => {
@@ -209,14 +213,18 @@ describe('logger', () => {
     });
   });
 
-  it('keeps styled console output when consoleReporter is selected', () => {
+  it('keeps styled console output and writes errors to stderr when consoleReporter is selected', () => {
     // oxlint-disable-next-line eslint/no-empty-function
     const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
 
     withReporter(consoleReporter, () => {
       withReporter({ projectName: 'petstore' }, () => {
         logger.warn('test warning');
         logger.info('Cleaning output folder');
+        logger.error('generation failed');
       });
     });
 
@@ -229,6 +237,16 @@ describe('logger', () => {
     expect(consoleLog).toHaveBeenCalledWith(
       `${styleText('green', 'petstore')} - Cleaning output folder`,
     );
+    expect(consoleLog).not.toHaveBeenCalledWith(
+      expect.stringContaining('generation failed'),
+    );
+    expect(consoleError).toHaveBeenCalledWith(
+      `${styleText('green', 'petstore')} - ${styleText(
+        'red',
+        '🛑 generation failed',
+      )}`,
+    );
+    expect(consoleError).toHaveBeenCalledTimes(1);
   });
 
   it('builds a styled success message', () => {
