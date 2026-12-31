@@ -1169,6 +1169,16 @@ function getSchemaFormDataAndUrlEncoded({
       } else if (itemEncode) {
         valueStr = callFormatTypeFunction(itemEncode, 'value');
       } else if (
+        !isUrlEncoded &&
+        itemMembers.some((member) => isEffectivelyObjectSchema(member, context))
+      ) {
+        valueStr = getObjectUnionItemValue(
+          itemSchema,
+          'data',
+          context,
+          formatTypeIssues,
+        );
+      } else if (
         usesFormValueHelper(context) &&
         getDateFormat(itemSchema, context)
       ) {
@@ -1189,11 +1199,6 @@ function getSchemaFormDataAndUrlEncoded({
         itemType === 'boolean'
       ) {
         valueStr = 'value.toString()';
-      } else if (
-        !isUrlEncoded &&
-        itemMembers.some((member) => isEffectivelyObjectSchema(member, context))
-      ) {
-        valueStr = blobOr('value', stringifyValue('value'), blob);
       }
     }
 
@@ -1656,6 +1661,42 @@ const stringifyValue = (expr: string) =>
  */
 const blobOr = (expr: string, text: string, blob: string) =>
   `${expr} instanceof ${blob} ? ${expr} : ${text}`;
+
+/**
+ * The multipart value of an array item whose union allows an object. Records
+ * an error for a `formatType` member, as the code can't tell when to encode it.
+ */
+const getObjectUnionItemValue = (
+  itemSchema: OpenApiSchemaObject,
+  field: string,
+  context: ContextSpec,
+  formatTypeIssues: FormatTypeIssues,
+) => {
+  const nested = findModelFormatType(
+    {
+      anyOf: getUnionMembers(itemSchema, context).filter(
+        (member) =>
+          !isEffectivelyObjectSchema(member, context) &&
+          !isArrayMember(member, context),
+      ),
+    },
+    context,
+    (config) => !isPlainStringFormatType(config) || config.encode !== undefined,
+  );
+  if (nested) {
+    formatTypeIssues.errors.push(
+      getFormatTypeError(
+        nested.format,
+        nested.config,
+        `operation \`${formatTypeIssues.operationName}\`, the oneOf/anyOf items of the form field \`${field}\` can't encode it`,
+      ).message,
+    );
+  }
+  const text = usesFormValueHelper(context)
+    ? formValue('value', itemSchema, context)
+    : stringifyValue('value');
+  return blobOr('value', text, getGlobalTypeNames(context).blob);
+};
 
 /**
  * A {@link FORM_VALUE_HELPER} call for a property read at runtime through
@@ -2188,6 +2229,21 @@ function resolveSchemaPropertiesToFormData({
             valueStr = callFormatTypeFunction(itemEncode, 'value');
             skipNullItems = isItemNullable(resolvedItem, context);
           } else if (
+            !isUrlEncoded &&
+            itemMembers.some((member) =>
+              isEffectivelyObjectSchema(member, context),
+            )
+          ) {
+            valueStr = getObjectUnionItemValue(
+              itemSchema,
+              `${keyPrefix}${key}`,
+              context,
+              formatTypeIssues,
+            );
+            skipNullItems =
+              usesFormValueHelper(context) &&
+              isItemNullable(resolvedItem, context);
+          } else if (
             usesFormValueHelper(context) &&
             getDateFormat(resolvedItem, context)
           ) {
@@ -2212,13 +2268,6 @@ function resolveSchemaPropertiesToFormData({
             (Array.isArray(itemType) && itemType.includes('boolean'))
           ) {
             valueStr = 'value.toString()';
-          } else if (
-            !isUrlEncoded &&
-            itemMembers.some((member) =>
-              isEffectivelyObjectSchema(member, context),
-            )
-          ) {
-            valueStr = blobOr('value', stringifyValue('value'), blob);
           }
         }
       }

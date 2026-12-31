@@ -4243,6 +4243,9 @@ describe('getResReqTypes (multipart values that may be an object, #5157)', () =>
   const text: OpenApiSchemaObject = { type: 'string' };
   const binary: OpenApiSchemaObject = { type: 'string', format: 'binary' };
   const union: OpenApiSchemaObject = { oneOf: [object, text, binary] };
+  const mapped: OpenApiSchemaObject = {
+    oneOf: [object, { type: 'string', format: 'token' }],
+  };
 
   const getFormData = (
     schema: OpenApiSchemaObject,
@@ -4334,20 +4337,48 @@ describe('getResReqTypes (multipart values that may be an object, #5157)', () =>
   });
 
   it('keeps a file next to a date under useDates', () => {
-    const schema = field({
+    const items: OpenApiSchemaObject = {
       oneOf: [object, { type: 'string', format: 'date' }, binary],
-    });
+    };
+    const values = [new Date(Date.UTC(2026, 0, 2)), file, { a: 'b' }];
+    const sent = ['2026-01-02', file, '{"a":"b"}'];
     const useDates = { useDates: true };
-    const since = new Date(Date.UTC(2026, 0, 2));
 
-    expect(send(schema, { field: since }, useDates)).toEqual([
-      ['field', '2026-01-02'],
-    ]);
-    expect(send(schema, { field: file }, useDates)).toEqual([['field', file]]);
-    expect(send(schema, { field: { a: 'b' } }, useDates)).toEqual([
-      ['field', '{"a":"b"}'],
-    ]);
+    expect(
+      values.flatMap((value) => send(field(items), { field: value }, useDates)),
+    ).toEqual(sent.map((value) => ['field', value]));
+    expect(
+      send(field({ type: 'array', items }), { field: values }, useDates),
+    ).toEqual(sent.map((value) => ['field', value]));
+    expect(send({ type: 'array', items }, values, useDates)).toEqual(
+      sent.map((value) => ['data', value]),
+    );
   });
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['a property', field(mapped)],
+    ['an array property', field({ type: 'array', items: mapped })],
+    ['a root array', { type: 'array', items: mapped }],
+  ])(
+    'records the error for a formatType value it cannot encode in %s',
+    (_, schema) => {
+      const [result] = getResReqTypes(
+        [
+          [
+            'requestBody',
+            { content: { 'multipart/form-data': { schema } }, required: true },
+          ],
+        ],
+        'Body',
+        extendContext({
+          override: {
+            formatType: { token: { type: 'Token', encode: 'encodeToken' } },
+          },
+        }),
+      );
+      expect(result.formatTypeError).toContain("can't encode it");
+    },
+  );
 
   it.each<[string, OpenApiSchemaObject]>([
     ['Union', union],
