@@ -51,7 +51,15 @@ const getHeaders = (
             >(source);
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase()))
+      if (value === undefined || seen.has(name.toLowerCase())) continue;
+      const repeated =
+        Symbol.iterator in source &&
+        layer.find(([key]) => key.toLowerCase() === name.toLowerCase());
+      if (repeated)
+        repeated[1] = [repeated[1], value].join(
+          name.toLowerCase() === 'cookie' ? '; ' : ', ',
+        );
+      else
         layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
     for (const [name] of layer) seen.add(name.toLowerCase());
@@ -165,7 +173,7 @@ export const filterPetsByStatus = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      { ...(pet === undefined ? {} : { 'Content-Type': 'application/json' }) },
       options?.headers,
     ),
     body: JSON.stringify(pet),
