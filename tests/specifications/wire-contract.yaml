@@ -1,0 +1,126 @@
+openapi: 3.1.0
+info:
+  title: Wire contract
+  version: 1.0.0
+paths:
+  /items/{id}:
+    get:
+      operationId: getItem
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: No content }
+  /scalars:
+    get:
+      operationId: getScalars
+      parameters:
+        - name: q
+          in: query
+          schema: { type: [string, 'null'] }
+        - name: flag
+          in: query
+          schema: { type: boolean }
+        - name: page
+          in: query
+          schema: { type: integer }
+      responses:
+        '204': { description: No content }
+  /repeated:
+    get:
+      operationId: getRepeated
+      parameters:
+        - name: tag
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string } }
+      responses:
+        '204': { description: No content }
+  /csv:
+    get:
+      operationId: getCsv
+      parameters:
+        - name: csv
+          in: query
+          style: form
+          explode: false
+          schema: { type: array, items: { type: string } }
+      responses:
+        '204': { description: No content }
+  /search:
+    get:
+      operationId: search
+      parameters:
+        - name: ids
+          in: query
+          style: form
+          explode: false
+          schema: { type: array, items: { type: string } }
+        - name: tags
+          in: query
+          style: pipeDelimited
+          explode: false
+          schema: { type: array, items: { type: string } }
+        - name: words
+          in: query
+          style: spaceDelimited
+          explode: false
+          schema: { type: array, items: { type: string } }
+      responses:
+        '204': { description: No content }
+  /deep:
+    get:
+      operationId: getDeep
+      parameters:
+        - name: filter
+          in: query
+          style: deepObject
+          explode: true
+          schema:
+            type: object
+            properties:
+              status: { type: string }
+              limit: { type: integer }
+      responses:
+        '204': { description: No content }
+  /form-object:
+    get:
+      operationId: getFormObject
+      parameters:
+        - name: sort
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: object
+            properties:
+              by: { type: string }
+              dir: { type: string }
+        - name: range
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: object
+            properties:
+              min: { type: integer }
+              max: { type: integer }
+      responses:
+        '204': { description: No content }
+  /instants:
+    get:
+      operationId: getInstants
+      parameters:
+        - name: at
+          in: query
+          schema: { type: string, format: date-time }
+        - name: times
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, format: date-time } }
+      responses:
+        '204': { description: No content }

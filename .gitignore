@@ -3,9 +3,10 @@ dist
 .rpt2_cache
 .impeccable
 
-# Scratch directories of the tests that typecheck what they write
+# Scratch directories of the tests that typecheck or run what they write
 tests/.tmp-model-checks-*
 tests/.tmp-angular-*
+tests/.tmp-wire-contract-*
 
 ### macOS ###
 *.DS_Store
