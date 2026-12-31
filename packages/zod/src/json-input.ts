@@ -1,6 +1,7 @@
 /**
  * The input of an MCP tool is JSON, so its schemas decode a `Date` or `Blob` from
- * a string. See `ContextSpec.jsonInput`.
+ * a string, and a `bigint` from a string or a number. See
+ * `ContextSpec.jsonInput`.
  */
 import {
   type ContextSpec,
@@ -32,6 +33,8 @@ export interface DecodeArgs {
   type: string;
   /** Converts the string. Without it the value stays a string. */
   transform?: string;
+  /** Checks the converted value. */
+  check?: string;
 }
 
 /** The arguments of a `namedRef` function. */
@@ -65,6 +68,57 @@ export const getBlobFunctions = (
           context.jsonInput === 'part'
             ? `(value) => new ${blob}([zod.util.base64ToUint8Array(value)])`
             : undefined,
+      } satisfies DecodeArgs,
+    ],
+  ];
+};
+
+const LIMIT_OPERATORS = new Map([
+  ['min', '>='],
+  ['gt', '>'],
+  ['max', '<='],
+  ['lt', '<'],
+]);
+
+/**
+ * Takes a `bigint` as a string of digits, which can hold any value, or as a
+ * JSON number that `integer` checks. The string comes first, so that `coerce`
+ * does not round it to a number.
+ */
+export const getBigIntFunctions = (
+  integer: ZodValidationSchemaDefinition['functions'],
+  multipleOf: number | undefined,
+): ZodValidationSchemaDefinition['functions'] => {
+  // `integer` only checks the limits of a number, so check the result too.
+  const checks = integer.flatMap(([fn, limit]) => {
+    const operator = LIMIT_OPERATORS.get(fn);
+    if (operator) return [`value ${operator} ${String(limit)}`];
+    if (fn !== 'multipleOf') return [];
+    return Number.isInteger(multipleOf)
+      ? [`value % BigInt(${String(limit)}) === BigInt(0)`]
+      : [`Number(value) % ${String(limit)} === 0`];
+  });
+  return [
+    [
+      'anyOf',
+      [
+        {
+          functions: [
+            ['string', undefined],
+            ['regex', String.raw`/^-?\d+$/`],
+          ],
+          consts: [],
+        },
+        { functions: integer, consts: [] },
+      ],
+    ],
+    [
+      'decode',
+      {
+        type: 'bigint',
+        transform: '(value) => BigInt(value)',
+        check:
+          checks.length > 0 ? `(value) => ${checks.join(' && ')}` : undefined,
       } satisfies DecodeArgs,
     ],
   ];

@@ -1,6 +1,7 @@
 export * from './component-definition';
 export * from './date-transform';
 export * from './factory';
+export { isBigIntModel } from './factory-analysis';
 export * from './imports';
 export * from './input-filters';
 export * from './models-inline';

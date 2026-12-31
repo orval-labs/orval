@@ -43,6 +43,7 @@ import {
   getRequiredKeys,
   isBindingIdentifier,
   isBrandablePrimitiveSchema,
+  isBigIntModel,
   isBoolean,
   isDateFormatType,
   isDynamicReference,
@@ -125,6 +126,7 @@ import {
   decodesInput,
   getBlobFunctions,
   type GetCircularDefinition,
+  getBigIntFunctions,
   getComponentInput,
   getItemContext,
   getPropertyContext,
@@ -1275,6 +1277,8 @@ const formatModelDefault = (
   name: string,
   context: ContextSpec,
   renamesKeys = false,
+  // Also count the numbers that the model types as a `bigint`.
+  countsBigInts = false,
 ): string | undefined => {
   let changes = 0;
 
@@ -1293,7 +1297,12 @@ const formatModelDefault = (
       }
       return `${JSON.stringify(value)} as const`;
     }
-    if (isNumber(value)) return `${value} as const`;
+    if (isNumber(value)) {
+      if (countsBigInts && schema && isBigIntModel(schema, context)) {
+        changes += 1;
+      }
+      return `${value} as const`;
+    }
     if (Array.isArray(value)) {
       const prefixItems = (schema?.prefixItems ?? []) as unknown[];
       return `[${value.map((item, index) => format(item, prefixItems[index] ?? schema?.items)).join(', ')}]`;
@@ -1328,18 +1337,23 @@ const formatModelDefault = (
   return changes > 0 ? formatted : undefined;
 };
 
-// Whether a default holds date strings that the schema itself decodes.
-const hasEncodedDate = (
+// Whether a default holds date strings or `bigint`s that the schema itself
+// decodes.
+const hasEncodedValue = (
   defaultValue: unknown,
   defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
   name: string,
   context: ContextSpec,
 ): boolean =>
   !!context.jsonInput &&
-  formatModelDefault(defaultValue, defaultSchema, name, {
-    ...context,
-    jsonInput: undefined,
-  }) !== undefined;
+  formatModelDefault(
+    defaultValue,
+    defaultSchema,
+    name,
+    { ...context, jsonInput: undefined },
+    false,
+    true,
+  ) !== undefined;
 
 // A schema that renders to a single `zod.object({...})` — i.e. not a union,
 // not an intersection (`allOf`), and shaped like an object.
@@ -2001,7 +2015,12 @@ export const generateZodValidationSchemaDefinition = (
         isZodV4 &&
         (schemaRenamesKeys(siblingSchema, context) ||
           findCustomFormatType(siblingSchema, context) ||
-          hasEncodedDate(siblingSchema.default, siblingSchema, name, context) ||
+          hasEncodedValue(
+            siblingSchema.default,
+            siblingSchema,
+            name,
+            context,
+          ) ||
           omitsNestedDefault(
             siblingSchema.default,
             siblingSchema,
@@ -2973,7 +2992,7 @@ export const generateZodValidationSchemaDefinition = (
     (!isZodV4 ||
       schemaRenamesKeys(schema, context) ||
       !!findCustomFormatType(schema, context) ||
-      hasEncodedDate(schema.default, schema, name, context) ||
+      hasEncodedValue(schema.default, schema, name, context) ||
       omitsNestedDefault(schema.default, schema, name, context));
   let defaultVarName: string | undefined;
   if (hasDefault) {
@@ -4028,6 +4047,22 @@ export const generateZodValidationSchemaDefinition = (
         ],
       ]);
     }
+  }
+
+  // Before the extensions, which expect a `bigint`.
+  if (context.jsonInput && hasNumberBase && isBigIntModel(schema, context)) {
+    const integer = functions
+      .splice(0)
+      .map(([fn, args]): [string, unknown] => [
+        fn === 'number' ? 'int' : fn,
+        args,
+      ]);
+    functions.push(
+      ...getBigIntFunctions(
+        integer,
+        safeNumericConstraint(multipleOf, 'multipleOf'),
+      ),
+    );
   }
 
   // Before the extensions, which expect a `Date`.
@@ -6401,11 +6436,13 @@ ${Object.entries(objectArgs)
 
       if (fn === 'decode') {
         const transform = renderDecode(args as DecodeArgs, isPart);
+        const { check } = args as DecodeArgs;
+        const pipe = zodMiniCall(
+          'pipe',
+          `${requireCurrent(fn).expr}, ${zodMiniCall('transform', transform)}`,
+        );
         current = {
-          expr: zodMiniCall(
-            'pipe',
-            `${requireCurrent(fn).expr}, ${zodMiniCall('transform', transform)}`,
-          ),
+          expr: check ? `${pipe}.check(${zodMiniCall('refine', check)})` : pipe,
           kind: 'pipe',
         };
         continue;
@@ -6890,7 +6927,8 @@ ${Object.entries(objectArgs)
     }
 
     if (fn === 'decode') {
-      return `.transform(${renderDecode(args as DecodeArgs, isPart)})`;
+      const { check } = args as DecodeArgs;
+      return `.transform(${renderDecode(args as DecodeArgs, isPart)})${check ? `.refine(${check})` : ''}`;
     }
 
     if (fn === 'passthrough') {
