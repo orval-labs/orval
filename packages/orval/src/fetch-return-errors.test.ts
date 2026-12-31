@@ -316,20 +316,22 @@ describe('fetch returnErrors', () => {
     expect(error?.status).toBeUndefined();
   });
 
-  it.each([undefined, 'Stopped', { code: 'offline' }, Object.create(null)])(
-    'sets `error` when the call fails with %o',
-    async (reason) => {
-      await generate();
-      const { getPet } = await load();
-      stubFetch(() => {
-        throw reason;
-      });
-      const { error } = await getPet('1');
-      expect(error).toBeInstanceOf(Error);
-      expect(error?.message).toBeTruthy();
-      expect(error?.cause).toBe(reason);
-    },
-  );
+  it.each([
+    [undefined, 'Request failed'],
+    ['Stopped', 'Stopped'],
+    [{ message: 'Offline' }, 'Offline'],
+    [Object.create(null), 'Request failed'],
+  ])('sets `error` when the call fails with %o', async (reason, message) => {
+    await generate();
+    const { getPet } = await load();
+    stubFetch(() => {
+      throw reason;
+    });
+    const { error } = await getPet('1');
+    expect(error).toBeInstanceOf(Error);
+    expect(error?.message).toBe(message);
+    expect(error?.cause).toBe(reason);
+  });
 
   it('keeps the status of a failed response that cannot be parsed', async () => {
     await generate();

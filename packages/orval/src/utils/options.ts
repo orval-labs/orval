@@ -917,10 +917,13 @@ function validateKyHttpClient(output: NormalizedOutputOptions): void {
 /** `{ data, error }` is built by the shared runtime. */
 function validateReturnErrors({
   client,
+  contentMapper,
   override,
 }: NormalizedOutputOptions): void {
+  const isServedFromSpec = !!contentMapper?.client;
   if (
-    override.fetch.runtimeImplementationStyle === 'shared' ||
+    (override.fetch.runtimeImplementationStyle === 'shared' &&
+      !isServedFromSpec) ||
     (isString(client) && client !== OutputClient.FETCH)
   ) {
     return;
@@ -934,7 +937,9 @@ function validateReturnErrors({
     throw new Error(
       styleText(
         'red',
-        "`override.fetch.returnErrors` requires `override.fetch.runtimeImplementationStyle: 'shared'`.",
+        isServedFromSpec
+          ? '`override.fetch.returnErrors` cannot be combined with `output.contentMapper.client`: the client served from the spec does not use the shared runtime.'
+          : "`override.fetch.returnErrors` requires `override.fetch.runtimeImplementationStyle: 'shared'`.",
       ),
     );
   }

@@ -1450,12 +1450,18 @@ export const executeResult = async <
     >;
   } catch (cause) {
     if (throwOnError) throw cause;
+    const { name, message } = (cause ?? {}) as {
+      name?: unknown;
+      message?: unknown;
+    };
     const error =
-      typeof cause === 'object' && cause !== null && 'message' in cause
+      typeof name === 'string' && typeof message === 'string'
         ? cause
         : Object.assign(
             new globalThis.Error(
-              typeof cause === 'string' ? cause : 'Request failed',
+              [cause, message].find(
+                (text): text is string => typeof text === 'string',
+              ) ?? 'Request failed',
             ),
             { cause },
           );

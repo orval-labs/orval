@@ -3158,7 +3158,7 @@ await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } })
 **类型：** `Boolean`
 **默认值：** `false`
 
-生成的函数返回 `{ data, error }`，仅在调用时传入 `throwOnError: true` 才会抛出错误。需要 `runtimeImplementationStyle: 'shared'`。适用于 `client: 'fetch'` 和基于它的自定义客户端函数，其他客户端会忽略该选项。
+生成的函数返回 `{ data, error }`，仅在调用时传入 `throwOnError: true` 才会抛出错误。需要 `runtimeImplementationStyle: 'shared'`。适用于 `client: 'fetch'` 和基于它的自定义客户端函数，其他客户端会忽略该选项。不能与 `contentMapper.client` 同时使用。
 
 ```ts title="orval.config.ts"
 export default defineConfig({

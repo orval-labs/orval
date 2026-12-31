@@ -4231,7 +4231,7 @@ await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } })
 **Type:** `Boolean`
 **Default:** `false`
 
-The generated functions return `{ data, error }`, and throw only when called with `throwOnError: true`. Requires [`runtimeImplementationStyle: 'shared'`](#runtimeimplementationstyle). It applies to `client: 'fetch'` and a custom client function built on it; the other clients ignore it.
+The generated functions return `{ data, error }`, and throw only when called with `throwOnError: true`. Requires [`runtimeImplementationStyle: 'shared'`](#runtimeimplementationstyle). It applies to `client: 'fetch'` and a custom client function built on it; the other clients ignore it. It can't be combined with [`contentMapper.client`](#contentmapper).
 
 ```ts title="orval.config.ts"
 export default defineConfig({

@@ -6127,6 +6127,23 @@ describe('output.contentMapper', () => {
     );
   });
 
+  it.each(['inline', 'shared'] as const)(
+    'rejects `returnErrors` for a client served from the spec with the %s runtime',
+    async (runtimeImplementationStyle) => {
+      await expect(
+        normalize({
+          client: 'fetch',
+          contentMapper: { schemas: true, client: true },
+          override: {
+            fetch: { runtimeImplementationStyle, returnErrors: true },
+          },
+        }),
+      ).rejects.toThrow(
+        '`override.fetch.returnErrors` cannot be combined with `output.contentMapper.client`',
+      );
+    },
+  );
+
   it('accepts enums set to unions', async () => {
     const { output } = await normalize({
       override: { enumGenerationType: 'union' },
