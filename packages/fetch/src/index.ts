@@ -463,9 +463,24 @@ const generateRequestFunctionParts = (
   ]);
 
   // Joining an empty array would write the key with an empty value.
+  // The checks below do not see that `type: ['array', 'null']` is an array.
+  const parametersWithoutNull = parameterObjects.map((parameter) => {
+    if (!isSchemaParameter(parameter)) return parameter;
+    const schema = toObjectSchema(
+      resolveRef<OpenApiSchemaObject>(
+        parameter.schema as OpenApiReferenceObject,
+        context,
+      ).schema,
+    );
+    return Array.isArray(schema.type) && schema.type.includes('array')
+      ? { ...parameter, schema: { ...schema, type: 'array' as const } }
+      : parameter;
+  });
   const emptyArrayImplementation =
-    getArrayQueryParamDelimiters(parameterObjects, context).length > 0 ||
-    (arrayFormat === 'comma' && arrayFormatParameters.length > 0)
+    getArrayQueryParamDelimiters(parametersWithoutNull, context).length > 0 ||
+    (arrayFormat === 'comma' &&
+      getArrayFormatParameters(parametersWithoutNull, context, arrayFormat)
+        .length > 0)
       ? `if (Array.isArray(value) && value.length === 0) {
       return;
     }

@@ -3240,6 +3240,22 @@ describe('generateRequestFunction — pipeDelimited and spaceDelimited query arr
     },
   );
 
+  it.each([
+    [false, undefined],
+    [undefined, 'comma'],
+  ] as const)(
+    'leaves out an empty nullable array (explode: %s, arrayFormat: %s)',
+    (explode, arrayFormat) => {
+      const parameter = arrayParameter('tags', 'form', explode);
+      parameter.schema = {
+        type: ['array', 'null'],
+        items: { type: 'string' },
+      };
+
+      expect(buildUrl([parameter], { tags: [] }, arrayFormat)).toBe('/pets');
+    },
+  );
+
   it('keeps an array that holds one empty string', () => {
     expect(
       buildUrl([arrayParameter('tags', 'form', false)], { tags: [''] }),
