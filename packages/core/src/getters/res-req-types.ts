@@ -1189,6 +1189,11 @@ function getSchemaFormDataAndUrlEncoded({
         itemType === 'boolean'
       ) {
         valueStr = 'value.toString()';
+      } else if (
+        !isUrlEncoded &&
+        itemMembers.some((member) => isEffectivelyObjectSchema(member, context))
+      ) {
+        valueStr = blobOr('value', stringifyValue('value'), blob);
       }
     }
 
@@ -1641,6 +1646,17 @@ const formValue = (
 ) =>
   `${FORM_VALUE_HELPER}(${expr}${isDateOnlySchema(schema, context) ? ", 'date'" : ''})`;
 
+/** The form text of a value by its runtime type: objects are JSON-encoded. */
+const stringifyValue = (expr: string) =>
+  `typeof ${expr} === 'object' ? JSON.stringify(${expr}) : String(${expr})`;
+
+/**
+ * The multipart value of `expr`, whose schema allows an object next to other
+ * types. `FormData` takes a `Blob` as is, anything else goes through `text`.
+ */
+const blobOr = (expr: string, text: string, blob: string) =>
+  `${expr} instanceof ${blob} ? ${expr} : ${text}`;
+
 /**
  * A {@link FORM_VALUE_HELPER} call for a property read at runtime through
  * `Object.entries`, passing `'date'` for the `format: date` property names.
@@ -1870,22 +1886,29 @@ function resolveSchemaPropertiesToFormData({
       formatTypeIssues,
     );
 
-    // `URLSearchParams.append` takes strings only, so an untyped value, or a
-    // union that allows an object or array, is encoded by its runtime type.
+    const isJsonPart =
+      !isUrlEncoded &&
+      partContentType !== undefined &&
+      isJsonMediaType(partContentType) &&
+      isJsonContainerSchema(valueSchema, context);
+
+    // A union that allows an object is encoded by its runtime type.
+    // `URLSearchParams.append` takes strings only, so there an untyped value or
+    // a union that allows an array is too.
     const unionMembers =
-      isUrlEncoded && valueType === undefined
-        ? getUnionMembers(valueSchema, context)
-        : [];
+      valueType === undefined ? getUnionMembers(valueSchema, context) : [];
     const isRuntimeTyped =
       !fileType &&
       property.format !== 'binary' &&
       !encode &&
+      !isJsonPart &&
       !isEffectivelyObjectSchema(valueSchema, context) &&
       unionMembers.some(
         (member) =>
-          isUntypedSchema(member, context) ||
           isEffectivelyObjectSchema(member, context) ||
-          isArrayMember(member, context),
+          (isUrlEncoded &&
+            (isUntypedSchema(member, context) ||
+              isArrayMember(member, context))),
       );
 
     // Records an error for a `formatType` value the runtime code below reads
@@ -1940,26 +1963,43 @@ function resolveSchemaPropertiesToFormData({
           ? '[]'
           : '';
       const useHelper = usesFormValueHelper(context);
-      const stringify = (expr: string) =>
-        `typeof ${expr} === 'object' ? JSON.stringify(${expr}) : String(${expr})`;
       const toValue = (expr: string, schemas: OpenApiSchemaObject[]) => {
-        if (!useHelper) return stringify(expr);
-        return `${FORM_VALUE_HELPER}(${expr}${hasOnlyDateFormat(schemas, context) ? ", 'date'" : ''})`;
+        const text = useHelper
+          ? `${FORM_VALUE_HELPER}(${expr}${hasOnlyDateFormat(schemas, context) ? ", 'date'" : ''})`
+          : stringifyValue(expr);
+        // Array items may all be scalars, which `instanceof` doesn't accept.
+        const mayBeBlob =
+          !isUrlEncoded &&
+          schemas.some(
+            (member) =>
+              isEffectivelyObjectSchema(member, context) ||
+              isBinaryScalarSchema(member) ||
+              !!getFormDataFieldFileType(member, undefined),
+          );
+        return mayBeBlob ? blobOr(expr, text, blob) : text;
       };
       const append = (suffix: string, value: string) =>
         `${variableName}.append(\`${keyPrefix}${escapedKey}${suffix}\`, ${value});`;
       const appendDeepObject = isDeepObject
         ? ` else if (typeof ${nonOptionalValueKey} === 'object'${useHelper ? ` && !((${nonOptionalValueKey} as unknown) instanceof Date)` : ''}) {
   Object.entries(${nonOptionalValueKey}).forEach(([k, v]) => {
-    if (v !== undefined && v !== null) { ${append('[${k}]', useHelper ? formEntryValue('v', 'k', unionMembers, context) : stringify('v'))} }
+    if (v !== undefined && v !== null) { ${append('[${k}]', useHelper ? formEntryValue('v', 'k', unionMembers, context) : stringifyValue('v'))} }
   });
 }`
         : '';
+      const appendValue = append(
+        '',
+        toValue(nonOptionalValueKey, unionMembers),
+      );
       // `null` items are skipped under `useDates` only, as in a plain array field.
-      formDataValue = `if (Array.isArray(${nonOptionalValueKey})) {
+      formDataValue =
+        !isUrlEncoded &&
+        !unionMembers.some((member) => isArrayMember(member, context))
+          ? `${appendValue}\n`
+          : `if (Array.isArray(${nonOptionalValueKey})) {
   ${nonOptionalValueKey}.forEach((v${isExplode ? ', i' : ''}) => { ${useHelper ? 'if (v !== null && v !== undefined) ' : ''}${append(itemSuffix, toValue('v', itemSchemas))} });
 }${appendDeepObject} else {
-  ${append('', toValue(nonOptionalValueKey, unionMembers))}
+  ${appendValue}
 }\n`;
     }
     const isNonStringScalarMember = (member: OpenApiSchemaObject) => {
@@ -2024,12 +2064,7 @@ function resolveSchemaPropertiesToFormData({
       formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey} instanceof ${blob} ? ${nonOptionalValueKey} : new ${blob}([${nonOptionalValueKey}], { type: '${jsStringLiteralEscape(
         effectiveContentType ?? '',
       )}' }));\n`;
-    } else if (
-      !isUrlEncoded &&
-      partContentType !== undefined &&
-      isJsonMediaType(partContentType) &&
-      isJsonContainerSchema(valueSchema, context)
-    ) {
+    } else if (isJsonPart) {
       // An object or array part whose `encoding.contentType` is JSON is sent
       // as one part carrying that type, as a server binding the part by its
       // media type (e.g. Spring's `@RequestPart`) needs. A plain string part
@@ -2177,6 +2212,13 @@ function resolveSchemaPropertiesToFormData({
             (Array.isArray(itemType) && itemType.includes('boolean'))
           ) {
             valueStr = 'value.toString()';
+          } else if (
+            !isUrlEncoded &&
+            itemMembers.some((member) =>
+              isEffectivelyObjectSchema(member, context),
+            )
+          ) {
+            valueStr = blobOr('value', stringifyValue('value'), blob);
           }
         }
       }

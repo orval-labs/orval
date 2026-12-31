@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { createTestContextSpec, type TestOverride } from '../test-utils';
-import { toScript } from '../test-utils/typescript';
+import { toScript, typeCheck } from '../test-utils/typescript';
 import type {
   OpenApiMediaTypeObject,
   ContextSpec,
@@ -2594,7 +2594,9 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
               { type: 'null' },
             ],
           }),
-        ).toContain('formData.append(`meta`, uploadRequestBody.meta);');
+        ).toContain(
+          "typeof uploadRequestBody.meta === 'object' ? JSON.stringify(uploadRequestBody.meta)",
+        );
       });
 
       it('keeps the shape of a schema that only adds constraints through oneOf', () => {
@@ -4229,6 +4231,160 @@ describe('getResReqTypes (url-encoded fields of a runtime type, #4999)', () => {
     );
     expect(result.formUrlEncoded).toContain(
       'formUrlEncoded.append(`field`, bodyRequestBody.field.toString())',
+    );
+  });
+});
+
+describe('getResReqTypes (multipart values that may be an object, #5157)', () => {
+  const object: OpenApiSchemaObject = {
+    type: 'object',
+    properties: { a: { type: 'string' } },
+  };
+  const text: OpenApiSchemaObject = { type: 'string' };
+  const binary: OpenApiSchemaObject = { type: 'string', format: 'binary' };
+  const union: OpenApiSchemaObject = { oneOf: [object, text, binary] };
+
+  const getFormData = (
+    schema: OpenApiSchemaObject,
+    override: TestOverride = {},
+    encoding?: OpenApiMediaTypeObject['encoding'],
+  ) =>
+    getResReqTypes(
+      [
+        [
+          'requestBody',
+          {
+            content: { 'multipart/form-data': { schema, encoding } },
+            required: true,
+          },
+        ],
+      ],
+      'Body',
+      extendContext({ override }),
+    )[0].formData ?? '';
+
+  const send = (
+    schema: OpenApiSchemaObject,
+    body: unknown,
+    override?: TestOverride,
+  ) => {
+    const build = runInNewContext(
+      toScript(
+        `(bodyRequestBody) => {\n${getFormData(schema, override)}\nreturn formData;\n}`,
+      ),
+      { FormData, Blob, Date },
+    ) as (body: unknown) => FormData;
+    return [...build(body)];
+  };
+  const field = (schema: OpenApiSchemaObject): OpenApiSchemaObject => ({
+    type: 'object',
+    properties: { field: schema },
+  });
+  const file = new File(['x'], 'x.txt');
+
+  it.each<
+    [string, OpenApiSchemaObject, string, (values: unknown[]) => unknown[]]
+  >([
+    [
+      'an array property',
+      field({ type: 'array', items: union }),
+      'field',
+      (values) => [{ field: values }],
+    ],
+    ['a root array', { type: 'array', items: union }, 'data', (v) => [v]],
+    [
+      'a property',
+      field(union),
+      'field',
+      (values) => values.map((value) => ({ field: value })),
+    ],
+  ])(
+    'sends an object as JSON, a string and a file unchanged in %s',
+    (_, schema, key, toBodies) => {
+      const parts = toBodies([{ a: 'b' }, 'c', file]).flatMap((body) =>
+        send(schema, body),
+      );
+
+      expect(parts).toEqual([
+        [key, '{"a":"b"}'],
+        [key, 'c'],
+        [key, file],
+      ]);
+      expect(parts[2][1]).toBe(file);
+    },
+  );
+
+  it('sends the other members of the union by their runtime type', () => {
+    const schema = field({
+      oneOf: [
+        object,
+        { type: 'integer' },
+        { type: 'array', items: binary },
+        { type: 'null' },
+      ],
+    });
+
+    expect(send(schema, { field: 1 })).toEqual([['field', '1']]);
+    expect(send(schema, { field: [file, file] })).toEqual([
+      ['field', file],
+      ['field', file],
+    ]);
+    expect(send(schema, { field: null })).toEqual([]);
+    expect(send(schema, {})).toEqual([]);
+  });
+
+  it('keeps a file next to a date under useDates', () => {
+    const schema = field({
+      oneOf: [object, { type: 'string', format: 'date' }, binary],
+    });
+    const useDates = { useDates: true };
+    const since = new Date(Date.UTC(2026, 0, 2));
+
+    expect(send(schema, { field: since }, useDates)).toEqual([
+      ['field', '2026-01-02'],
+    ]);
+    expect(send(schema, { field: file }, useDates)).toEqual([['field', file]]);
+    expect(send(schema, { field: { a: 'b' } }, useDates)).toEqual([
+      ['field', '{"a":"b"}'],
+    ]);
+  });
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['Union', union],
+    ['Union[]', { type: 'array', items: union }],
+    [
+      '{ a?: string } | number[]',
+      { oneOf: [object, { type: 'array', items: { type: 'integer' } }] },
+    ],
+  ])('compiles for a field of the type %s', (type, schema) => {
+    const source = `type Union = { a?: string } | string | Blob;
+export const build = (bodyRequestBody: { field?: ${type} }) => {
+${getFormData(field(schema))}
+return formData;
+};`;
+
+    expect(
+      typeCheck(
+        { 'form.ts': source },
+        {
+          compilerOptions: { strict: true, lib: ['es2022', 'dom'], types: [] },
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps the output of other unions', () => {
+    expect(getFormData(field({ oneOf: [text, binary] }))).toContain(
+      'formData.append(`field`, bodyRequestBody.field);',
+    );
+    expect(
+      getFormData(
+        field({ oneOf: [object, { type: 'object' }] }),
+        {},
+        { field: { contentType: 'application/json' } },
+      ),
+    ).toContain(
+      "formData.append(`field`, new Blob([JSON.stringify(bodyRequestBody.field)], { type: 'application/json' }));",
     );
   });
 });
