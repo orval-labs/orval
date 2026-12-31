@@ -330,6 +330,24 @@ function formatDefaultValue(value: unknown): string {
   return stringify(value) ?? 'null';
 }
 
+/**
+ * Formats a default that is emitted inline, spreading every object. An inline
+ * literal is checked for excess properties, which a spread is exempt from,
+ * while its literal values still get their contextual type.
+ */
+function formatSpreadDefault(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => formatSpreadDefault(item)).join(', ')}]`;
+  }
+  if (!isObject(value)) return formatDefaultValue(value);
+  const entries = Object.entries(value).map(([key, entry]) => {
+    // A plain `__proto__` key would set the prototype of the literal.
+    const safeKey = key === '__proto__' ? '["__proto__"]' : JSON.stringify(key);
+    return `${safeKey}: ${isString(entry) ? stringify(entry) : formatSpreadDefault(entry)}`;
+  });
+  return entries.length === 0 ? '{}' : `{ ...{ ${entries.join(', ')} } }`;
+}
+
 export interface ZodValidationSchemaDefinition {
   functions: [string, unknown][];
   consts: string[];
@@ -3096,14 +3114,21 @@ export const generateZodValidationSchemaDefinition = (
         typeof schema.items === 'object' &&
         ('enum' in schema.items ||
           schema.items.type === 'object' ||
-          (Array.isArray(schema.items.type) &&
-            schema.items.type.includes('object')) ||
+          '$ref' in schema.items ||
+          needsInlineDefault(schema.items));
+      // Items that hold objects without being a plain `type: 'object'`. A
+      // dated default already narrows its literals, so it can stay hoisted.
+      const hasComposedObjectItems =
+        !hasEnumOrObjectItems &&
+        !datedDefault &&
+        schema.items &&
+        typeof schema.items === 'object' &&
+        ((Array.isArray(schema.items.type) &&
+          schema.items.type.includes('object')) ||
           'properties' in schema.items ||
           'allOf' in schema.items ||
           'oneOf' in schema.items ||
-          'anyOf' in schema.items ||
-          '$ref' in schema.items ||
-          needsInlineDefault(schema.items));
+          'anyOf' in schema.items);
       const isArrayWithEnumItems =
         Array.isArray(schema.default) &&
         typeList.includes('array') &&
@@ -3114,11 +3139,13 @@ export const generateZodValidationSchemaDefinition = (
       const isArrayWithObjectItems =
         Array.isArray(schema.default) &&
         typeList.includes('array') &&
-        hasEnumOrObjectItems &&
+        (hasEnumOrObjectItems || hasComposedObjectItems) &&
         schema.default.length > 0;
 
       if (isArrayWithEnumItems || isArrayWithObjectItems) {
-        defaultVarName = defaultValue;
+        defaultVarName = hasComposedObjectItems
+          ? formatSpreadDefault(schema.default)
+          : defaultValue;
         defaultValue = undefined;
       }
 
@@ -3156,12 +3183,12 @@ export const generateZodValidationSchemaDefinition = (
           acceptsStringDefinition,
         ));
     // A JSON default cannot be a Blob. Apply it only to a missing input,
-    // keeping the file check intact for values that were supplied.
+    // keeping the file check intact for values that were supplied. It goes
+    // first, as the schema itself may accept `undefined`.
     if (isBinaryDefaultMismatch) {
       functions.splice(0, functions.length, [
         'anyOf',
         [
-          { functions: functions.slice(), consts: [] },
           {
             functions: [
               ['undefined', undefined],
@@ -3169,6 +3196,7 @@ export const generateZodValidationSchemaDefinition = (
             ],
             consts: [],
           },
+          { functions: functions.slice(), consts: [] },
         ],
       ]);
       return;
