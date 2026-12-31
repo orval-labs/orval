@@ -1052,7 +1052,7 @@ const buildResourceRequest = (
   contextName: string,
   mergeHeadersName: string,
   filterParamsName: string,
-  isExactOptionalPropertyTypes: boolean,
+  _isExactOptionalPropertyTypes: boolean,
 ): ResourceRequest => {
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
