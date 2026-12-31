@@ -227,6 +227,32 @@ describe('renderZodExport', () => {
       );
     });
 
+    it.each([
+      [true, 'zod.ZodType<Category, CategoryInput>'],
+      [false, 'zod.ZodType<Category, zod.ZodTypeDef, CategoryInput>'],
+    ])('pins the input type (Zod 4: %s)', (isZodV4, type) => {
+      expect(
+        renderZodExport({
+          name: 'Category',
+          expression: 'zod.lazy(() => CategorySchema)',
+          variant: 'classic',
+          recursivePin: {
+            tsBody: '{ name: string }',
+            input: {
+              name: 'CategoryInput',
+              tsBody: '{ name?: string }',
+              isZodV4,
+            },
+          },
+        }),
+      ).toBe(
+        'export type Category = { name: string };\n\n' +
+          'export type CategoryInput = { name?: string };\n\n' +
+          `export const Category: ${type} = zod.lazy(() => CategorySchema);\n\n` +
+          'export type CategoryOutput = zod.output<typeof Category>;',
+      );
+    });
+
     it('uses ZodMiniType for the mini variant', () => {
       expect(
         renderZodExport({

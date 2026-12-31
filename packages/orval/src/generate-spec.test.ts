@@ -3308,7 +3308,7 @@ describe('generateSpec - generateReusableSchemas recursive ($ref to self)', () =
       );
       // ...and the schema const is pinned to it (the fix for TS7022).
       expect(content).toContain(
-        'export const JsonValue: zod.ZodType<JsonValue> = zod.union(',
+        'export const JsonValue: zod.ZodType<JsonValue, JsonValueInput> = zod.union(',
       );
       // The self-reference is a plain lazy (the const annotation breaks the
       // self-inference cycle, so no callback annotation is needed).
@@ -3401,7 +3401,7 @@ describe('generateSpec - generateReusableSchemas recursive ($ref to self)', () =
 
       // Both component schemas are emitted inline...
       expect(content).toContain(
-        'export const Tree: zod.ZodType<Tree> = zod.object(',
+        'export const Tree: zod.ZodType<Tree, TreeInput> = zod.object(',
       );
       expect(content).toContain('export const RelationType = zod.enum(');
       // ...and the recursive type references the inline RelationType through

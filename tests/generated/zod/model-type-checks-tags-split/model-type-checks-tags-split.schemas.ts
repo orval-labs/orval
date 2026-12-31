@@ -36,7 +36,13 @@ export type Item = {
   children: Item[];
 };
 
-export const Item: zod.ZodType<Item> = zod.object({
+export type ItemInput = {
+  name: string;
+  readonly tags: readonly string[];
+  children: ItemInput[];
+};
+
+export const Item: zod.ZodType<Item, ItemInput> = zod.object({
   name: zod.string(),
   tags: zod.array(zod.string()),
   children: zod.array(zod.lazy(() => Item)),
@@ -75,7 +81,9 @@ export type PointOutput = zod.output<typeof Point>;
 
 export type Tree = { [key: string]: Tree };
 
-export const Tree: zod.ZodType<Tree> = zod.record(
+export type TreeInput = { [key: string]: TreeInput };
+
+export const Tree: zod.ZodType<Tree, TreeInput> = zod.record(
   zod.string(),
   zod.lazy(() => Tree),
 );
