@@ -382,6 +382,9 @@ export interface GlobalTypeNames {
   file: string;
   promise: string;
   record: string;
+  response: string;
+  array: string;
+  partial: string;
 }
 
 // Keyed by spec, then by the component naming overrides, since one spec can be
