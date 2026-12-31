@@ -1356,6 +1356,36 @@ describe.each(targets)('review regression coverage (%s)', (target) => {
     }
   });
 
+  it('checks dependentRequired from a part without renameKeys before merged rename', () => {
+    const { parse } = build(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: { pet_name: { type: 'string' } },
+          },
+          {
+            type: 'object',
+            properties: { tag: { type: 'string' } },
+            additionalProperties: true,
+            dependentRequired: { tag: ['pet_name'] },
+          } as OpenApiSchemaObject,
+        ],
+      },
+      {
+        target,
+        strict: false,
+        namingConvention: { properties: 'camelCase' },
+      },
+    );
+    expect(parse({ tag: 't' }).success).toBe(false);
+    const ok = parse({ pet_name: 'a', tag: 't' });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data).toEqual({ petName: 'a', tag: 't' });
+    }
+  });
+
   it('preserves array coercion when merging renamed allOf with an open part', () => {
     const { parse } = build(
       {

@@ -6164,8 +6164,8 @@ ${Object.entries(objectArgs)
         const { before, after } = splitFunctionsAtNullable(part.functions);
         const renameIdx = before.findIndex(([fn]) => fn === 'renameKeys');
         return {
-          beforeRename: renameIdx === -1 ? [] : before.slice(0, renameIdx),
-          afterRename: renameIdx === -1 ? before : before.slice(renameIdx + 1),
+          beforeRename: renameIdx === -1 ? before : before.slice(0, renameIdx),
+          afterRename: renameIdx === -1 ? [] : before.slice(renameIdx + 1),
           after,
         };
       });
@@ -6766,8 +6766,8 @@ ${Object.entries(mergedProperties)
       const { before, after } = splitFunctionsAtNullable(part.functions);
       const renameIdx = before.findIndex(([fn]) => fn === 'renameKeys');
       return {
-        beforeRename: renameIdx === -1 ? [] : before.slice(0, renameIdx),
-        afterRename: renameIdx === -1 ? before : before.slice(renameIdx + 1),
+        beforeRename: renameIdx === -1 ? before : before.slice(0, renameIdx),
+        afterRename: renameIdx === -1 ? [] : before.slice(renameIdx + 1),
         after,
       };
     });
