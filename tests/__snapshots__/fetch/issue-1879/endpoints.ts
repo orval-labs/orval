@@ -75,7 +75,11 @@ export const requestA = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(requestABody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       headers,
       options?.headers,
     ),
@@ -114,7 +118,11 @@ export const requestB = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(requestBBody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       headers,
       options?.headers,
     ),

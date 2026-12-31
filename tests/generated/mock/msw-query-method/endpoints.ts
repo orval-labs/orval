@@ -98,7 +98,9 @@ export const queryItems = async (
     ...options,
     method: 'QUERY',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      queryItemsBody === undefined
+        ? {}
+        : { 'Content-Type': 'application/json' },
       options?.headers,
     ),
     body: JSON.stringify(queryItemsBody),

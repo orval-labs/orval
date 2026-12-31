@@ -279,7 +279,11 @@ export const postOptions = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(__options === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(__options),
@@ -792,7 +796,9 @@ export const postData = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(_data === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(_data),
@@ -1228,7 +1234,11 @@ export const postFormUrlEncoded = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/x-www-form-urlencoded' },
+      {
+        ...(__formUrlEncoded === undefined
+          ? {}
+          : { 'Content-Type': 'application/x-www-form-urlencoded' }),
+      },
       options?.headers,
     ),
   };
@@ -1466,7 +1476,11 @@ export const postNamedUrlEncoded = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/x-www-form-urlencoded' },
+      {
+        ...(payload === undefined
+          ? {}
+          : { 'Content-Type': 'application/x-www-form-urlencoded' }),
+      },
       options?.headers,
     ),
   };
@@ -1583,7 +1597,11 @@ export const postRenamed = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(__options === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(__options),

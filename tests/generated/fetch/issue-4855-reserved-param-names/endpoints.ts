@@ -59,7 +59,10 @@ const jsonRequestOptions = <Method extends string>(
   headers: globalThis.Parameters<typeof getHeaders>[number],
 ) => ({
   method,
-  headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
+  headers: getHeaders(
+    body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers,
+  ),
   body: JSON.stringify(body),
 });
 
@@ -414,7 +417,11 @@ export const postFormUrlEncoded = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/x-www-form-urlencoded' },
+      {
+        ...(__formUrlEncoded === undefined
+          ? {}
+          : { 'Content-Type': 'application/x-www-form-urlencoded' }),
+      },
       options?.headers,
     ),
   };
@@ -511,7 +518,11 @@ export const postNamedUrlEncoded = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/x-www-form-urlencoded' },
+      {
+        ...(payload === undefined
+          ? {}
+          : { 'Content-Type': 'application/x-www-form-urlencoded' }),
+      },
       options?.headers,
     ),
   };

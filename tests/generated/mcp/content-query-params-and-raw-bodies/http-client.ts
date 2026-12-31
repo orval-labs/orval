@@ -105,7 +105,14 @@ export const uploadAvatar = async (
   const res = await fetch(getUploadAvatarUrl(), {
     ...options,
     method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'image/png' }, options?.headers),
+    headers: getHeaders(
+      {
+        ...(uploadAvatarBody === undefined
+          ? {}
+          : { 'Content-Type': 'image/png' }),
+      },
+      options?.headers,
+    ),
     body: uploadAvatarBody,
   });
 

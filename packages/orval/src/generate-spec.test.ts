@@ -1099,6 +1099,98 @@ export const getHeaders = jsonRequestOptions;`,
   });
 });
 
+describe('generateSpec - inline Fetch optional JSON request bodies (#5183)', () => {
+  const operation = (operationId: string) => ({
+    operationId,
+    requestBody: {
+      content: {
+        'application/json': {
+          schema: {
+            type: 'object' as const,
+            properties: {
+              ids: {
+                type: 'array' as const,
+                items: { type: 'integer' as const },
+              },
+            },
+          },
+        },
+      },
+    },
+    responses: { '204': { description: 'No content' } },
+  });
+
+  it.each([1, 2])(
+    'omits Content-Type when the body is omitted (%d optional JSON operation(s))',
+    async (operationCount) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const spec: OpenApiDocument = {
+          openapi: '3.1.0',
+          info: { title: 'Documents', version: '1.0.0' },
+          paths: {
+            '/documents': {
+              delete: operation('deleteDocuments'),
+              ...(operationCount > 1
+                ? { post: operation('createDocuments') }
+                : {}),
+            },
+          },
+        };
+        const options = await normalizeOptions(
+          {
+            input: { target: spec },
+            output: { target: './endpoints.ts', client: 'fetch' },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const source = await fs.promises.readFile(
+          path.join(workspace, 'endpoints.ts'),
+          'utf8',
+        );
+
+        if (operationCount > 1) {
+          expect(source).toContain('const jsonRequestOptions =');
+          expect(source).toContain('body === undefined ? {} :');
+        } else {
+          expect(source).not.toContain('jsonRequestOptions');
+          expect(source).toContain('deleteDocumentsBody === undefined ? {} :');
+        }
+
+        const fetchMock = vi.fn((_url: string, _init?: RequestInit) =>
+          Promise.resolve(new Response(null, { status: 204 })),
+        );
+        vi.stubGlobal('fetch', fetchMock);
+        const client = await dynamicImport<{
+          deleteDocuments: (
+            body?: { ids?: number[] },
+            options?: RequestInit,
+          ) => Promise<unknown>;
+        }>('./endpoints.ts', workspace, false);
+
+        await client.deleteDocuments();
+        const omitted = new Request(
+          'https://example.com',
+          fetchMock.mock.calls[0]?.[1],
+        );
+        expect(omitted.headers.get('content-type')).toBeNull();
+        expect(omitted.body).toBeNull();
+
+        await client.deleteDocuments({ ids: [1, 2] });
+        const sent = new Request(
+          'https://example.com',
+          fetchMock.mock.calls[1]?.[1],
+        );
+        expect(sent.headers.get('content-type')).toBe('application/json');
+        expect(await sent.text()).toBe('{"ids":[1,2]}');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 describe('generateSpec - Fetch binary and JSON success responses', () => {
   const jsonContent = {
     'application/json': {

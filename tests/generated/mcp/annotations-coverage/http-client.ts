@@ -103,7 +103,11 @@ export const createThing = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(createThingBody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(createThingBody),
@@ -141,7 +145,11 @@ export const replaceThing = async (
     ...options,
     method: 'PUT',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(replaceThingBody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(replaceThingBody),
@@ -181,7 +189,11 @@ export const patchThing = async (
     ...options,
     method: 'PATCH',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(patchThingBody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       options?.headers,
     ),
     body: JSON.stringify(patchThingBody),
