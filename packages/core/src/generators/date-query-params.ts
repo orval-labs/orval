@@ -34,18 +34,20 @@ export function getDateOnlyQueryParams(
     const schema = isInlineSchema(parameter.schema)
       ? parameter.schema
       : resolveRef<OpenApiSchemaObject>(parameter.schema, context).schema;
-    const isComposed =
+    // A composition or a type union can take both a date and an array of dates.
+    const canBeArray =
       typeof schema !== 'boolean' &&
-      !!(schema.allOf ?? schema.oneOf ?? schema.anyOf);
+      (!!(schema.allOf ?? schema.oneOf ?? schema.anyOf) ||
+        [schema.type].flat().includes('array'));
     const isDate = getDateFormats(parameter.schema, context).size > 0;
-    // A composition can take both a date and an array of dates.
-    return [{ name: parameter.name, isDate, isArray: !isDate || isComposed }];
+    return [{ name: parameter.name, isDate, isArray: !isDate || canBeArray }];
   });
 }
 
 /**
  * The members of an Axios `params` literal. Axios sends every `Date` as a full
- * instant, so date-only parameters become `YYYY-MM-DD` strings.
+ * instant, so date-only parameters become `YYYY-MM-DD` strings. The keys are
+ * computed because a plain `'__proto__'` key would set the prototype.
  */
 export function getAxiosParamsMembers(
   dateOnlyParams: GetterQueryParam['dateOnlyParams'] = [],
@@ -58,12 +60,12 @@ export function getAxiosParamsMembers(
       return [
         ...(isDate
           ? [
-              `...(${value} instanceof globalThis.Date ? { ${key}: params[${key}].toISOString().slice(0, 10) } : {})`,
+              `...(${value} instanceof globalThis.Date ? { [${key}]: params[${key}].toISOString().slice(0, 10) } : {})`,
             ]
           : []),
         ...(isArray
           ? [
-              `...(globalThis.Array.isArray(${value}) ? { ${key}: params[${key}].map((item) => item instanceof globalThis.Date ? item.toISOString().slice(0, 10) : item) } : {})`,
+              `...(globalThis.Array.isArray(${value}) ? { [${key}]: params[${key}].map((item: unknown) => item instanceof globalThis.Date ? item.toISOString().slice(0, 10) : item) } : {})`,
             ]
           : []),
       ];

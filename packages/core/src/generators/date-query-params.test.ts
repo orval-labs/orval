@@ -43,6 +43,11 @@ describe('getDateOnlyQueryParams', () => {
         { oneOf: [date, { type: 'array', items: date }] },
         { isDate: true, isArray: true },
       ],
+      [
+        'a date or an array of dates in a type union',
+        { type: ['string', 'array'], format: 'date', items: date },
+        { isDate: true, isArray: true },
+      ],
     ],
   )('finds %s', (_name, schema, expected) => {
     expect(getDateOnly(schema)).toEqual([{ name: 'since', ...expected }]);
@@ -57,6 +62,19 @@ describe('getDateOnlyQueryParams', () => {
     expect(getDateOnly(schema)).toEqual([]);
   });
 
+  // `resolveRef` returns a new object for a reference with a sibling `type`.
+  it('stops at a nullable reference to the schema itself', () => {
+    const node = {
+      type: 'array',
+      items: { $ref: '#/components/schemas/Node', type: ['array', 'null'] },
+    } as OpenApiSchemaObject;
+    const spec = { components: { schemas: { Node: node } } };
+    expect(getDateOnly(node, { spec, override: { useDates: true } })).toEqual(
+      [],
+    );
+    expect(getDateOnly(node, { spec })).toEqual([]);
+  });
+
   it('finds nothing without useDates', () => {
     expect(getDateOnly(date, {})).toEqual([]);
   });
@@ -64,7 +82,10 @@ describe('getDateOnlyQueryParams', () => {
 
 describe('getAxiosParamsMembers', () => {
   const evaluate = (code: string, params: unknown): unknown =>
-    runInNewContext(`(${code})`, { params, Date });
+    runInNewContext(`(${code.replaceAll('(item: unknown)', '(item)')})`, {
+      params,
+      Date,
+    });
   const day = new Date('2024-05-06T07:08:09.000Z');
   const params = [
     { name: 'since', isDate: true, isArray: false },
@@ -90,6 +111,23 @@ describe('getAxiosParamsMembers', () => {
     expect(evaluate(members, { "it's": [day] })).toEqual({
       "it's": ['2024-05-06'],
     });
+  });
+
+  it('replaces a parameter named `__proto__`', () => {
+    const proto = [{ name: '__proto__', isDate: true, isArray: false }];
+    const sent = evaluate(
+      `Object.entries({${getAxiosParamsMembers(proto)}})`,
+      Object.fromEntries([['__proto__', day]]),
+    );
+    expect(sent).toEqual([['__proto__', '2024-05-06']]);
+  });
+
+  it('accepts array items of another type next to a date', () => {
+    const either = getDateOnly({
+      anyOf: [date, { type: 'array', items: { type: 'string' } }],
+    });
+    // TypeScript rejects `instanceof` on a `string`.
+    expect(getAxiosParamsMembers(either)).toContain('.map((item: unknown) =>');
   });
 
   it('adds no key for an omitted or a null value', () => {

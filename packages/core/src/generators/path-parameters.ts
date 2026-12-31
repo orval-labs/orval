@@ -29,15 +29,21 @@ export function getDateFormats(
 ): Set<string> {
   const { override } = context.output;
   const formats = new Set<string>();
-  const seen = new Set<OpenApiSchemaObject>();
+  // References too: `resolveRef` can return a new object each time.
+  const seen = new Set<OpenApiSchemaObject | OpenApiReferenceObject>();
   function visit(member: OpenApiSchemaObject | OpenApiReferenceObject) {
+    if (seen.has(member)) return;
+    seen.add(member);
     // The context of a file header has a spec, but its type leaves it optional.
     if (!isInlineSchema(member) && !context.spec) return;
     const schema = isInlineSchema(member)
       ? member
       : resolveRef<OpenApiSchemaObject>(member, context as ContextSpec).schema;
-    if (typeof schema === 'boolean' || seen.has(schema)) return;
-    seen.add(schema);
+    if (typeof schema === 'boolean') return;
+    if (schema !== member) {
+      if (seen.has(schema)) return;
+      seen.add(schema);
+    }
 
     const { format, type } = schema;
     if (
