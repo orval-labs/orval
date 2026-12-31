@@ -4866,6 +4866,7 @@ describe.each([
     const generate = (
       schema: OpenApiSchemaObject,
       schemas: Record<string, OpenApiSchemaObject>,
+      override?: Partial<ContextSpec['output']['override']>,
     ) => {
       const [result] = getResReqTypes(
         [
@@ -4875,7 +4876,10 @@ describe.each([
           ],
         ],
         'Body',
-        extendContext({ spec: { components: { schemas } } }),
+        extendContext({
+          spec: { components: { schemas } },
+          override,
+        }),
       );
       const code = result[form];
       if (!code || !isString(code)) {
@@ -5007,6 +5011,121 @@ describe.each([
       expect(getFields(code, { name: 'alice', age: 30 })).toEqual([
         ['name', 'alice'],
         ['age', '30'],
+      ]);
+    });
+
+    it('preserves distinct exploded child fields across allOf and own properties', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            metadata: {
+              type: 'object',
+              properties: {
+                a: { type: 'string' },
+                b: { type: 'string' },
+              },
+            },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: {
+              metadata: {
+                type: 'object',
+                properties: { a: { type: 'string' } },
+              },
+            },
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(getFields(code, { metadata: { a: 'A', b: 'B' } })).toEqual([
+        ['metadata.a', 'A'],
+        ['metadata.b', 'B'],
+      ]);
+    });
+
+    it('preserves exploded child fields when the earlier object declaration has no children', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            metadata: {
+              type: 'object',
+              properties: { b: { type: 'string' } },
+            },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: {
+              metadata: { type: 'object' },
+            },
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(getFields(code, { metadata: { b: 'B' } })).toEqual([
+        ['metadata.b', 'B'],
+      ]);
+    });
+
+    it('preserves collision-aware accessor when a duplicate collides under camelCase naming', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            first_name: { type: 'string' },
+            firstName: { type: 'string' },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: { first_name: { type: 'string' } },
+          },
+        },
+        { namingConvention: { properties: 'camelCase' } },
+      );
+
+      expect(
+        getFields(code, { first_name: 'snake', firstName: 'camel' }),
+      ).toEqual([
+        ['first_name', 'snake'],
+        ['firstName', 'camel'],
+      ]);
+    });
+
+    it('keeps typed object serialization when an earlier allOf declaration is untyped', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            metadata: {
+              type: 'object',
+              properties: { b: { type: 'string' } },
+            },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: { metadata: {} },
+          },
+        },
+      );
+
+      expect(getFields(code, { metadata: { b: 'B' } })).toEqual([
+        ['metadata', '{"b":"B"}'],
       ]);
     });
   },

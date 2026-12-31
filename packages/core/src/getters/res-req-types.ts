@@ -1182,9 +1182,10 @@ function getSchemaFormDataAndUrlEncoded({
     (schemaType === undefined &&
       (combinedSchemas || (getSchemaProperties(schema) && !hasEnum)))
   ) {
-    // Track keys already emitted across allOf members and own properties so a
-    // field declared in both places is appended once (#5116).
-    const emittedKeys = new Set<string>();
+    // Collect allOf members and own properties into one effective pass so a
+    // field declared in both places is emitted once while preserving typed
+    // schemas, collision-aware accessors, and distinct exploded children (#5116).
+    const sources: FormPropertySource[] = [];
     if (combinedSchemas) {
       const shouldCast = !!getSchemaOneOf(schema) || !!getSchemaAnyOf(schema);
 
@@ -1312,34 +1313,24 @@ function getSchemaFormDataAndUrlEncoded({
         form += `  }\n`;
         form += `});\n`;
       } else {
-        const combinedSchemasFormData = combinedSchemas
-          .filter((subSchema) => !splitAllOf || !isInlineSchema(subSchema))
-          .map((subSchema) => {
-            const { schema: combinedSchema } = resolveSchemaRef(
-              subSchema,
-              context,
-            );
-            return resolveSchemaPropertiesToFormData({
-              schema: combinedSchema,
-              variableName,
-              propName,
-              context,
-              isRequestBodyOptional,
-              encoding,
-              formatTypeIssues,
-              fromComponentSchema: isRefSchema || !isInlineSchema(subSchema),
-              emittedKeys,
-            });
-          })
-          .filter(Boolean)
-          .join('\n');
-
-        form += combinedSchemasFormData;
+        for (const subSchema of combinedSchemas) {
+          if (splitAllOf && isInlineSchema(subSchema)) {
+            continue;
+          }
+          const { schema: combinedSchema } = resolveSchemaRef(
+            subSchema,
+            context,
+          );
+          sources.push({
+            schema: combinedSchema,
+            fromComponentSchema: isRefSchema || !isInlineSchema(subSchema),
+          });
+        }
       }
     }
 
     if (getSchemaProperties(schema)) {
-      const formDataValues = resolveSchemaPropertiesToFormData({
+      sources.push({
         schema:
           splitAllOf && !isBooleanJsonSchema(schema)
             ? {
@@ -1347,6 +1338,14 @@ function getSchemaFormDataAndUrlEncoded({
                 allOf: schema.allOf?.filter((member) => isInlineSchema(member)),
               }
             : schema,
+        fromComponentSchema: isRefSchema,
+      });
+    }
+
+    if (sources.length > 0) {
+      form += resolveSchemaPropertiesToFormData({
+        schema,
+        sources,
         variableName,
         propName,
         context,
@@ -1354,10 +1353,7 @@ function getSchemaFormDataAndUrlEncoded({
         encoding,
         formatTypeIssues,
         fromComponentSchema: isRefSchema,
-        emittedKeys,
       });
-
-      form += formDataValues;
     }
 
     return withFormValueHelper(form);
@@ -2084,8 +2080,133 @@ export function collectRequiredThroughAllOf(
   return [...inherited, ...ownRequired];
 }
 
+interface FormPropertySource {
+  schema: OpenApiSchemaObject;
+  fromComponentSchema: boolean;
+}
+
+interface MergedFormProperty {
+  key: string;
+  value: OpenApiSchemaObject | OpenApiReferenceObject;
+  property: Exclude<OpenApiSchemaObject, boolean>;
+  fromComponentSchema: boolean;
+  required: boolean;
+  collision: boolean;
+  mergedObjectSources?: FormPropertySource[];
+}
+
+function collectMergedFormProperties(
+  sources: FormPropertySource[],
+  context: ContextSpec,
+  isUrlEncoded: boolean,
+): MergedFormProperty[] {
+  const isExplode =
+    context.output.override.formData.arrayHandling ===
+    FormDataArrayHandling.EXPLODE;
+  const propertyConvention = getPropertyNamingConvention(context.output);
+  // Same collision set the type renderer computes: keys that would collide
+  // after conversion keep their original schema key in the TS type, so the
+  // serializer must read those from the original key too (#2381).
+  const converter = propertyConvention
+    ? (name: string) => conventionName(name, propertyConvention)
+    : undefined;
+  const byKey = new Map<string, MergedFormProperty>();
+
+  for (const source of sources) {
+    const schemaProps = collectPropertiesThroughAllOf(source.schema, context);
+    const sourceRequired = collectRequiredThroughAllOf(source.schema, context);
+    const collisionKeys = getPropertyNameCollisionKeys(
+      Object.keys(schemaProps),
+      converter,
+    );
+
+    for (const [key, value] of Object.entries(schemaProps)) {
+      const { schema: resolvedProperty } = resolveSchemaRef(value, context);
+      // `true` allows any value, like `{}`.
+      const property =
+        isUrlEncoded && resolvedProperty === true ? {} : resolvedProperty;
+      if (isBooleanJsonSchema(property) || property.readOnly) {
+        continue;
+      }
+
+      const incoming: MergedFormProperty = {
+        key,
+        value,
+        property,
+        fromComponentSchema: source.fromComponentSchema,
+        required: sourceRequired.includes(key),
+        collision: collisionKeys.has(key),
+      };
+
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, incoming);
+        continue;
+      }
+
+      const required = existing.required || incoming.required;
+      const collision = existing.collision || incoming.collision;
+      const existingUntyped = isUntypedSchema(existing.property, context);
+      const incomingUntyped = isUntypedSchema(incoming.property, context);
+
+      if (existingUntyped && !incomingUntyped) {
+        byKey.set(key, { ...incoming, required, collision });
+        continue;
+      }
+
+      if (!existingUntyped && incomingUntyped) {
+        existing.required = required;
+        existing.collision = collision;
+        continue;
+      }
+
+      const existingValueSchema = unwrapNullableSchema(
+        existing.property,
+        context,
+      );
+      const incomingValueSchema = unwrapNullableSchema(
+        incoming.property,
+        context,
+      );
+      if (
+        isExplode &&
+        isEffectivelyObjectSchema(existingValueSchema, context) &&
+        isEffectivelyObjectSchema(incomingValueSchema, context)
+      ) {
+        existing.required = required;
+        existing.collision = collision;
+        if (!existing.mergedObjectSources) {
+          existing.mergedObjectSources = [
+            {
+              schema: existingValueSchema,
+              fromComponentSchema:
+                existing.fromComponentSchema ||
+                isUrlEncoded ||
+                !isInlineSchema(existing.value),
+            },
+          ];
+        }
+        existing.mergedObjectSources.push({
+          schema: incomingValueSchema,
+          fromComponentSchema:
+            incoming.fromComponentSchema ||
+            isUrlEncoded ||
+            !isInlineSchema(incoming.value),
+        });
+        continue;
+      }
+
+      existing.required = required;
+      existing.collision = collision;
+    }
+  }
+
+  return [...byKey.values()];
+}
+
 interface ResolveSchemaPropertiesToFormDataOptions {
   schema: OpenApiSchemaObject;
+  sources?: FormPropertySource[];
   variableName: string;
   propName: string;
   context: ContextSpec;
@@ -2099,12 +2220,11 @@ interface ResolveSchemaPropertiesToFormDataOptions {
   // True when properties come from a shared component schema (where binary
   // fields stay typed as Blob rather than being narrowed to string).
   fromComponentSchema?: boolean;
-  // Keys already emitted by an earlier allOf member or sibling pass.
-  emittedKeys?: Set<string>;
 }
 
 function resolveSchemaPropertiesToFormData({
   schema,
+  sources,
   variableName,
   propName,
   context,
@@ -2115,46 +2235,37 @@ function resolveSchemaPropertiesToFormData({
   ancestors = new Set(),
   formatTypeIssues,
   fromComponentSchema = false,
-  emittedKeys,
 }: ResolveSchemaPropertiesToFormDataOptions): string {
   let formDataValues = '';
   const { array, blob } = getGlobalTypeNames(context);
-  const nestedAncestors = new Set(ancestors).add(schema);
+  const effectiveSources = sources ?? [{ schema, fromComponentSchema }];
+  const nestedAncestors = new Set(ancestors);
+  for (const source of effectiveSources) {
+    nestedAncestors.add(source.schema);
+  }
   // url-encoded bodies use URLSearchParams (string values only), so file/binary
   // fields are appended as plain strings rather than wrapped in a Blob (#1624).
   const isUrlEncoded = variableName === 'formUrlEncoded';
-  const schemaProps = collectPropertiesThroughAllOf(schema, context);
   const propertyConvention = getPropertyNamingConvention(context.output);
-  // Same collision set the type renderer computes: keys that would collide
-  // after conversion keep their original schema key in the TS type, so the
-  // serializer must read those from the original key too (#2381).
-  const collisionKeys = getPropertyNameCollisionKeys(
-    Object.keys(schemaProps),
-    propertyConvention
-      ? (name) => conventionName(name, propertyConvention)
-      : undefined,
+  const entries = collectMergedFormProperties(
+    effectiveSources,
+    context,
+    isUrlEncoded,
   );
-  for (const [key, value] of Object.entries(schemaProps)) {
-    if (emittedKeys?.has(key)) {
-      continue;
-    }
-    const { schema: resolvedProperty } = resolveSchemaRef(value, context);
-    // `true` allows any value, like `{}`.
-    const property =
-      isUrlEncoded && resolvedProperty === true ? {} : resolvedProperty;
-    if (isBooleanJsonSchema(property)) {
-      continue;
-    }
+  for (const entry of entries) {
+    const {
+      key,
+      value,
+      property,
+      fromComponentSchema: entryFromComponentSchema,
+      required: isEntryRequired,
+      collision,
+      mergedObjectSources,
+    } = entry;
     const escapedKey = key
       .replace(/\\/g, '\\\\')
       .replace(/`/g, '\\`')
       .replace(/\$\{/g, '\\${');
-
-    // Skip readOnly properties for formData
-    if (property.readOnly) {
-      continue;
-    }
-    emittedKeys?.add(key);
 
     let formDataValue = '';
 
@@ -2167,9 +2278,8 @@ function resolveSchemaPropertiesToFormData({
     // still appending the ORIGINAL schema key on the wire (#2381). Colliding
     // keys (e.g. first_name + firstName) keep the original key in the type,
     // so read the original key too.
-    const propertyConvention = getPropertyNamingConvention(context.output);
     const accessorKey =
-      propertyConvention && !collisionKeys.has(key)
+      propertyConvention && !collision
         ? conventionName(key, propertyConvention)
         : key;
     const formattedConvertedKeyPrefix = isRequestBodyOptional
@@ -2335,7 +2445,7 @@ function resolveSchemaPropertiesToFormData({
     };
     const unionMembersForBinary = getUnionMembers(valueSchema, context);
     const hasBinaryUnionMember =
-      fromComponentSchema &&
+      entryFromComponentSchema &&
       unionMembersForBinary.some(
         (member) =>
           !!getFormDataFieldFileType(member, partContentType) ||
@@ -2343,7 +2453,7 @@ function resolveSchemaPropertiesToFormData({
       );
     const isGuardedUrlEncodedBinary =
       isUrlEncoded &&
-      fromComponentSchema &&
+      entryFromComponentSchema &&
       (!!fileType || property.format === 'binary' || hasBinaryUnionMember);
 
     if (isRuntimeTyped) {
@@ -2358,18 +2468,18 @@ function resolveSchemaPropertiesToFormData({
       // component schemas keep Blob (#4183). Guard so Blob values compile with
       // URLSearchParams without sending "[object Blob]", while preserving
       // valid non-binary union members (Date, number, integer, boolean).
-      if (fromComponentSchema && isDateValue) {
+      if (entryFromComponentSchema && isDateValue) {
         const append = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${formValue(nonOptionalValueKey, property, context)});\n`;
         formDataValue = `if (${nonOptionalValueKey} !== null && ${nonOptionalValueKey} !== undefined && !(typeof ${nonOptionalValueKey} === 'object' && (${nonOptionalValueKey} as unknown) instanceof ${blob})) {\n ${append} }\n`;
       } else if (
-        fromComponentSchema &&
+        entryFromComponentSchema &&
         unionMembersForBinary.some(isNonStringScalarMember)
       ) {
         const append = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, typeof ${nonOptionalValueKey} === 'string' ? ${nonOptionalValueKey} : ${nonOptionalValueKey}.toString());\n`;
         formDataValue = `if (typeof ${nonOptionalValueKey} === 'string' || typeof ${nonOptionalValueKey} === 'number' || typeof ${nonOptionalValueKey} === 'boolean') {\n ${append} }\n`;
       } else {
         const append = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey});\n`;
-        formDataValue = fromComponentSchema
+        formDataValue = entryFromComponentSchema
           ? `if (typeof ${nonOptionalValueKey} === 'string') {\n ${append} }\n`
           : append;
       }
@@ -2413,11 +2523,27 @@ function resolveSchemaPropertiesToFormData({
         });\n`;
         formDataValue = inner;
       } else {
+        const nestedSources = mergedObjectSources
+          ? mergedObjectSources.filter(
+              (nested) => !nestedAncestors.has(nested.schema),
+            )
+          : !nestedAncestors.has(valueSchema)
+            ? [
+                {
+                  schema: valueSchema,
+                  fromComponentSchema:
+                    entryFromComponentSchema ||
+                    isUrlEncoded ||
+                    !isInlineSchema(value),
+                },
+              ]
+            : [];
         formDataValue =
           context.output.override.formData.arrayHandling ===
-            FormDataArrayHandling.EXPLODE && !nestedAncestors.has(valueSchema)
+            FormDataArrayHandling.EXPLODE && nestedSources.length > 0
             ? resolveSchemaPropertiesToFormData({
                 schema: valueSchema,
+                sources: nestedSources,
                 variableName,
                 propName: nonOptionalValueKey,
                 context,
@@ -2428,7 +2554,9 @@ function resolveSchemaPropertiesToFormData({
                 ancestors: nestedAncestors,
                 formatTypeIssues,
                 fromComponentSchema:
-                  fromComponentSchema || isUrlEncoded || !isInlineSchema(value),
+                  entryFromComponentSchema ||
+                  isUrlEncoded ||
+                  !isInlineSchema(value),
               })
             : `${variableName}.append(\`${keyPrefix}${escapedKey}\`, JSON.stringify(${nonOptionalValueKey}));\n`;
       }
@@ -2471,7 +2599,7 @@ function resolveSchemaPropertiesToFormData({
                   ancestors: nestedAncestors,
                   formatTypeIssues,
                   fromComponentSchema:
-                    fromComponentSchema || !isInlineSchema(propertyItems),
+                    entryFromComponentSchema || !isInlineSchema(propertyItems),
                 })
               : '';
           if (resolvedValue) {
@@ -2495,7 +2623,7 @@ function resolveSchemaPropertiesToFormData({
           const itemMembers = getUnionMembers(itemSchema, context);
           const hasBinaryItem =
             isUrlEncoded &&
-            (fromComponentSchema || !isInlineSchema(value)) &&
+            (entryFromComponentSchema || !isInlineSchema(value)) &&
             itemMembers.some(
               (member) =>
                 !!getFormDataFieldFileType(member, undefined) ||
@@ -2623,9 +2751,7 @@ function resolveSchemaPropertiesToFormData({
       }
     }
 
-    const schemaRequired = collectRequiredThroughAllOf(schema, context);
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    const isRequired = schemaRequired?.includes(key) && !isRequestBodyOptional;
+    const isRequired = isEntryRequired && !isRequestBodyOptional;
 
     const propType = getSchemaType(property);
     if (
