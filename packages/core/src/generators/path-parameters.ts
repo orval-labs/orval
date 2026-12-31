@@ -8,6 +8,7 @@ import { resolveRef } from '../resolvers/ref';
 import type {
   ContextSpec,
   GetterParam,
+  GlobalTypeContext,
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '../types';
@@ -23,16 +24,18 @@ type PathParameter = GetterParam & { originalSchema?: OpenApiSchemaObject };
  */
 export function getDateFormats(
   root: OpenApiSchemaObject | OpenApiReferenceObject,
-  context: ContextSpec,
+  context: GlobalTypeContext,
   { items = false } = {},
 ): Set<string> {
   const { override } = context.output;
   const formats = new Set<string>();
   const seen = new Set<OpenApiSchemaObject>();
   function visit(member: OpenApiSchemaObject | OpenApiReferenceObject) {
+    // The context of a file header has a spec, but its type leaves it optional.
+    if (!isInlineSchema(member) && !context.spec) return;
     const schema = isInlineSchema(member)
       ? member
-      : resolveRef<OpenApiSchemaObject>(member, context).schema;
+      : resolveRef<OpenApiSchemaObject>(member, context as ContextSpec).schema;
     if (typeof schema === 'boolean' || seen.has(schema)) return;
     seen.add(schema);
 
@@ -67,7 +70,7 @@ export function getDateFormats(
 
 function encodeDatePathParameter(
   param: PathParameter,
-  context: ContextSpec,
+  context: GlobalTypeContext,
 ): GetterParam {
   if (param.formatTypeEncoding || param.originalSchema === undefined) {
     return param;
@@ -105,7 +108,7 @@ function encodeDatePathParameter(
 export function encodeDateRouteParameters(
   route: string,
   params: PathParameter[],
-  context: ContextSpec,
+  context: GlobalTypeContext,
 ): string {
   const { urlEncodeParameters } = context.output;
   if (getStandardSchemaLibrary(context.output)) {

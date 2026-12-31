@@ -4,7 +4,6 @@ import {
   type ClientHeaderBuilder,
   emitResponseValidation,
   encodeDateRouteParameters,
-  encodeRouteParameters,
   generateFormDataAndUrlEncodedFunction,
   generateJsonScalarBody,
   generateMutatorConfig,
@@ -190,11 +189,7 @@ export const generateAngularHttpRequestFunction = (
     paramsSerializer,
     paramsFilter,
   } = verbOptions;
-  const route = encodeRouteParameters(
-    _route,
-    params,
-    context.output.urlEncodeParameters,
-  );
+  const route = encodeDateRouteParameters(_route, params, context);
 
   const isRequestOptions = override.requestOptions !== false;
   const isFormData = !override.formData.disabled;
@@ -877,6 +872,7 @@ export const generateAxiosRequestFunction = (
     route,
     axiosRef,
     hasQueryParams: !!queryParams,
+    dateOnlyParams: queryParams?.dateOnlyParams,
     beforeReturn: adapter.getRequestUnrefStatements(urlProps),
     paramsSerializer: paramsSerializer?.name,
     paramsSerializerOptions: override.paramsSerializerOptions,

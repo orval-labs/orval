@@ -130,6 +130,20 @@ paths:
               max: { type: integer }
       responses:
         '204': { description: No content }
+  /days:
+    get:
+      operationId: getDays
+      parameters:
+        - name: since
+          in: query
+          schema: { type: string, format: date }
+        - name: days
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, format: date } }
+      responses:
+        '204': { description: No content }
   /instants:
     get:
       operationId: getInstants

@@ -7151,6 +7151,34 @@ describe('angular httpResource generator', () => {
     });
   });
 
+  it('sends a date-only path parameter as YYYY-MM-DD', () => {
+    routeRegistry.set('getPetById', '/api/pets/${petId}');
+    const output = createOutput();
+    output.override.useDates = true;
+    const [param] = createVerbOption().params;
+    const dateParam = {
+      ...param,
+      originalSchema: { type: 'string', format: 'date' },
+    };
+
+    const header = asHeaderString(
+      generateHttpResourceHeader(
+        createHeaderParams({
+          output,
+          verbOptions: {
+            getPetById: createVerbOption({
+              params: [dateParam],
+            }),
+          },
+        }),
+      ),
+    );
+
+    expect(header).toMatch(
+      /`\/api\/pets\/\$\{.*\.toISOString\(\)\.slice\(0, 10\).*\(petId\(\)\)\}`/,
+    );
+  });
+
   // ── urlEncodeParameters ─────────────────────────────────────────────
 
   describe('schema import extension follows tsconfig module', () => {

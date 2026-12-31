@@ -46,6 +46,7 @@ interface Api {
     sort?: { by?: string; dir?: string };
     range?: { min?: number; max?: number };
   }) => Promise<unknown>;
+  getDays: (params: { since?: Date; days?: Date[] }) => Promise<unknown>;
   getInstants: (params: { at?: Date; times?: Date[] }) => Promise<unknown>;
   createDocument: (body: DocumentBody) => Promise<unknown>;
   replaceDocument: (body: DocumentBody) => Promise<unknown>;
@@ -190,8 +191,8 @@ const escapedPathCases: WireCase[] = [
   },
 ];
 
-// Left out until the clients agree with the specification: date-only query
-// values (#5177) and empty arrays with `explode: false` (#5178).
+// Left out until the clients agree with the specification: empty arrays with
+// `explode: false` (#5178).
 //
 // The targets are what the clients send on master. The axios client leaves
 // `params` to the Axios instance, which ignores `style` and `explode` (#5007).
@@ -341,6 +342,19 @@ const queryCases: WireCase[] = [
     expected: {
       fetch: '/form-object?range=min%2C1%2Cmax%2C5',
       axios: '/form-object?range%5Bmin%5D=1&range%5Bmax%5D=5',
+    },
+  },
+  {
+    name: 'query: date-only (#5177)',
+    call: (api) => api.getDays({ since: instant }),
+    expected: '/days?since=2024-05-06',
+  },
+  {
+    name: 'query: date-only array (#5177)',
+    call: (api) => api.getDays({ days: [instant, nextInstant] }),
+    expected: {
+      fetch: '/days?days=2024-05-06&days=2024-05-07',
+      axios: '/days?days%5B%5D=2024-05-06&days%5B%5D=2024-05-07',
     },
   },
   {
@@ -599,7 +613,7 @@ beforeAll(async () => {
           headers: true,
           urlEncodeParameters:
             'urlEncodeParameters' in variant && variant.urlEncodeParameters,
-          // Types the date-time parameters as `Date`.
+          // Types the date and date-time parameters as `Date`.
           override: { useDates: true },
         },
       },

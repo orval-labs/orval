@@ -4133,6 +4133,27 @@ describe('angular HttpClient generator', () => {
     });
   });
 
+  it('sends a date-only path parameter as YYYY-MM-DD', () => {
+    const output = createOutput();
+    output.override.useDates = true;
+    const [param] = createVerbOption().params;
+    const dateParam = {
+      ...param,
+      originalSchema: { type: 'string', format: 'date' },
+    };
+
+    const implementation = generateHttpClientImplementation(
+      createVerbOption({
+        params: [dateParam],
+      }),
+      createGeneratorOptions({ context: createContextSpec(output) }),
+    );
+
+    expect(implementation).toMatch(
+      /`\/api\/pets\/\$\{.*\.toISOString\(\)\.slice\(0, 10\).*\(petId\)\}`/,
+    );
+  });
+
   // ── urlEncodeParameters ─────────────────────────────────────────────
 
   describe('urlEncodeParameters', () => {

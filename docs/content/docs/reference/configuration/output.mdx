@@ -5597,7 +5597,9 @@ export function handleDates(body: any) {
 
 > If using `fetch` client with `useDates: true`, query and path parameters of type Date are stringified using `toISOString()`. A `format: date` path parameter is sent as `YYYY-MM-DD`, the UTC calendar day. So is a `format: date` query parameter, and each item of an exploded array of them, with the default [`runtimeImplementationStyle: 'inline'`](#runtimeimplementationstyle). With `'shared'`, these query values are sent as the full instant. A date property of a `style: form` object parameter is sent as the full instant with both styles. For a `style: form` array with `explode: false` and no `arrayFormat`, both styles convert the dates to strings without ISO formatting.
 >
-> The `axios` and `axios-functions` clients, and the `react-query`, `vue-query`, `svelte-query`, `solid-query`, `swr` and `pinia-colada` clients with `httpClient: 'axios'`, send Date path parameters in the same way, also through a custom mutator. The `angular`, `angular-query` and `solid-start` clients do not format them, even with a mutator that uses Axios.
+> All other clients that build requests send Date path parameters in the same way, also through a custom mutator.
+>
+> The `axios` and `axios-functions` clients, and the TanStack Query, `swr` and `pinia-colada` clients with `httpClient: 'axios'`, send a `format: date` query parameter, and each item of an array of them, as `YYYY-MM-DD`. A custom mutator or `paramsSerializer` receives these values as strings. Dates in `options.params` and in object parameters are left to Axios, which sends the full instant. The `angular`, `angular-query` and `solid-start` clients send `format: date` query parameters as the full instant.
 
 In a JSON request body, `JSON.stringify` calls `Date.toJSON()`, so a `format: date` property is sent as the full instant (`2024-01-15T00:00:00.000Z`). `useDates` alone generates no date serializer for JSON bodies. Set [`useDatesTransform`](#usedatestransform) to send `format: date` properties as `YYYY-MM-DD`.
 

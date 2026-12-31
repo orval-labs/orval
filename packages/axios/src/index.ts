@@ -364,6 +364,7 @@ export type ${pascal(typeName)}Result = ${axiosResponse.name}`
     route,
     axiosRef,
     hasQueryParams: !!queryParams,
+    dateOnlyParams: queryParams?.dateOnlyParams,
     paramsSerializer: paramsSerializer?.name,
     paramsSerializerOptions: override.paramsSerializerOptions,
   });

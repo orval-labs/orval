@@ -13,7 +13,7 @@ import {
   emitRequestBodyValidation,
   emitResponseValidation,
   composesArraySchema,
-  encodeRouteParameters,
+  encodeDateRouteParameters,
   getSchemaLibrary,
   getUniqueName,
   getSchemaNamespaceImport,
@@ -784,15 +784,15 @@ export const generateHttpClientImplementation = (
   const operationName = methodName ?? reservedOperationName;
   // Opt-in URL-encoding of path parameters (`urlEncodeParameters`), applied once
   // at the single point the route enters this builder so the mutator config and
-  // every inline interpolation below stay consistent. `encodeRouteParameters` is
+  // every inline interpolation below stay consistent. `encodeDateRouteParameters` is
   // not idempotent — applying it more than once double-encodes — so it must run
   // here exactly once and nowhere downstream.
-  let route = encodeRouteParameters(
+  let route = encodeDateRouteParameters(
     _route,
     params.map((param) =>
       param.localName ? { ...param, name: param.localName } : param,
     ),
-    context.output.urlEncodeParameters,
+    context,
   );
   // MUST run after the urlEncodeParameters/makeRouteSafe step above:
   // wrapRouteParameters (invoked by makeRouteSafe) rewrites every `${...}`
