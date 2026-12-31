@@ -575,44 +575,6 @@ describe('normalizeOptions', () => {
     });
   });
 
-  describe('mcp output mode', () => {
-    const normalizeMode = async (mode?: OutputOptions['mode']) => {
-      const workspace = await createTempWorkspace();
-
-      try {
-        const validSpecPath = path.join(workspace, 'petstore.yaml');
-        await writeFile(
-          validSpecPath,
-          'openapi: 3.1.0\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n',
-        );
-        const normalized = await normalizeOptions(
-          {
-            input: { target: validSpecPath },
-            output: { target: './src/handlers.ts', client: 'mcp', mode },
-          },
-          workspace,
-        );
-
-        return normalized.output.mode;
-      } finally {
-        await rm(workspace, { recursive: true, force: true });
-      }
-    };
-
-    it.each(['split', 'tags', 'tags-split'] as const)(
-      'rejects %s',
-      async (mode) => {
-        await expect(normalizeMode(mode)).rejects.toThrow(
-          `\`client: 'mcp'\` only supports \`mode: 'single'\` (got \`${mode}\`)`,
-        );
-      },
-    );
-
-    it.each([undefined, 'single'] as const)('accepts %s', async (mode) => {
-      expect(await normalizeMode(mode)).toBe('single');
-    });
-  });
-
   it('keeps ESM-only package mutator specifiers as imports', async () => {
     const workspace = await createTempWorkspace();
 

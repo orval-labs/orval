@@ -305,6 +305,13 @@ describe('generateContentMapperModule with contentMapper.client', () => {
       expect(text).not.toContain('serveStdio');
     });
 
+    // Only the files that the other modes write do not compile.
+    it('ignores a mode', async () => {
+      expect((await generate({ client: 'mcp', mode: 'tags-split' })).text).toBe(
+        (await generateMcp()).text,
+      );
+    });
+
     it('ignores `generateServer`', async () => {
       expect((await generateMcp({ generateServer: false })).text).toBe(
         (await generateMcp()).text,
