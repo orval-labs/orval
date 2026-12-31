@@ -87,6 +87,13 @@ const spec = {
             default: { size: 7 },
           },
           union: { anyOf: [INT64, { type: 'boolean' }], default: 7 },
+          objects: {
+            anyOf: [
+              { type: 'object', properties: { size: INT64 } },
+              { type: 'object', properties: { name: { type: 'string' } } },
+            ],
+            default: { size: 7 },
+          },
           intersection: {
             allOf: [INT64, { ...INT64, minimum: 2 }],
             default: 7,
@@ -305,6 +312,7 @@ describe('mcp inputs with useBigInt (#5163)', () => {
         nullable: null,
         defaulted: 5n,
         union: 7n,
+        objects: { size: 7n },
         intersection: 7n,
         composed: 9007199254740993n,
         settings: { size: 9007199254740993n },
@@ -318,6 +326,7 @@ describe('mcp inputs with useBigInt (#5163)', () => {
         id: 1n,
         defaulted: 5n,
         union: 7n,
+        objects: { size: 7n },
         intersection: 7n,
         settings: { size: 7n },
       });

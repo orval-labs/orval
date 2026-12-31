@@ -1306,6 +1306,15 @@ const formatModelDefault = (
       ?.map((member) => resolveDefaultSchema(member, context))
       .filter((member) => canBeUnionMember(value, member, name, context));
     const schema = members?.length === 1 ? members[0] : container;
+    // Zod tries every member that fits, so any of them can decode the value.
+    if (
+      countsBigInts &&
+      members &&
+      members.length > 1 &&
+      (isObject(value) || Array.isArray(value))
+    ) {
+      for (const member of members) format(value, member);
+    }
 
     if (isString(value)) {
       if (schema && !context.jsonInput && isDateSchema(schema, context)) {
