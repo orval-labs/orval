@@ -2124,6 +2124,10 @@ function normalizeMutator(
   mutator?: Mutator,
   resolveTsconfigPath?: TsconfigPathsResolver,
 ): NormalizedMutator | undefined {
+  if (isString(mutator)) {
+    return normalizeMutator(workspace, { path: mutator }, resolveTsconfigPath);
+  }
+
   if (isObject(mutator)) {
     const m = mutator as Exclude<Mutator, string>;
     if (!m.path) {
@@ -2138,9 +2142,11 @@ function normalizeMutator(
     const isPackageSpecifier =
       !!resolvedPath || isPackageSpecifierCandidate(workspace, m.path);
 
+    // Unset fields stay in the result as `undefined`. `mergeDeep` combines the
+    // override levels, and a missing field would keep the outer mutator's value.
     return {
       path: isPackageSpecifier ? m.path : nodePath.resolve(workspace, m.path),
-      ...(resolvedPath ? { resolvedPath } : {}),
+      resolvedPath,
       name: m.name,
       default: m.default ?? !m.name,
       alias: m.alias,
@@ -2148,22 +2154,6 @@ function normalizeMutator(
       extension: m.extension,
       useHooks: m.useHooks,
       inferred: m.inferred,
-    };
-  }
-
-  if (isString(mutator)) {
-    const resolvedPath = resolveMutatorSpecifier(
-      workspace,
-      mutator,
-      resolveTsconfigPath,
-    );
-    const isPackageSpecifier =
-      !!resolvedPath || isPackageSpecifierCandidate(workspace, mutator);
-
-    return {
-      path: isPackageSpecifier ? mutator : nodePath.resolve(workspace, mutator),
-      ...(resolvedPath ? { resolvedPath } : {}),
-      default: true,
     };
   }
 
