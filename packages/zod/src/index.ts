@@ -211,6 +211,11 @@ type ResolvedZodType =
       multiType: string[];
     };
 
+// An empty `prefixItems` is invalid and constrains nothing, so the schema is a
+// plain array.
+const isTupleSchema = (schema: OpenApiNonBooleanSchemaObject): boolean =>
+  Array.isArray(schema.prefixItems) && schema.prefixItems.length > 0;
+
 const resolveZodType = (schema: OpenApiSchemaObject): ResolvedZodType => {
   // JSON Schema booleans: `true` admits every instance, `false` admits none.
   if (typeof schema !== 'object') {
@@ -244,7 +249,7 @@ const resolveZodType = (schema: OpenApiSchemaObject): ResolvedZodType => {
     const type = nonNullTypes[0];
 
     // Handle prefixItems for tuples
-    if (type === 'array' && 'prefixItems' in schema) {
+    if (type === 'array' && isTupleSchema(schema)) {
       return 'tuple';
     }
 
@@ -266,7 +271,7 @@ const resolveZodType = (schema: OpenApiSchemaObject): ResolvedZodType => {
       : undefined;
 
   // TODO: if "prefixItems" exists and type is "array", then generate a "tuple"
-  if (schema.type === 'array' && 'prefixItems' in schema) {
+  if (schema.type === 'array' && isTupleSchema(schema)) {
     return 'tuple';
   }
 
@@ -1204,6 +1209,31 @@ const isDateSchema = (
     );
   });
 
+// Whether an object in a default leaves out a property that has a default of its
+// own. Zod fills such a property in for an input value only, see `prefault`.
+const omitsNestedDefault = (
+  value: unknown,
+  schema: unknown,
+  name: string,
+  context: ContextSpec,
+): boolean => {
+  const own = resolveDefaultSchema(schema, context);
+  if (!own) return false;
+  if (Array.isArray(value)) {
+    const prefixItems = (own.prefixItems ?? []) as unknown[];
+    return value.some((item, index) =>
+      omitsNestedDefault(item, prefixItems[index] ?? own.items, name, context),
+    );
+  }
+  if (!isObject(value)) return false;
+  return Object.entries(getObjectLevel(own, name, context).properties).some(
+    ([key, property]) =>
+      Object.hasOwn(value, key)
+        ? omitsNestedDefault(value[key], property, name, context)
+        : resolveDefaultSchema(property, context)?.default !== undefined,
+  );
+};
+
 // Whether a default can belong to a union member, going by its type and, for an
 // object, by the member's required keys and enum properties.
 const canBeUnionMember = (
@@ -1972,6 +2002,12 @@ export const generateZodValidationSchemaDefinition = (
         (schemaRenamesKeys(siblingSchema, context) ||
           findCustomFormatType(siblingSchema, context) ||
           hasEncodedDate(siblingSchema.default, siblingSchema, name, context) ||
+          omitsNestedDefault(
+            siblingSchema.default,
+            siblingSchema,
+            name,
+            context,
+          ) ||
           brandedTarget)
           ? 'prefault'
           : 'default';
@@ -2937,7 +2973,8 @@ export const generateZodValidationSchemaDefinition = (
     (!isZodV4 ||
       schemaRenamesKeys(schema, context) ||
       !!findCustomFormatType(schema, context) ||
-      hasEncodedDate(schema.default, schema, name, context));
+      hasEncodedDate(schema.default, schema, name, context) ||
+      omitsNestedDefault(schema.default, schema, name, context));
   let defaultVarName: string | undefined;
   if (hasDefault) {
     defaultVarName = `${name}Default${constsCounterValue}`;
