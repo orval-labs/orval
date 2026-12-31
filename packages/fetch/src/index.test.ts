@@ -2004,6 +2004,45 @@ describe('generateRequestFunction — getHeaders helper (#4034)', () => {
     },
   );
 
+  it('combines tuples in order under the first spelling of the name', async () => {
+    const { request, fetch } = createRequest();
+    await request(
+      'body',
+      {},
+      {
+        headers: [
+          ['Accept', 'a'],
+          ['accept', 'b'],
+          ['Accept', 'c'],
+          ['cookie', 'a=1'],
+          ['Cookie', 'b=2'],
+        ],
+      },
+    );
+
+    expect(fetch.mock.calls[0]?.[1].headers).toMatchObject({
+      Accept: 'a, b, c',
+      cookie: 'a=1; b=2',
+    });
+    expect(fetch.mock.calls[0]?.[1].headers).not.toHaveProperty('accept');
+  });
+
+  it('keeps the names of a record that differ only in case', async () => {
+    const { request, fetch } = createRequest();
+    await request(
+      'body',
+      {},
+      {
+        headers: { 'X-Trace': 'first', 'x-trace': 'second' },
+      },
+    );
+
+    expect(fetch.mock.calls[0]?.[1].headers).toMatchObject({
+      'X-Trace': 'first',
+      'x-trace': 'second',
+    });
+  });
+
   it('sends number, boolean and bigint header parameters as strings', async () => {
     const { request, fetch } = createRequest();
     await request('body', {

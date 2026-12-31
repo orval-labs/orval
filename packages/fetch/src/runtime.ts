@@ -25,9 +25,10 @@ import { NDJSON_CONTENT_TYPE_REGEX } from './response-helpers';
 //    wants anyway: passed through, they reach the wire as the literal text
 //    "undefined".
 // Walk higher-priority sources first. Record a source's names only after
-// collecting its entries, so repeated headers within that source keep their
-// spelling. Tuples can repeat the exact name, which a record cannot hold, so
-// their values are joined with a comma, or a semicolon for `Cookie`.
+// collecting its entries, so names of a record that differ only in case are all
+// kept. Tuples can repeat a name, in any case. Their values are joined in order,
+// as `Headers` does, with a comma, or a semicolon for `Cookie`. The joined
+// header has the first spelling of the name.
 // The resulting record has the values accepted by the current RequestInit
 // declaration. DOM accepts strings, while some other runtimes accept arrays.
 // Custom mutators can accept undefined record values even with DOM types;
@@ -47,7 +48,7 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
       const layer: [string, string | readonly string[]][] = [];
       for (const [name, value] of entries) {
         if (value === undefined || seen.has(name.toLowerCase())) continue;
-        const repeated = layer.find(([key]) => key === name);
+        const repeated = Symbol.iterator in source && layer.find(([key]) => key.toLowerCase() === name.toLowerCase());
         if (repeated) repeated[1] = [repeated[1], value].join(name.toLowerCase() === 'cookie' ? '; ' : ', ');
         else layer.push([name, typeof value === 'object' ? value : String(value)]);
       }

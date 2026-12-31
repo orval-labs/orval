@@ -42,7 +42,7 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
       if (value === undefined || seen.has(name.toLowerCase())) continue;
-      const repeated = layer.find(([key]) => key === name);
+      const repeated = Symbol.iterator in source && layer.find(([key]) => key.toLowerCase() === name.toLowerCase());
       if (repeated) repeated[1] = [repeated[1], value].join(name.toLowerCase() === 'cookie' ? '; ' : ', ');
       else layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
