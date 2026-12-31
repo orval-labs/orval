@@ -608,6 +608,31 @@ export async function generateVerbOptions({
       }) ?? override.mutator;
   }
 
+  // `mergeDeep` keeps every spelling of a header name. A name with more than one
+  // takes the spelling and the whole value of the most specific level.
+  if (
+    isObject(override.requestOptions) &&
+    isObject(override.requestOptions.headers)
+  ) {
+    const headers = { ...override.requestOptions.headers };
+    const mostSpecific = combineLockedHeaders(
+      [output.override, ...tagInvalidates, overrideOperation].map((level) =>
+        isObject(level?.requestOptions)
+          ? level.requestOptions.headers
+          : undefined,
+      ),
+    );
+    for (const [name, value] of Object.entries(mostSpecific)) {
+      for (const other of Object.keys(headers)) {
+        if (other !== name && other.toLowerCase() === name.toLowerCase()) {
+          delete headers[other];
+          headers[name] = value;
+        }
+      }
+    }
+    override.requestOptions = { ...override.requestOptions, headers };
+  }
+
   if (override.lockedRequestOptions?.headers) {
     const { headers: _ignored, ...rest } = override.lockedRequestOptions;
     const headers = combineLockedHeaders(
