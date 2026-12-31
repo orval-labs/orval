@@ -565,6 +565,29 @@ export async function generateVerbOptions({
     overrideOperation ?? {},
   ) as NormalizedOverrideOutput;
 
+  // `mergeDeep` keys an object by its exact property name, so the same header
+  // spelled with a different case at two levels survives twice and a client
+  // that sends every key sends both values. Header names are case-insensitive,
+  // so the levels are combined the way the locked headers are: the most
+  // specific spelling and value win. #5180
+  if (isObject(override.requestOptions)) {
+    const requestOptions = override.requestOptions as Record<string, unknown>;
+    const headers = requestOptions['headers'];
+    if (isObject(headers)) {
+      const combinedHeaders = combineLockedHeaders(
+        [output.override, ...tagInvalidates, overrideOperation].map((level) => {
+          const levelRequestOptions = level?.requestOptions;
+          return isObject(levelRequestOptions)
+            ? levelRequestOptions['headers']
+            : undefined;
+        }),
+      );
+      // Assigning keeps the key where it already was, so the generated literal
+      // is not reordered for outputs that have nothing to combine.
+      requestOptions['headers'] = combinedHeaders;
+    }
+  }
+
   // `mergeDeep` mixes the fields of two mutators, so take the last one whole.
   const httpResourceMutator = [
     output.override,

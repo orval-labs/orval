@@ -262,6 +262,36 @@ describe('generateVerbsOptions', () => {
     expect(overriddenOp.override.requestOptions).toEqual({ timeout: 3000 });
   });
 
+  // Header names are case-insensitive, so a tag-level `accept` must replace a
+  // global `Accept` instead of being merged beside it and sent twice. #5180
+  it('combines requestOptions headers across levels case-insensitively', async () => {
+    const result = await runVerbsOptions({
+      verbs: {
+        get: {
+          operationId: 'listPets',
+          tags: ['pets'],
+          responses: { 200: { description: 'OK' } },
+        },
+      },
+      override: {
+        requestOptions: {
+          headers: { Accept: 'application/json', 'X-Global': 'g' },
+        },
+        tags: {
+          pets: {
+            requestOptions: { headers: { accept: 'text/plain' } },
+          },
+        },
+      },
+    });
+
+    const [listPets] = result;
+
+    expect(listPets.override.requestOptions).toEqual({
+      headers: { 'X-Global': 'g', accept: 'text/plain' },
+    });
+  });
+
   it('renames only the targeted operation via operationName', async () => {
     const result = await runVerbsOptions({
       verbs: {
