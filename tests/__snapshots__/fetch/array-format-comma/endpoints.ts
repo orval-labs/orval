@@ -22,6 +22,9 @@ export const getListItemsUrl = (params?: ListItemsParams) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    if (Array.isArray(value) && value.length === 0) {
+      return;
+    }
     const arrayFormatParameters = ['tags'];
 
     if (Array.isArray(value) && arrayFormatParameters.includes(key)) {

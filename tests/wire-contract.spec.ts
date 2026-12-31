@@ -191,9 +191,6 @@ const escapedPathCases: WireCase[] = [
   },
 ];
 
-// Left out until the clients agree with the specification: empty arrays with
-// `explode: false` (#5178).
-//
 // The targets are what the clients send on master. The axios client leaves
 // `params` to the Axios instance, which ignores `style` and `explode` (#5007).
 // The fetch client encodes the comma of a `form` value as `%2C` and leaves the
@@ -287,6 +284,11 @@ const queryCases: WireCase[] = [
     },
   },
   {
+    name: 'query: empty form array, explode false (#5178)',
+    call: (api) => api.getCsv({ csv: [] }),
+    expected: '/csv',
+  },
+  {
     name: 'query: pipeDelimited',
     call: (api) => api.search({ tags: ['x', 'y'] }),
     expected: {
@@ -301,6 +303,11 @@ const queryCases: WireCase[] = [
       fetch: '/search?words=p%20q',
       axios: '/search?words%5B%5D=p&words%5B%5D=q',
     },
+  },
+  {
+    name: 'query: empty arrays next to one with items (#5178)',
+    call: (api) => api.search({ ids: ['1'], tags: [], words: [] }),
+    expected: { fetch: '/search?ids=1', axios: '/search?ids%5B%5D=1' },
   },
   {
     name: 'query: three array styles in one request (#4916)',

@@ -18,6 +18,7 @@ import {
   type GeneratorImport,
   getArrayResponseSchema,
   getArrayFormatParameters,
+  getArrayQueryParamDelimiters,
   getDateFormats,
   getDeepObjectParameters,
   getDelimitedParameters,
@@ -461,6 +462,16 @@ const generateRequestFunctionParts = (
     getQueryDelimiter(parameter.style),
   ]);
 
+  // Joining an empty array would write the key with an empty value.
+  const emptyArrayImplementation =
+    getArrayQueryParamDelimiters(parameterObjects, context).length > 0 ||
+    (arrayFormat === 'comma' && arrayFormatParameters.length > 0)
+      ? `if (Array.isArray(value) && value.length === 0) {
+      return;
+    }
+      `
+      : '';
+
   const delimitedArrayImplementation =
     delimitedParameters.length > 0
       ? `if (Array.isArray(value) && delimitedParameters.has(key)) {
@@ -617,7 +628,7 @@ ${dateOnlyPropertiesDeclaration}
           ? `${paramsEncoding ? `${paramsEncoding}\n` : ''}  const normalizedParams = new URLSearchParams();
 ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n  const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '  const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '  ')}
   Object.entries(${paramsEncoding ? 'encodedParams' : 'params || {}'}).forEach(([key, value]) => {
-    ${jsonImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
+    ${jsonImplementation}${emptyArrayImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
     ${isExplodeParametersOnly ? '' : normalParamsImplementation}
   });`
           : ''
