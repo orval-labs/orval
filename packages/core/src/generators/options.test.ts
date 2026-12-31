@@ -2416,8 +2416,10 @@ describe('boolean header parameters of axios requests', () => {
     },
   );
 
-  it('does not call an enum of the spec that is named `String`', () => {
-    expect(generate()).toContain("globalThis.String(headers['X-Flag'])");
+  it('uses no global that a name of the spec can shadow', () => {
+    const args = generate();
+    expect(args).toContain("headers['X-Flag'] ? 'true' : 'false'");
+    expect(args).not.toMatch(/\b(?:globalThis|String)\b/);
   });
 
   it('keeps a `false` of the caller, which removes the header', () => {

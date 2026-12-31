@@ -880,7 +880,7 @@ const getAxiosHeaderMembers = (booleanKeys: string[] = []): string =>
     '...headers',
     ...booleanKeys.map((name) => {
       const key = `'${jsStringLiteralEscape(name)}'`;
-      return `...(typeof headers?.[${key}] === 'boolean' ? { ${key}: globalThis.String(headers[${key}]) } : {})`;
+      return `...(typeof headers?.[${key}] === 'boolean' ? { ${key}: headers[${key}] ? 'true' : 'false' } : {})`;
     }),
   ].join(', ');
 
