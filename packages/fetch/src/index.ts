@@ -18,6 +18,7 @@ import {
   type GeneratorImport,
   getArrayResponseSchema,
   getArrayFormatParameters,
+  getArrayQueryParamDelimiters,
   getDateFormats,
   getDeepObjectParameters,
   getDelimitedParameters,
@@ -470,6 +471,31 @@ const generateRequestFunctionParts = (
     getQueryDelimiter(parameter.style),
   ]);
 
+  // Joining an empty array would write the key with an empty value.
+  // The checks below do not see that `type: ['array', 'null']` is an array.
+  const parametersWithoutNull = parameterObjects.map((parameter) => {
+    if (!isSchemaParameter(parameter)) return parameter;
+    const schema = toObjectSchema(
+      resolveRef<OpenApiSchemaObject>(
+        parameter.schema as OpenApiReferenceObject,
+        context,
+      ).schema,
+    );
+    return Array.isArray(schema.type) && schema.type.includes('array')
+      ? { ...parameter, schema: { ...schema, type: 'array' as const } }
+      : parameter;
+  });
+  const emptyArrayImplementation =
+    getArrayQueryParamDelimiters(parametersWithoutNull, context).length > 0 ||
+    (arrayFormat === 'comma' &&
+      getArrayFormatParameters(parametersWithoutNull, context, arrayFormat)
+        .length > 0)
+      ? `if (Array.isArray(value) && value.length === 0) {
+      return;
+    }
+      `
+      : '';
+
   const delimitedArrayImplementation =
     delimitedParameters.length > 0
       ? `if (Array.isArray(value) && delimitedParameters.has(key)) {
@@ -626,7 +652,7 @@ ${dateOnlyPropertiesDeclaration}
           ? `${paramsEncoding ? `${paramsEncoding}\n` : ''}  const normalizedParams = new URLSearchParams();
 ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n  const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '  const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '  ')}
   Object.entries(${paramsEncoding ? 'encodedParams' : 'params || {}'}).forEach(([key, value]) => {
-    ${jsonImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
+    ${jsonImplementation}${emptyArrayImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
     ${isExplodeParametersOnly ? '' : normalParamsImplementation}
   });`
           : ''

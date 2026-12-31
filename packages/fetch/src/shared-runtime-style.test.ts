@@ -521,6 +521,23 @@ describe('generateSharedRequestFunction', () => {
     ).toBe('limit=1&tags=a%7Cb&names=x%20y%20z');
   });
 
+  it('leaves out empty arrays at runtime', () => {
+    const outputText = toCommonJsScript(RUNTIME_TEMPLATE);
+    const exports: { serializeQuery?: SerializeQuery } = {};
+    runInNewContext(outputText, { exports, URLSearchParams, Date });
+
+    expect(
+      exports.serializeQuery?.(
+        { tags: [], names: [], ids: [], csv: [], limit: 1 },
+        {
+          pipeDelimited: ['tags'],
+          spaceDelimited: ['names'],
+          comma: ['ids'],
+        },
+      ),
+    ).toBe('limit=1');
+  });
+
   it('passes form-style object params to the runtime', () => {
     const implementation = generateSharedRequestFunction(
       makeVerbOptions({

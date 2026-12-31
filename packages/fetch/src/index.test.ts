@@ -3510,6 +3510,47 @@ describe('generateRequestFunction — pipeDelimited and spaceDelimited query arr
     ).toBe('/pets?tags=a%7Cb&names=x%20y%20z');
   });
 
+  it.each([
+    ['form', false, undefined],
+    ['form', true, undefined],
+    ['form', undefined, 'comma'],
+    ['pipeDelimited', false, undefined],
+    ['spaceDelimited', false, undefined],
+  ] as const)(
+    'leaves out an empty array (style: %s, explode: %s, arrayFormat: %s)',
+    (style, explode, arrayFormat) => {
+      expect(
+        buildUrl(
+          [arrayParameter('tags', style, explode)],
+          { tags: [] },
+          arrayFormat,
+        ),
+      ).toBe('/pets');
+    },
+  );
+
+  it.each([
+    [false, undefined],
+    [undefined, 'comma'],
+  ] as const)(
+    'leaves out an empty nullable array (explode: %s, arrayFormat: %s)',
+    (explode, arrayFormat) => {
+      const parameter = arrayParameter('tags', 'form', explode);
+      parameter.schema = {
+        type: ['array', 'null'],
+        items: { type: 'string' },
+      };
+
+      expect(buildUrl([parameter], { tags: [] }, arrayFormat)).toBe('/pets');
+    },
+  );
+
+  it('keeps an array that holds one empty string', () => {
+    expect(
+      buildUrl([arrayParameter('tags', 'form', false)], { tags: [''] }),
+    ).toBe('/pets?tags=');
+  });
+
   it('repeats the key for a delimited array with explode: true', () => {
     expect(
       decodedQuery(
