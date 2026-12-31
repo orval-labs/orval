@@ -72,7 +72,16 @@ export const getListEventsUrl = (params?: ListEventsParams) => {
 
     if (Array.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {
-        normalizedParams.append(key, v === null ? 'null' : String(v));
+        normalizedParams.append(
+          key,
+          v === null
+            ? 'null'
+            : v instanceof Date
+              ? ['days'].includes(key)
+                ? v.toISOString().slice(0, 10)
+                : v.toISOString()
+              : String(v),
+        );
       });
       return;
     }
@@ -83,7 +92,9 @@ export const getListEventsUrl = (params?: ListEventsParams) => {
         value === null
           ? 'null'
           : value instanceof Date
-            ? value.toISOString()
+            ? ['days'].includes(key)
+              ? value.toISOString().slice(0, 10)
+              : value.toISOString()
             : String(value),
       );
     }

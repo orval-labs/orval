@@ -3735,3 +3735,377 @@ describe('text next to a response without content (#4974)', () => {
     );
   });
 });
+
+describe('generateRequestFunction — date-only query parameters (#5147)', () => {
+  const dateSchema = { type: 'string', format: 'date' };
+  const timestampSchema = { type: 'string', format: 'date-time' };
+  const date = new Date('2024-05-06T15:20:30.123Z');
+  const DAY = '2024-05-06';
+  const TIMESTAMP = encodeURIComponent('2024-05-06T15:20:30.123Z');
+
+  const param = (
+    name: string,
+    schema: Record<string, unknown>,
+    rest: Partial<TestParameter> = {},
+  ): TestParameter => ({ name, in: 'query', schema, ...rest });
+  const dateArray = (name: string, rest: Partial<TestParameter> = {}) =>
+    param(name, { type: 'array', items: dateSchema }, rest);
+  const deepObject = (properties: Record<string, unknown>) =>
+    param(
+      'filter',
+      { type: 'object', properties },
+      { style: 'deepObject', explode: true },
+    );
+
+  const generateUrlHelper = (
+    parameters: TestParameter[],
+    arrayFormat?: 'repeat' | 'brackets' | 'comma',
+    context = makeContext(parameters, true),
+  ) => {
+    const implementation = generateImplementation(
+      makeVerbOptions({
+        queryParams: STUB_QUERY_PARAMS,
+        props: [
+          {
+            name: 'params',
+            definition: 'params?: ListPetsParams',
+            implementation: 'params?: ListPetsParams',
+            default: false,
+            required: false,
+            type: GetterPropType.QUERY_PARAM,
+          },
+        ],
+        override: {
+          requestOptions: false,
+          formUrlEncoded: false,
+          fetch: {
+            includeHttpResponseReturnType: false,
+            forceSuccessResponse: false,
+            runtimeValidation: { enabled: false, strategy: 'throw' },
+            arrayFormat,
+          },
+        },
+      }),
+      makeOptions(context),
+    );
+    const urlHelper = /export const getListPetsUrl = [\s\S]*?\n}\n/.exec(
+      implementation,
+    )?.[0];
+    expect(urlHelper).toBeDefined();
+    return urlHelper ?? '';
+  };
+
+  const buildUrl = (
+    parameters: TestParameter[],
+    params: Record<string, unknown>,
+    arrayFormat?: 'repeat' | 'brackets' | 'comma',
+  ) => {
+    const script = toScript(
+      generateUrlHelper(parameters, arrayFormat).replace('export ', ''),
+    );
+    // Share the host `Date` so `instanceof Date` holds inside the sandbox.
+    const getListPetsUrl = runInNewContext(`${script}; getListPetsUrl`, {
+      URLSearchParams,
+      Map,
+      Date,
+    }) as (params: Record<string, unknown>) => string;
+    return getListPetsUrl(params);
+  };
+
+  it.each([
+    ['a scalar', param('since', dateSchema)],
+    [
+      'a union with null',
+      param('since', { anyOf: [dateSchema, { type: 'null' }] }),
+    ],
+  ])('sends the day of %s', (_, parameter) => {
+    expect(buildUrl([parameter], { since: date })).toBe(`/pets?since=${DAY}`);
+  });
+
+  it.each([
+    ['exploded', dateArray('days'), undefined, `days=${DAY}&days=${DAY}`],
+    ['repeat', dateArray('days'), 'repeat', `days=${DAY}&days=${DAY}`],
+    [
+      'brackets',
+      dateArray('days'),
+      'brackets',
+      `days%5B%5D=${DAY}&days%5B%5D=${DAY}`,
+    ],
+    ['comma', dateArray('days'), 'comma', `days=${DAY}%2C${DAY}`],
+    [
+      'pipe delimited',
+      dateArray('days', { style: 'pipeDelimited' }),
+      undefined,
+      `days=${DAY}%7C${DAY}`,
+    ],
+    [
+      'space delimited',
+      dateArray('days', { style: 'spaceDelimited' }),
+      undefined,
+      `days=${DAY}%20${DAY}`,
+    ],
+  ] as const)(
+    'sends the days of %s array items',
+    (_, parameter, format, query) => {
+      expect(buildUrl([parameter], { days: [date, date] }, format)).toBe(
+        `/pets?${query}`,
+      );
+    },
+  );
+
+  it.each([
+    [undefined, `from=${DAY}&at=${TIMESTAMP}`],
+    ['repeat', `from=${DAY}&at=${TIMESTAMP}`],
+  ] as const)(
+    'keeps the time of date-time arrays next to date arrays (arrayFormat %s)',
+    (arrayFormat, query) => {
+      expect(
+        buildUrl(
+          [
+            dateArray('from'),
+            param('at', { type: 'array', items: timestampSchema }),
+          ],
+          { from: [date], at: [date] },
+          arrayFormat,
+        ),
+      ).toBe(`/pets?${query}`);
+    },
+  );
+
+  it('formats each key of a mixed operation by its own format', () => {
+    const parameters = [
+      param('since', dateSchema),
+      param('updatedAt', timestampSchema),
+    ];
+    expect(buildUrl(parameters, { since: date, updatedAt: date })).toBe(
+      `/pets?since=${DAY}&updatedAt=${TIMESTAMP}`,
+    );
+  });
+
+  it.each(['oneOf', 'anyOf'])(
+    'keeps the time of a %s of date and date-time',
+    (composition) => {
+      expect(
+        buildUrl(
+          [
+            param('since', dateSchema),
+            param('at', { [composition]: [dateSchema, timestampSchema] }),
+          ],
+          { since: date, at: date },
+        ),
+      ).toBe(`/pets?since=${DAY}&at=${TIMESTAMP}`);
+    },
+  );
+
+  it('formats deepObject properties by their own format', () => {
+    expect(
+      decodeURIComponent(
+        buildUrl(
+          [
+            deepObject({
+              from: dateSchema,
+              at: timestampSchema,
+              either: { oneOf: [dateSchema, timestampSchema] },
+            }),
+          ],
+          { filter: { from: date, at: date, either: date } },
+        ),
+      ),
+    ).toBe(
+      `/pets?filter[from]=${DAY}&filter[at]=2024-05-06T15:20:30.123Z&filter[either]=2024-05-06T15:20:30.123Z`,
+    );
+  });
+
+  it('sends the day of a date-only deepObject property', () => {
+    expect(
+      decodeURIComponent(
+        buildUrl([deepObject({ from: dateSchema })], {
+          filter: { from: date, to: null },
+        }),
+      ),
+    ).toBe(`/pets?filter[from]=${DAY}&filter[to]=null`);
+  });
+
+  it.each([
+    ['date', 'date-time', `filter%5Bfrom%5D=${TIMESTAMP}&filter[from]=${DAY}`],
+    ['date-time', 'date', `filter%5Bfrom%5D=${DAY}&filter[from]=${TIMESTAMP}`],
+  ])(
+    'keeps a deepObject %s property apart from a %s param of the same key',
+    (propertyFormat, paramFormat, query) => {
+      expect(
+        buildUrl(
+          [
+            deepObject({ from: { type: 'string', format: propertyFormat } }),
+            param('filter[from]', { type: 'string', format: paramFormat }),
+          ],
+          { filter: { from: date }, 'filter[from]': date },
+        ),
+      ).toBe(`/pets?${query}`);
+    },
+  );
+
+  it('keeps the time of an array with a date-time tuple member', () => {
+    const tuple = param('at', {
+      type: 'array',
+      prefixItems: [timestampSchema],
+      items: dateSchema,
+    });
+    expect(
+      buildUrl([dateArray('days'), tuple], { days: [date], at: [date] }),
+    ).toBe(`/pets?days=${DAY}&at=${TIMESTAMP}`);
+    expect(generateUrlHelper([tuple])).not.toContain('.slice(0, 10)');
+  });
+
+  it('sends the days of a date tuple', () => {
+    const tuple = param('days', {
+      type: 'array',
+      prefixItems: [dateSchema, dateSchema],
+    });
+    expect(buildUrl([tuple], { days: [date, date] })).toBe(
+      `/pets?days=${DAY}&days=${DAY}`,
+    );
+  });
+
+  it('sends the day of a nullable date type', () => {
+    const since = param('since', { type: ['string', 'null'], format: 'date' });
+    expect(buildUrl([since], { since: date })).toBe(`/pets?since=${DAY}`);
+  });
+
+  it('sends the day of a referenced param with a referenced schema', () => {
+    const reference = { $ref: '#/components/parameters/Since' };
+    const context = makeContext([reference as unknown as TestParameter], true);
+    context.spec.components = {
+      parameters: {
+        Since: {
+          name: 'since',
+          in: 'query',
+          schema: { $ref: '#/components/schemas/Day' },
+        },
+      },
+      schemas: { Day: { type: 'string', format: 'date' } },
+    };
+    const script = toScript(
+      generateUrlHelper([], undefined, context).replace('export ', ''),
+    );
+    const getListPetsUrl = runInNewContext(`${script}; getListPetsUrl`, {
+      URLSearchParams,
+      Date,
+    }) as (params: Record<string, unknown>) => string;
+    expect(getListPetsUrl({ since: date })).toBe(`/pets?since=${DAY}`);
+  });
+
+  it('declares nothing unread next to a deepObject array', () => {
+    const code = generateUrlHelper(
+      [dateArray('days', { style: 'deepObject' }), param('since', dateSchema)],
+      'repeat',
+    );
+    expect(
+      typeCheckFiles(
+        {
+          '/client.ts': [
+            // The checker loads no DOM lib.
+            'declare class URLSearchParams {',
+            '  append(name: string, value: string): void;',
+            '}',
+            'type ListPetsParams = Record<string, unknown>;',
+            code,
+          ].join('\n'),
+        },
+        undefined,
+        { noUnusedLocals: true },
+      ),
+    ).toEqual([]);
+  });
+
+  it('throws on an invalid Date, as for a date-time param', () => {
+    expect(() =>
+      buildUrl([param('since', dateSchema)], { since: new Date('nope') }),
+    ).toThrow(RangeError);
+  });
+
+  it('emits type-correct code for a mixed operation', () => {
+    const code = generateUrlHelper([
+      param('since', dateSchema),
+      param('updatedAt', timestampSchema),
+      dateArray('days'),
+      deepObject({ from: dateSchema }),
+    ]);
+    expect(
+      typeCheckFiles({
+        '/client.ts': [
+          // The checker loads no DOM lib.
+          'declare class URLSearchParams {',
+          '  append(name: string, value: string): void;',
+          '}',
+          'type ListPetsParams = Record<string, unknown>;',
+          code,
+        ].join('\n'),
+      }),
+    ).toEqual([]);
+  });
+
+  it('leaves a date mapped to a string alone', () => {
+    const parameters = [param('since', dateSchema)];
+    const context = makeContext(parameters, true);
+    context.output.override.formatType = { date: { type: 'string' } };
+    expect(generateUrlHelper(parameters, undefined, context)).not.toContain(
+      'toISOString',
+    );
+  });
+
+  it('leaves a date with its own encoder to the params encoding', () => {
+    const parameters = [param('since', dateSchema)];
+    const context = makeContext(parameters, true);
+    context.output.override.formatType = {
+      date: { type: 'Date', encode: 'formatDay' },
+    };
+    expect(generateUrlHelper(parameters, undefined, context)).not.toContain(
+      '.slice(0, 10)',
+    );
+  });
+
+  it('leaves the output without date-only params unchanged', () => {
+    expect(
+      generateUrlHelper([
+        param('at', timestampSchema),
+        param('ats', { type: 'array', items: timestampSchema }),
+        deepObject({ at: timestampSchema }),
+      ]),
+    ).toMatchInlineSnapshot(`
+      "export const getListPetsUrl = (params?: ListPetsParams,) => {
+        const normalizedParams = new URLSearchParams();
+        const deepObjectEntries: string[] = [];
+
+        Object.entries(params || {}).forEach(([key, value]) => {
+          const explodeParameters = ["ats"];
+
+          if (Array.isArray(value) && explodeParameters.includes(key)) {
+            value.forEach((v) => {
+              normalizedParams.append(key, v === null ? 'null' : v instanceof Date ? v.toISOString() : String(v));
+            });
+            return;
+          }
+            const deepObjectParameters = ["filter"];
+
+          if (typeof value === 'object' && value !== null && !Array.isArray(value) && deepObjectParameters.includes(key)) {
+            Object.entries(value).forEach(([subKey, subValue]) => {
+              if (subValue !== undefined) {
+                deepObjectEntries.push(encodeURIComponent(key) + '[' + encodeURIComponent(subKey) + ']=' + (subValue === null ? 'null' : encodeURIComponent(subValue instanceof Date ? subValue.toISOString() : String(subValue))));
+              }
+            });
+            return;
+          }
+            
+          if (value !== undefined) {
+            normalizedParams.append(key, value === null ? 'null' : value instanceof Date ? value.toISOString() : String(value))
+          }
+        });
+
+        const stringifiedParams = [normalizedParams.toString(), deepObjectEntries.join('&')].filter(Boolean).join('&');
+
+        return stringifiedParams.length > 0 ? \`/pets?\${stringifiedParams}\` : \`/pets\`
+      }
+      "
+    `);
+  });
+});
