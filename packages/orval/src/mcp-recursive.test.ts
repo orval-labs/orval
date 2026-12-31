@@ -119,6 +119,11 @@ const spec = {
     '/omit': operation('saveOmit', ref('Omit')),
     '/optional-first': operation('saveOptionalFirst', ref('OptionalFirst')),
     '/two-unions': operation('saveTwoUnions', ref('TwoUnions')),
+    '/open-extra': operation('saveOpenExtra', ref('OpenExtra')),
+    '/required-item-default': operation(
+      'saveRequiredItemDefault',
+      ref('RequiredItemDefault'),
+    ),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -1073,6 +1078,46 @@ const spec = {
           { type: 'object', properties: { next: ref('TwoUnions') } },
         ],
       },
+      // A rebuilt object that allows any extra key.
+      OpenExtra: {
+        allOf: [
+          {
+            oneOf: [
+              {
+                type: 'object',
+                properties: {
+                  kind: { type: 'string' },
+                  list: { type: 'array', items: { default: 'x' } },
+                },
+              },
+              {
+                type: 'object',
+                required: ['id'],
+                properties: { id: { type: 'string' } },
+              },
+            ],
+          },
+          {
+            type: 'object',
+            additionalProperties: true,
+            properties: { next: ref('OpenExtra') },
+          },
+        ],
+      },
+      // A key that the reference requires, beside an item default.
+      RequiredItemDefault: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          list: { type: 'array', items: { default: 'x' } },
+          next: {
+            allOf: [
+              ref('RequiredItemDefault'),
+              { type: 'object', required: ['name'] },
+            ],
+          },
+        },
+      },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -1309,6 +1354,8 @@ import {
   SaveRootRecordBody,
   SaveScalarAllOfBranchBody,
   SaveTwoUnionsBody,
+  SaveOpenExtraBody,
+  SaveRequiredItemDefaultBody,
   SaveUndeclaredOnlyBody,
   SaveUnionAdditionalNoPropsBody,
   SaveUnionSiblingBinaryBody,
@@ -1469,7 +1516,18 @@ const twoUnionsValid: TwoUnionsInput = { a: 'ok', next: { kind: 'x', a: 'ok' } }
 // @ts-expect-error the second union needs \`a\` or \`b\` in \`next\`
 const twoUnionsBad: TwoUnionsInput = { a: 'ok', next: { kind: 'x' } };
 
+type OpenExtraInput = zod.input<typeof SaveOpenExtraBody>;
+const openExtraValid: OpenExtraInput = { next: { kind: 'x', extra: 1 } };
+// @ts-expect-error \`kind\` is a string in \`next\`
+const openExtraBad: OpenExtraInput = { next: { kind: 1 } };
+
+type RequiredItemDefaultInput = zod.input<typeof SaveRequiredItemDefaultBody>;
+const requiredItemDefaultValid: RequiredItemDefaultInput = { next: { name: 'a' } };
+// @ts-expect-error \`next\` requires \`name\`
+const requiredItemDefaultBad: RequiredItemDefaultInput = { next: {} };
+
 void [optionalFirstValid, optionalFirstBad, twoUnionsValid, twoUnionsBad];
+void [openExtraValid, openExtraBad, requiredItemDefaultValid, requiredItemDefaultBad];
 void [allOfUnionDefaultValid, allOfUnionDefaultBad, neverBranchValid, neverBranchBad, scalarAllOfBranchValid, scalarAllOfBranchBad, omitValid, omitBad];
 
 type UnionAdditionalNoPropsInput = zod.input<

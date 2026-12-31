@@ -1402,9 +1402,12 @@ const collectUnionMembers = (
           continue;
         }
         // `canBeUnionMember` reads the type of the member itself.
+        // The formatter reads the catchall of the member itself too.
         const merged = {
           type: member.resolved?.type ?? type,
           allOf: [siblings, member.raw],
+          additionalProperties:
+            member.resolved?.additionalProperties ?? additionalProperties,
         } as OpenApiNonBooleanSchemaObject;
         result.push({ raw: merged, resolved: merged });
       }
@@ -8745,6 +8748,33 @@ const getObjectAdditionalProperties = (
   return undefined;
 };
 
+// Whether the object or a member of its `allOf` allows any extra key.
+const allowsAnyExtraKey = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+  seen = new Set<object>(),
+): boolean => {
+  if (seen.has(schema)) return false;
+  seen.add(schema);
+  const { additionalProperties } = schema;
+  if (
+    additionalProperties === true ||
+    (isObject(additionalProperties) &&
+      getCircularRef(additionalProperties) === undefined &&
+      Object.keys(additionalProperties).length === 0)
+  ) {
+    return true;
+  }
+  return (Array.isArray(schema.allOf) ? schema.allOf : []).some((member) => {
+    if (!isObject(member) || getCircularRef(member) !== undefined) return false;
+    const resolved = resolveUnionMemberSchema(
+      member as OpenApiSchemaObject,
+      context,
+    );
+    return !!resolved && allowsAnyExtraKey(resolved, context, seen);
+  });
+};
+
 /**
  * Whether a Zod 3 recursive schema node's input type differs from its output
  * type due to a default (a default on a required position or component root, or
@@ -9004,6 +9034,65 @@ const renderZod3InputType = (
         }
       }
     }
+  }
+
+  // A recursive member of an `allOf` is its own input type. Reading its
+  // properties here would not end.
+  if (
+    Array.isArray(schema.allOf) &&
+    schema.allOf.some((member) => getCircularRef(member) !== undefined)
+  ) {
+    const others = schema.allOf.filter(
+      (member) => getCircularRef(member) === undefined,
+    );
+    const required = [
+      ...new Set([
+        ...(Array.isArray(schema.required) ? schema.required : []),
+        ...extraRequired,
+        ...others.flatMap(
+          (member) => resolveDefaultSchema(member, context)?.required ?? [],
+        ),
+      ]),
+    ];
+    const renderOther = (part: unknown) =>
+      renderZod3InputType(
+        part,
+        undefined,
+        [],
+        undefined,
+        context,
+        entries,
+        affected,
+        inputTypeNames,
+        useDistributiveOmit,
+        urlEncoded,
+        seen,
+      );
+    const parts = [
+      ...schema.allOf.flatMap((member) => {
+        const ref = getCircularRef(member);
+        if (!ref) return [];
+        const target = findRenderedTarget(ref, entries, required);
+        return [
+          target
+            ? (inputTypeNames.get(target.key) ?? target.outputType)
+            : (nonNullBase ?? 'unknown'),
+        ];
+      }),
+      ...others.map((member) => renderOther(member)),
+      ...(isObject(schema.properties)
+        ? [
+            renderOther({
+              type: 'object',
+              properties: schema.properties,
+              required: schema.required,
+              additionalProperties: schema.additionalProperties,
+            }),
+          ]
+        : []),
+      // A member that only requires keys adds no type of its own.
+    ].filter((part) => part !== '{ [key: string]: unknown }');
+    return withWrappers(parts.map((part) => `(${part})`).join(' & '));
   }
 
   const nonNullTypes = [schema.type]
@@ -9318,8 +9407,15 @@ const renderZod3InputType = (
         entries,
         affected,
       );
+      // The model type keeps a key optional that only this variant requires.
+      const isMadeRequired =
+        !!nonNullBase &&
+        extraRequired.includes(propKey) &&
+        !propAcceptsUndefined;
       const isChanged =
-        (propIsRequired && propAcceptsUndefined) || propNeedsCustom;
+        (propIsRequired && propAcceptsUndefined) ||
+        propNeedsCustom ||
+        isMadeRequired;
       if (!rebuildAll && !isChanged) {
         continue;
       }
@@ -9338,7 +9434,9 @@ const renderZod3InputType = (
       changedKeys.push(keyLiteral);
       const propType =
         !propNeedsCustom && nonNullBase
-          ? `(${nonNullBase})[${keyLiteral}] | undefined`
+          ? isMadeRequired
+            ? `Exclude<(${nonNullBase})[${keyLiteral}], undefined>`
+            : `(${nonNullBase})[${keyLiteral}] | undefined`
           : renderZod3InputType(
               propSchema,
               propBaseType,
@@ -9374,6 +9472,9 @@ const renderZod3InputType = (
           seen,
         );
         objType = `${baseObj} & { [key: string]: ${valueType} }`;
+      } else if (nonNullBase && allowsAnyExtraKey(schema, context)) {
+        // The model type has this index signature, which the rebuild loses.
+        objType = `${baseObj} & { [key: string]: unknown }`;
       } else {
         objType = baseObj;
       }
