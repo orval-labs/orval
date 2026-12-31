@@ -1196,7 +1196,7 @@ describe('angular HttpClient generator', () => {
 
         // `filterParams` would drop the object in `filters`.
         expect(impl).toContain(
-          'mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)))',
+          'mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)) as any)',
         );
       },
     );
@@ -1460,7 +1460,7 @@ describe('angular HttpClient generator', () => {
       const impl = generateHttpClientImplementation(verbOption, options);
 
       expect(impl).toContain(
-        'const filteredParams = mySerializer(myFilter({...params, ...paramsToObject(options?.params)}))',
+        'const filteredParams = params ? mySerializer(myFilter({...params, ...paramsToObject(options?.params)}) as any) : undefined',
       );
     });
 
@@ -1489,7 +1489,7 @@ describe('angular HttpClient generator', () => {
       const impl = generateHttpClientImplementation(verbOption, options);
 
       expect(impl).toContain(
-        'const filteredParams = mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([key, value]) => value != null || (value === null && ["filters"].includes(key)))))',
+        'const filteredParams = params ? mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([key, value]) => value != null || (value === null && ["filters"].includes(key)))) as any) : undefined',
       );
     });
   });
@@ -1538,7 +1538,7 @@ describe('angular HttpClient generator', () => {
 
       expect(impl).not.toContain('as const');
       expect(impl).toContain(
-        'mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)))',
+        'mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)) as any)',
       );
     });
 
