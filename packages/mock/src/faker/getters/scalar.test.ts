@@ -1,5 +1,6 @@
 import { runInNewContext } from 'node:vm';
 
+import { faker } from '@faker-js/faker';
 import type { ContextSpec, OpenApiPrimitiveSchemaType } from '@orval/core';
 import { EnumGeneration, getKey } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
@@ -347,6 +348,24 @@ describe('getMockScalar (multipleOf handling)', () => {
 
     expect(result.value).toBe(
       'faker.number.float({min: 0, max: 100, multipleOf: 0.5})',
+    );
+  });
+
+  it('should keep a multipleOf number inside exclusive bounds with Faker v9', () => {
+    const result = getScalar({
+      ...baseArg,
+      item: {
+        type: 'number' as const,
+        exclusiveMinimum: 0,
+        exclusiveMaximum: 10,
+        multipleOf: 5,
+        name: 'test-item',
+      },
+      context: createContext({ '@faker-js/faker': '^9.0.0' }),
+    });
+
+    expect(result.value).toBe(
+      'faker.number.float({min: 0.01, max: 9.99, multipleOf: 5})',
     );
   });
 
@@ -1215,6 +1234,40 @@ describe('getMockScalar (exclusiveMinimum/exclusiveMaximum handling)', () => {
 
       expect(result.value).toBe('faker.number.int({min: 1, max: 3})');
     });
+
+    it.each([
+      [
+        { exclusiveMinimum: 0, exclusiveMaximum: 1 },
+        'faker.number.float({min: 0.01, max: 0.99, fractionDigits: 2})',
+      ],
+      [
+        { exclusiveMinimum: 0 },
+        'faker.number.float({min: 0.01, fractionDigits: 2})',
+      ],
+      [
+        { minimum: 0, exclusiveMaximum: 1 },
+        'faker.number.float({min: 0, max: 0.99, fractionDigits: 2})',
+      ],
+      [
+        { exclusiveMinimum: 0.5, exclusiveMaximum: 0.6 },
+        'faker.number.float({min: 0.51, max: 0.59, fractionDigits: 2})',
+      ],
+      [
+        { exclusiveMinimum: 100, exclusiveMaximum: 100.01 },
+        'faker.number.float({min: 100.001, max: 100.009, fractionDigits: 3})',
+      ],
+    ])(
+      'should keep a number inside exclusive bounds when faker rounds to fractionDigits (%j)',
+      (bounds, expected) => {
+        const result = getScalar({
+          ...baseArg,
+          item: { type: 'number' as const, ...bounds, name: 'test-item' },
+          mockOptions: { fractionDigits: 2 },
+        });
+
+        expect(result.value).toBe(expected);
+      },
+    );
 
     it('should use exclusiveMinimum and exclusiveMaximum values directly for number type', () => {
       const result = getScalar({
@@ -2701,6 +2754,117 @@ describe('getMockScalar (global numberMin/numberMax)', () => {
       });
 
       expect(result.value).toBe(expected);
+    },
+  );
+});
+
+describe('getMockScalar (exclusive bounds with real faker)', () => {
+  const baseArg = {
+    imports: [],
+    operationId: 'test-operation',
+    tags: [],
+    existingReferencedProperties: [],
+    splitMockImplementations: [],
+  };
+
+  const generate = (
+    bounds: {
+      exclusiveMinimum?: number;
+      exclusiveMaximum?: number;
+      minimum?: number;
+      maximum?: number;
+    },
+    multipleOf?: number,
+  ) => {
+    const result = getScalar({
+      ...baseArg,
+      item: {
+        type: 'number' as const,
+        ...bounds,
+        ...(multipleOf === undefined ? {} : { multipleOf }),
+        name: 'test-item',
+      },
+      mockOptions: { fractionDigits: 2 },
+      context: scalarContext(
+        {},
+        { packageJson: { dependencies: { '@faker-js/faker': '^9.0.0' } } },
+      ),
+    });
+    return () => runInNewContext(`(${result.value})`, { faker }) as number;
+  };
+
+  it.each([
+    [0.06, 0.08],
+    [0.28, 0.3],
+    [0.56, 0.58],
+    [1.09, 1.11],
+    [0, 1],
+    [100, 100.01],
+  ])('keeps the value of (%d, %d) inside the bounds', (min, max) => {
+    const mock = generate({ exclusiveMinimum: min, exclusiveMaximum: max });
+
+    for (let i = 0; i < 200; i++) {
+      const value = mock();
+      expect(value).toBeGreaterThan(min);
+      expect(value).toBeLessThan(max);
+    }
+  });
+
+  it('keeps the only multiple inside the bounds', () => {
+    const mock = generate(
+      { exclusiveMinimum: 0.12, exclusiveMaximum: 0.15 },
+      0.125,
+    );
+
+    expect(mock()).toBe(0.125);
+  });
+
+  it('keeps a huge number with a one-step range below its exclusive maximum', () => {
+    const mock = generate({
+      minimum: 2000000000,
+      exclusiveMaximum: 2000000000.0000002,
+    });
+
+    for (let i = 0; i < 200; i++) {
+      expect(mock()).toBeLessThan(2000000000.0000002);
+    }
+  });
+
+  it('keeps a range of one floating point step inside the bounds without raising the precision', () => {
+    const mock = generate({
+      minimum: -300000,
+      exclusiveMaximum: -299999.9999999998,
+    });
+
+    for (let i = 0; i < 200; i++) {
+      expect(mock()).toBeLessThan(-299999.9999999998);
+    }
+  });
+
+  it('does not throw when the exclusive range is almost closed', () => {
+    const mock = generate({
+      exclusiveMinimum: 0.12,
+      maximum: 0.12000999999999999,
+    });
+
+    for (let i = 0; i < 200; i++) {
+      const value = mock();
+      expect(value).toBeGreaterThan(0.12);
+      expect(value).toBeLessThanOrEqual(0.12000999999999999);
+    }
+  });
+
+  it.each([
+    [{ exclusiveMinimum: 0 }, 5],
+    [{ exclusiveMaximum: 0 }, 1000],
+  ])(
+    'does not throw for one exclusive bound %j with multipleOf %d',
+    (bounds, multipleOf) => {
+      const mock = generate(bounds, multipleOf);
+
+      for (let i = 0; i < 50; i++) {
+        expect(Number.isFinite(mock())).toBe(true);
+      }
     },
   );
 });

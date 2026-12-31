@@ -100,6 +100,76 @@ function getFormatTypeMock(
 // Width of the range used when a number schema only sets one bound.
 const MOCK_BOUND_SPAN = 100;
 
+// Beyond this many digits faker's own scaling no longer stays inside the bounds.
+const MAX_BOUND_FRACTION_DIGITS = 8;
+
+// faker picks a multiple of `step` with `int({min: min * scale, max: max * scale})`,
+// which throws when no integer lies between the scaled bounds.
+const hasFakerValueBetween = (min: number, max: number, step: number) => {
+  const exponent = Math.log10(step);
+  const scale =
+    step < 1 && Number.isInteger(exponent) ? 10 ** -exponent : 1 / step;
+  return Math.ceil(min * scale) <= Math.floor(max * scale);
+};
+
+// faker's float bounds are inclusive, so an exclusive bound moves one step
+// inward. The step is the last digit faker rounds to, and the digits grow
+// until faker still has a value between the moved bounds.
+const getBoundsInsideExclusive = ({
+  min,
+  max,
+  isMinExclusive,
+  isMaxExclusive,
+  fractionDigits,
+  multipleOf,
+}: {
+  min: number | undefined;
+  max: number | undefined;
+  isMinExclusive: boolean;
+  isMaxExclusive: boolean;
+  fractionDigits: number;
+  multipleOf?: number;
+}) => {
+  const movesMin = isMinExclusive && min !== undefined;
+  const movesMax = isMaxExclusive && max !== undefined;
+  if (!movesMin && !movesMax) return { min, max, fractionDigits };
+
+  for (
+    let digits = fractionDigits;
+    digits <= MAX_BOUND_FRACTION_DIGITS;
+    digits++
+  ) {
+    const step = 10 ** -digits;
+    const innerMin = movesMin ? Number((min + step).toFixed(digits)) : min;
+    const innerMax = movesMax ? Number((max - step).toFixed(digits)) : max;
+    // Check the range faker will really get: a missing bound is filled the
+    // same way as the caller does, from faker's own defaults.
+    const fullMin =
+      innerMin ??
+      (innerMax !== undefined && innerMax <= 0
+        ? innerMax - MOCK_BOUND_SPAN
+        : 0);
+    const fullMax =
+      innerMax ??
+      (innerMin !== undefined && innerMin >= 1
+        ? innerMin + MOCK_BOUND_SPAN
+        : 1);
+    // On large numbers a step can vanish in floating point, so a bound that
+    // did not really move inward does not count.
+    const movedInward =
+      (!movesMin || (innerMin as number) > (min as number)) &&
+      (!movesMax || (innerMax as number) < (max as number));
+    if (
+      movedInward &&
+      fullMin <= fullMax &&
+      hasFakerValueBetween(fullMin, fullMax, multipleOf ?? step)
+    )
+      return { min: innerMin, max: innerMax, fractionDigits: digits };
+  }
+  // No inner range has a value faker can pick: keep the spec's own bounds.
+  return { min, max, fractionDigits };
+};
+
 export function getMockScalar({
   item,
   imports,
@@ -455,22 +525,43 @@ export function getMockScalar({
       );
       if (type === 'number') {
         const floatParts: string[] = [];
+        const hasMultipleOf = isFakerV9 && item.multipleOf !== undefined;
+        const floatDigits = hasMultipleOf
+          ? undefined
+          : safeMockOptions.fractionDigits;
+        // Without `fractionDigits` or `multipleOf`, faker leaves the upper
+        // bound out and does not round, so a bound is not reached in practice.
+        const gridDigits = floatDigits ?? (hasMultipleOf ? 2 : undefined);
+        const insideBounds =
+          gridDigits === undefined
+            ? { min: numMin, max: numMax, fractionDigits: undefined }
+            : getBoundsInsideExclusive({
+                min: numMin,
+                max: numMax,
+                isMinExclusive,
+                isMaxExclusive,
+                fractionDigits: gridDigits,
+                multipleOf: hasMultipleOf
+                  ? safeNumericConstraint(item.multipleOf, 'multipleOf')
+                  : undefined,
+              });
+        const [boundMin, boundMax] = [insideBounds.min, insideBounds.max];
         const floatMin =
-          numMin === undefined && numMax !== undefined && numMax <= 0
-            ? numMax - MOCK_BOUND_SPAN
-            : numMin;
+          boundMin === undefined && boundMax !== undefined && boundMax <= 0
+            ? boundMax - MOCK_BOUND_SPAN
+            : boundMin;
         const floatMax =
-          numMax === undefined && numMin !== undefined && numMin >= 1
-            ? numMin + MOCK_BOUND_SPAN
-            : numMax;
+          boundMax === undefined && boundMin !== undefined && boundMin >= 1
+            ? boundMin + MOCK_BOUND_SPAN
+            : boundMax;
         if (floatMin !== undefined) floatParts.push(`min: ${floatMin}`);
         if (floatMax !== undefined) floatParts.push(`max: ${floatMax}`);
-        if (isFakerV9 && item.multipleOf !== undefined) {
+        if (hasMultipleOf) {
           floatParts.push(
             `multipleOf: ${safeNumericConstraint(item.multipleOf, 'multipleOf')}`,
           );
-        } else if (safeMockOptions.fractionDigits !== undefined) {
-          floatParts.push(`fractionDigits: ${safeMockOptions.fractionDigits}`);
+        } else if (floatDigits !== undefined) {
+          floatParts.push(`fractionDigits: ${insideBounds.fractionDigits}`);
         }
         value = getNullable(
           `faker.number.float(${floatParts.length > 0 ? `{${floatParts.join(', ')}}` : ''})`,
