@@ -100,7 +100,8 @@ function getFormatTypeMock(
 // Width of the range used when a number schema only sets one bound.
 const MOCK_BOUND_SPAN = 100;
 
-const MAX_BOUND_FRACTION_DIGITS = 15;
+// Beyond this many digits faker's own scaling no longer stays inside the bounds.
+const MAX_BOUND_FRACTION_DIGITS = 8;
 
 // faker picks a multiple of `step` with `int({min: min * scale, max: max * scale})`,
 // which throws when no integer lies between the scaled bounds.

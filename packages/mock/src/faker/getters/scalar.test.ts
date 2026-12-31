@@ -2830,6 +2830,17 @@ describe('getMockScalar (exclusive bounds with real faker)', () => {
     }
   });
 
+  it('keeps a range of one floating point step inside the bounds without raising the precision', () => {
+    const mock = generate({
+      minimum: -300000,
+      exclusiveMaximum: -299999.9999999998,
+    });
+
+    for (let i = 0; i < 200; i++) {
+      expect(mock()).toBeLessThan(-299999.9999999998);
+    }
+  });
+
   it('does not throw when the exclusive range is almost closed', () => {
     const mock = generate({
       exclusiveMinimum: 0.12,
