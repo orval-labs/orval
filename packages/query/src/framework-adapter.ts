@@ -399,6 +399,9 @@ export interface FrameworkAdapter {
     body: { implementation: string },
   ): string;
 
+  /** Render the query key element holding the body, for keys with allowlisted headers. */
+  getQueryKeyBodyElement(bodyName: string): string;
+
   /** Render the query key element holding the allowlisted headers. */
   getQueryKeyHeadersElement(headerNames: readonly string[]): string;
 
@@ -463,6 +466,7 @@ type DefaultableFields =
   | 'getQueryKeyRouteString'
   | 'generateEnabledOption'
   | 'getQueryPropertyForProp'
+  | 'getQueryKeyBodyElement'
   | 'getQueryKeyHeadersElement'
   | 'getInfiniteQueryHttpProps'
   | 'generateQueryInit'

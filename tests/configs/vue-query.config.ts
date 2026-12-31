@@ -560,6 +560,7 @@ export default defineConfig({
         },
         operations: {
           searchProjects: { query: { useQuery: true } },
+          matchProjects: { query: { useQuery: true } },
           listRegions: { query: { queryKeyHeaders: [] } },
         },
       },

@@ -4,13 +4,16 @@
  * Query key headers
  * OpenAPI spec version: 1.0.0
  */
-import { useQuery } from '@tanstack/vue-query';
+import { useMutation, useQuery } from '@tanstack/vue-query';
 import type {
   DataTag,
   InvalidateOptions,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
+  UseMutationOptions,
+  UseMutationReturnType,
   UseQueryOptions,
   UseQueryReturnType,
 } from '@tanstack/vue-query';
@@ -19,9 +22,11 @@ import { computed, toValue, unref } from 'vue';
 import type { MaybeRefOrGetter } from 'vue';
 
 import type {
+  CreateProjectParams,
   ListProjectsHeaders,
   ListProjectsParams,
   ListRegionsHeaders,
+  MatchProjectsHeaders,
   SearchProjectsBody,
   SearchProjectsHeaders,
 } from './model';
@@ -52,7 +57,15 @@ const getHeaders = (
             >(source);
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase()))
+      if (value === undefined || seen.has(name.toLowerCase())) continue;
+      const repeated =
+        Symbol.iterator in source &&
+        layer.find(([key]) => key.toLowerCase() === name.toLowerCase());
+      if (repeated)
+        repeated[1] = [repeated[1], value].join(
+          name.toLowerCase() === 'cookie' ? '; ' : ', ',
+        );
+      else
         layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
     for (const [name] of layer) seen.add(name.toLowerCase());
@@ -112,10 +125,10 @@ export const listProjects = async (
 };
 
 export const getListProjectsQueryKey = (
+  params?: MaybeRefOrGetter<ListProjectsParams>,
   headers?: MaybeRefOrGetter<
     Partial<Pick<ListProjectsHeaders, 'X-Tenant' | 'Accept-Language'>>
   >,
-  params?: MaybeRefOrGetter<ListProjectsParams>,
 ) => {
   const queryKey = [
     'projects',
@@ -153,7 +166,7 @@ export const getListProjectsQueryOptions = <
 ) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
 
-  const queryKey = getListProjectsQueryKey(headers, params);
+  const queryKey = getListProjectsQueryKey(params, headers);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listProjects>>> = ({
     signal,
@@ -235,7 +248,7 @@ export const invalidateListProjects = async (
   options?: InvalidateOptions,
 ): Promise<QueryClient> => {
   await queryClient.invalidateQueries(
-    { queryKey: getListProjectsQueryKey(headers, params) },
+    { queryKey: getListProjectsQueryKey(params, headers) },
     options,
   );
 
@@ -259,7 +272,7 @@ export const setListProjectsQueryData = (
   $exactMatch: boolean = true,
 ) => {
   queryClient.setQueriesData<Awaited<ReturnType<typeof listProjects>>>(
-    { exact: $exactMatch, queryKey: getListProjectsQueryKey(headers, params) },
+    { exact: $exactMatch, queryKey: getListProjectsQueryKey(params, headers) },
     updater,
   );
 };
@@ -272,7 +285,331 @@ export const getListProjectsQueryData = (
   params?: MaybeRefOrGetter<ListProjectsParams>,
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof listProjects>>>(
-    getListProjectsQueryKey(headers, params),
+    getListProjectsQueryKey(params, headers),
+  );
+
+export type createProjectResponse200 = {
+  data: string[];
+  status: 200;
+};
+
+export type createProjectResponseSuccess = createProjectResponse200 & {
+  headers: Headers;
+};
+export type createProjectResponse = createProjectResponseSuccess;
+
+export const getCreateProjectUrl = (params?: CreateProjectParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/projects?${stringifiedParams}`
+    : `/projects`;
+};
+
+export const createProject = async (
+  params?: CreateProjectParams,
+  options?: RequestInit,
+): Promise<createProjectResponse> => {
+  const res = await fetch(getCreateProjectUrl(params), {
+    ...options,
+    method: 'POST',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: createProjectResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as createProjectResponse;
+};
+
+export const getCreateProjectMutationKey = () => ['createProject'] as const;
+
+export const getCreateProjectMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createProject>>,
+    TError,
+    CreateProjectMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createProject>>,
+  TError,
+  CreateProjectMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateProjectMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createProject>>,
+    CreateProjectMutationVariables
+  > = (props) => {
+    const { params } = props ?? {};
+
+    return createProject(params, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateProjectMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createProject>>
+>;
+
+export type CreateProjectMutationError = unknown;
+export type CreateProjectMutationVariables = { params?: CreateProjectParams };
+
+export const useCreateProject = <TError = unknown, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createProject>>,
+      TError,
+      CreateProjectMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationReturnType<
+  Awaited<ReturnType<typeof createProject>>,
+  TError,
+  CreateProjectMutationVariables,
+  TContext
+> => {
+  return useMutation(getCreateProjectMutationOptions(options), queryClient);
+};
+
+export type matchProjectsResponse200 = {
+  data: string[];
+  status: 200;
+};
+
+export type matchProjectsResponseSuccess = matchProjectsResponse200 & {
+  headers: Headers;
+};
+export type matchProjectsResponse = matchProjectsResponseSuccess;
+
+export const getMatchProjectsUrl = () => {
+  return `/projects/match`;
+};
+
+export const matchProjects = async (
+  headers: MatchProjectsHeaders,
+  stringNull?: string | null,
+  options?: RequestInit,
+): Promise<matchProjectsResponse> => {
+  const res = await fetch(getMatchProjectsUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders(
+      {
+        ...(stringNull === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(stringNull),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: matchProjectsResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as matchProjectsResponse;
+};
+
+export const getMatchProjectsQueryKey = (
+  stringNull?: MaybeRefOrGetter<string | null>,
+  headers?: MaybeRefOrGetter<Partial<Pick<MatchProjectsHeaders, 'X-Tenant'>>>,
+) => {
+  const queryKey = [
+    'POST',
+    'projects',
+    'match',
+    computed(() =>
+      toValue(stringNull) !== undefined ? { body: toValue(stringNull) } : {},
+    ),
+    computed(() => ({
+      headers: {
+        ...(toValue(headers)?.['X-Tenant'] !== undefined
+          ? { ['X-Tenant']: toValue(headers)?.['X-Tenant'] }
+          : {}),
+      },
+    })),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof matchProjects>>,
+    unknown
+  >;
+};
+
+export const getMatchProjectsQueryOptions = <
+  TData = Awaited<ReturnType<typeof matchProjects>>,
+  TError = unknown,
+>(
+  headers: MaybeRefOrGetter<MatchProjectsHeaders>,
+  stringNull?: MaybeRefOrGetter<string | null>,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof matchProjects>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = getMatchProjectsQueryKey(stringNull, headers);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof matchProjects>>> = ({
+    signal,
+  }) =>
+    matchProjects(toValue(headers), toValue(stringNull), {
+      signal,
+      ...fetchOptions,
+    });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof matchProjects>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof matchProjects>>,
+      TError
+    >;
+  };
+};
+
+export type MatchProjectsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof matchProjects>>
+>;
+export type MatchProjectsQueryError = unknown;
+
+export function useMatchProjects<
+  TData = Awaited<ReturnType<typeof matchProjects>>,
+  TError = unknown,
+>(
+  headers: MaybeRefOrGetter<MatchProjectsHeaders>,
+  stringNull?: MaybeRefOrGetter<string | null>,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof matchProjects>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryReturnType<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof matchProjects>>,
+    TError
+  >;
+} {
+  const queryOptions = getMatchProjectsQueryOptions(
+    headers,
+    stringNull,
+    options,
+  );
+
+  const query = useQuery(
+    queryOptions as UseQueryOptions<
+      Awaited<ReturnType<typeof matchProjects>>,
+      TError,
+      TData
+    >,
+    queryClient,
+  ) as UseQueryReturnType<TData, TError> & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof matchProjects>>,
+      TError
+    >;
+  };
+
+  query.queryKey = unref(queryOptions).queryKey as DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof matchProjects>>,
+    TError
+  >;
+
+  return query;
+}
+
+/**
+ * @summary Invalidates the {@link useMatchProjects} query
+ */
+export const invalidateMatchProjects = async (
+  queryClient: QueryClient,
+  headers: MaybeRefOrGetter<Partial<Pick<MatchProjectsHeaders, 'X-Tenant'>>>,
+  stringNull?: MaybeRefOrGetter<string | null>,
+  options?: InvalidateOptions,
+): Promise<QueryClient> => {
+  await queryClient.invalidateQueries(
+    { queryKey: getMatchProjectsQueryKey(stringNull, headers) },
+    options,
+  );
+
+  return queryClient;
+};
+
+export const setMatchProjectsQueryData = (
+  queryClient: QueryClient,
+  headers:
+    | MaybeRefOrGetter<Partial<Pick<MatchProjectsHeaders, 'X-Tenant'>>>
+    | undefined,
+  stringNull: MaybeRefOrGetter<string | null> | undefined,
+  updater:
+    | Awaited<ReturnType<typeof matchProjects>>
+    | undefined
+    | ((
+        old: Awaited<ReturnType<typeof matchProjects>> | undefined,
+      ) => Awaited<ReturnType<typeof matchProjects>> | undefined),
+  $exactMatch: boolean = true,
+) => {
+  queryClient.setQueriesData<Awaited<ReturnType<typeof matchProjects>>>(
+    {
+      exact: $exactMatch,
+      queryKey: getMatchProjectsQueryKey(stringNull, headers),
+    },
+    updater,
+  );
+};
+
+export const getMatchProjectsQueryData = (
+  queryClient: QueryClient,
+  headers: MaybeRefOrGetter<Pick<MatchProjectsHeaders, 'X-Tenant'>>,
+  stringNull?: MaybeRefOrGetter<string | null>,
+) =>
+  queryClient.getQueryData<Awaited<ReturnType<typeof matchProjects>>>(
+    getMatchProjectsQueryKey(stringNull, headers),
   );
 
 export type searchProjectsResponse200 = {
@@ -298,7 +635,11 @@ export const searchProjects = async (
     ...options,
     method: 'POST',
     headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+      {
+        ...(searchProjectsBody === undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
+      },
       headers,
       options?.headers,
     ),
@@ -316,16 +657,20 @@ export const searchProjects = async (
 };
 
 export const getSearchProjectsQueryKey = (
+  searchProjectsBody?: MaybeRefOrGetter<SearchProjectsBody>,
   headers?: MaybeRefOrGetter<
     Partial<Pick<SearchProjectsHeaders, 'X-Tenant' | 'Accept-Language'>>
   >,
-  searchProjectsBody?: MaybeRefOrGetter<SearchProjectsBody>,
 ) => {
   const queryKey = [
     'POST',
     'projects',
     'search',
-    searchProjectsBody ?? {},
+    computed(() =>
+      toValue(searchProjectsBody) !== undefined
+        ? { body: toValue(searchProjectsBody) }
+        : {},
+    ),
     computed(() => ({
       headers: {
         ...(toValue(headers)?.['X-Tenant'] !== undefined
@@ -359,7 +704,7 @@ export const getSearchProjectsQueryOptions = <
 ) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
 
-  const queryKey = getSearchProjectsQueryKey(headers, searchProjectsBody);
+  const queryKey = getSearchProjectsQueryKey(searchProjectsBody, headers);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof searchProjects>>> = ({
     signal,
@@ -449,7 +794,7 @@ export const invalidateSearchProjects = async (
   options?: InvalidateOptions,
 ): Promise<QueryClient> => {
   await queryClient.invalidateQueries(
-    { queryKey: getSearchProjectsQueryKey(headers, searchProjectsBody) },
+    { queryKey: getSearchProjectsQueryKey(searchProjectsBody, headers) },
     options,
   );
 
@@ -475,7 +820,7 @@ export const setSearchProjectsQueryData = (
   queryClient.setQueriesData<Awaited<ReturnType<typeof searchProjects>>>(
     {
       exact: $exactMatch,
-      queryKey: getSearchProjectsQueryKey(headers, searchProjectsBody),
+      queryKey: getSearchProjectsQueryKey(searchProjectsBody, headers),
     },
     updater,
   );
@@ -489,7 +834,7 @@ export const getSearchProjectsQueryData = (
   searchProjectsBody?: MaybeRefOrGetter<SearchProjectsBody>,
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof searchProjects>>>(
-    getSearchProjectsQueryKey(headers, searchProjectsBody),
+    getSearchProjectsQueryKey(searchProjectsBody, headers),
   );
 
 export type listRegionsResponse200 = {

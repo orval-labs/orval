@@ -40,7 +40,10 @@ import type {
   MutationOnSuccessContext,
 } from '../framework-adapter';
 import { logger } from '../logger';
-import { getQueryKeyHeadersObject } from '../query-key-headers';
+import {
+  getQueryKeyBodyObject,
+  getQueryKeyHeadersObject,
+} from '../query-key-headers';
 import {
   getQueryOptionsDefinition,
   requiresUserSuppliedQueryOptions,
@@ -120,6 +123,10 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
       return prop.type === GetterPropType.BODY
         ? body.implementation
         : prop.name;
+    },
+
+    getQueryKeyBodyElement(bodyName) {
+      return getQueryKeyBodyObject(bodyName);
     },
 
     getQueryKeyHeadersElement(headerNames) {

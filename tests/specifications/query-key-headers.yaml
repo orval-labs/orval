@@ -38,6 +38,46 @@ paths:
                 type: array
                 items:
                   type: string
+    post:
+      operationId: createProject
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /projects/match:
+    post:
+      operationId: matchProjects
+      parameters:
+        - in: header
+          name: X-Tenant
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+              nullable: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
   /projects/search:
     post:
       operationId: searchProjects

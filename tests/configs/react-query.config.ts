@@ -2275,9 +2275,16 @@ export default defineConfig({
           useInvalidate: true,
           useSetQueryData: true,
           useGetQueryData: true,
+          mutationInvalidates: [
+            {
+              onMutations: ['createProject'],
+              invalidates: [{ query: 'listProjects', params: ['params'] }],
+            },
+          ],
         },
         operations: {
           searchProjects: { query: { useQuery: true } },
+          matchProjects: { query: { useQuery: true } },
           listRegions: { query: { queryKeyHeaders: [] } },
         },
       },

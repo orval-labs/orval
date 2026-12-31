@@ -2025,7 +2025,14 @@ export const generateQueryHook = async (
         ? adapter.getQueryKeyHeadersElement(queryKeyHeaderNames)
         : '';
 
-    const queryKeyProperties = queryKeyProps
+    // The key function takes the headers last, even when the operation requires
+    // them, so an allowlist keeps the position of the other arguments.
+    const queryKeyFnProps = queryKeyProps.toSorted(
+      (a, b) =>
+        Number(a.type === GetterPropType.HEADER) -
+        Number(b.type === GetterPropType.HEADER),
+    );
+    const queryKeyProperties = queryKeyFnProps
       .map((param) => {
         return adapter.getQueryPropertyForProp(param, body);
       })
@@ -2104,8 +2111,8 @@ export const generateQueryHook = async (
         override.fetch.includeHttpErrorResponse,
       );
       for (const queryOption of uniqueQueryOptionsByKeys) {
-        const queryKeyFnProps = buildKeyShapedProps({
-          props: queryKeyProps,
+        const queryKeyFnSignature = buildKeyShapedProps({
+          props: queryKeyFnProps,
           body,
           mutator,
           widenNonPath: makeOptionalParam,
@@ -2170,7 +2177,7 @@ export const generateQueryHook = async (
 
         // Note: do not unref() params in Vue - this will make key lose reactivity
         queryKeyFns += `
-${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyFnName} = (${queryKeyFnProps}${getAcceptProp(accept)}) => {
+${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyFnName} = (${queryKeyFnSignature}${getAcceptProp(accept)}) => {
     ${queryKeyTag ? 'const queryKey = ' : 'return '}[
     ${[
       queryOption.type === QueryType.INFINITE ||
@@ -2181,7 +2188,7 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
       queryKeyIdentifier,
       queryKeyParams,
       queryKeyHeadersElement && body.implementation
-        ? `${body.implementation} ?? {}`
+        ? adapter.getQueryKeyBodyElement(body.implementation)
         : body.implementation,
       queryKeyHeadersElement,
       accept ? getAcceptQueryKeyPart(accept, '$accept') : '',
@@ -2203,7 +2210,7 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
       // on them, so dropping them would miss the hook's cache entry. A declared
       // `Accept` header also picks the media type, as it does in the hook.
       for (const queryOption of uniqueQueryOptionsByKeys) {
-        const queryKeyFnProps = buildKeyShapedProps({
+        const queryKeyFnSignature = buildKeyShapedProps({
           props,
           body,
           mutator,
@@ -2211,7 +2218,7 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
         });
 
         queryKeyFns += `
-export const ${queryOption.queryKeyFnName} = (${queryKeyFnProps}${getAcceptProp(accept, '$accept', headerAccept)}) =>
+export const ${queryOption.queryKeyFnName} = (${queryKeyFnSignature}${getAcceptProp(accept, '$accept', headerAccept)}) =>
     ${withAcceptKeyPart(
       `${queryKeyMutator.name}({ ${queryProperties} }${
         queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''

@@ -17,6 +17,10 @@ export const getQueryKeyHeaderNames = (
   );
 };
 
+/** Object holding the body read from `source`. An `undefined` body is left out, so a key matches all bodies, primitive ones and `null` included. */
+export const getQueryKeyBodyObject = (source: string) =>
+  `${source} !== undefined ? { body: ${source} } : {}`;
+
 /** Object holding the allowlisted headers read from `source`. An `undefined` header is left out, so a key matches all its values. */
 export const getQueryKeyHeadersObject = (
   headerNames: readonly string[],

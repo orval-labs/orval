@@ -5,8 +5,10 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './createProjectParams';
 export * from './listProjectsHeaders';
 export * from './listProjectsParams';
 export * from './listRegionsHeaders';
+export * from './matchProjectsHeaders';
 export * from './searchProjectsBody';
 export * from './searchProjectsHeaders';

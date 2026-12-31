@@ -21,7 +21,10 @@ import type {
   QueryReturnStatementContext,
   QueryReturnTypeContext,
 } from '../framework-adapter';
-import { getQueryKeyHeadersObject } from '../query-key-headers';
+import {
+  getQueryKeyBodyObject,
+  getQueryKeyHeadersObject,
+} from '../query-key-headers';
 import { QueryType } from '../query-options';
 import {
   getInfinitePageParamMerge,
@@ -330,6 +333,11 @@ ${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions 
   ): string {
     // Vue does NOT destructure named path params (keeps param.name for reactivity)
     return prop.type === GetterPropType.BODY ? body.implementation : prop.name;
+  },
+
+  getQueryKeyBodyElement(bodyName: string): string {
+    const { resolve } = getVueReactivity(hasQueryV5);
+    return `computed(() => (${getQueryKeyBodyObject(`${resolve}(${bodyName})`)}))`;
   },
 
   getQueryKeyHeadersElement(headerNames: readonly string[]): string {

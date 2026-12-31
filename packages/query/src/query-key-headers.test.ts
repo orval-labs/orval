@@ -2,6 +2,7 @@ import { type GetterProps, GetterPropType } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
+  getQueryKeyBodyObject,
   getQueryKeyHeaderNames,
   getQueryKeyHeadersObject,
   getQueryKeyProps,
@@ -66,6 +67,14 @@ describe('getQueryKeyProps', () => {
 
     expect(partial.implementation).toBe(
       "headers?: Partial<Pick<ListPetsHeaders, 'X-Tenant'>>",
+    );
+  });
+});
+
+describe('getQueryKeyBodyObject', () => {
+  it('leaves out only an undefined body', () => {
+    expect(getQueryKeyBodyObject('pet')).toBe(
+      'pet !== undefined ? { body: pet } : {}',
     );
   });
 });
