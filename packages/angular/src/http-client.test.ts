@@ -1464,6 +1464,35 @@ describe('angular HttpClient generator', () => {
       );
     });
 
+    it('skips a configured paramsSerializer when params is missing', () => {
+      const verbOption = createVerbOption({
+        queryParams: {
+          schema: { name: 'GetPetByIdParams', model: '', imports: [] },
+          deps: [],
+          isOptional: true,
+          originalSchema: {} as never,
+          requiredNullableKeys: [],
+        },
+        paramsSerializer: {
+          name: 'mySerializer',
+          path: './my-serializer',
+          default: false,
+          hasErrorType: false,
+          errorTypeName: '',
+          hasSecondArg: false,
+          hasThirdArg: false,
+          isHook: false,
+        },
+      });
+      const options = createGeneratorOptions();
+
+      const impl = generateHttpClientImplementation(verbOption, options);
+
+      expect(impl).toContain(
+        'const filteredParams = params ? mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)) as any) : undefined;',
+      );
+    });
+
     it('preserves required nullable params in request-options mode when a paramsSerializer is configured', () => {
       const verbOption = createVerbOption({
         queryParams: {
