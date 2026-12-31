@@ -43,6 +43,27 @@ export interface SseOptions {
 
 export type SseCallOptions = CallOptions & SseOptions;
 
+// `true` changes the return type, so then the flag has to be there.
+export type ResultCallOptions<ThrowOnError extends boolean = boolean> =
+  CallOptions & { throwOnError?: ThrowOnError } & ([ThrowOnError] extends [true]
+      ? { throwOnError: ThrowOnError }
+      : unknown);
+
+export type ResultError<Info = unknown> = Error & {
+  status?: number;
+  info?: Info;
+};
+
+export type ResultOf<
+  Data,
+  Info = unknown,
+  ThrowOnError extends boolean = false,
+> = ThrowOnError extends true
+  ? Data
+  :
+      | { data: Data; error: undefined }
+      | { data: undefined; error: ResultError<Info> };
+
 export interface ExecuteArgs<Options extends object = CallOptions> {
   url: string;
   method: HttpMethod;
@@ -84,6 +105,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   errorResponses?: ErrorResponseMeta[];
   security?: SecurityRequirement[];
   errorResponseType?: 'text' | 'auto';
+  emptyBodyAsUndefined?: boolean;
   options?: Options & CallOptions;
 }
 
@@ -1076,6 +1098,7 @@ const decodeResponseBody = async (
     reviver,
     deserializeResponseDates,
     validateResponse,
+    emptyBodyAsUndefined,
   }: ExecuteArgs,
   parse: (
     body: string,
@@ -1094,12 +1117,15 @@ const decodeResponseBody = async (
   };
 
   const noContent = [204, 205, 304].includes(res.status);
+  if (noContent && emptyBodyAsUndefined) return undefined;
+  const empty =
+    emptyBodyAsUndefined || responseType === 'void' ? undefined : {};
   if (responseType === 'blob') {
     if (noContent)
       return noContentStatuses?.includes(res.status) ? undefined : null;
     if (!isJsonResponse?.(res)) return await res.blob();
     const body = await res.text();
-    const data = body ? parseJson(body) : {};
+    const data = body ? parseJson(body) : empty;
     return validateResponse && (body || res.ok)
       ? validateResponse(data, res.status)
       : data;
@@ -1110,7 +1136,6 @@ const decodeResponseBody = async (
   if (responseType === 'text') return body !== null ? body : '';
 
   if (responseType === 'auto' || responseType === 'void' || validateResponse) {
-    const empty = responseType === 'void' ? undefined : {};
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
     if (
       !contentType.includes('json') ||
@@ -1132,7 +1157,7 @@ const decodeResponseBody = async (
       : data;
   }
 
-  return body ? parseJson(body) : {};
+  return body ? parseJson(body) : empty;
 };
 
 export const prepareRequest = <Options extends object = CallOptions>(
@@ -1400,4 +1425,40 @@ export const execute = async <R>(
 
   const data = await decodeResponseBody(res, args);
   return (args.returnData ? data : { data, status: res.status, headers }) as R;
+};
+
+export const executeResult = async <
+  Data,
+  Info = unknown,
+  ThrowOnError extends boolean = false,
+>(
+  getArgs: () => ExecuteArgs<ResultCallOptions>,
+  throwOnError?: ThrowOnError,
+): Promise<ResultOf<Data, Info, ThrowOnError>> => {
+  try {
+    const args = getArgs();
+    const { throwOnError: _throwOnError, ...options } = args.options ?? {};
+    const data = await execute<Data>({
+      ...args,
+      options,
+      emptyBodyAsUndefined: true,
+    });
+    return (throwOnError ? data : { data, error: undefined }) as ResultOf<
+      Data,
+      Info,
+      ThrowOnError
+    >;
+  } catch (cause) {
+    if (throwOnError) throw cause;
+    const error =
+      typeof cause === 'object' && cause !== null && 'message' in cause
+        ? cause
+        : Object.assign(
+            new globalThis.Error(
+              typeof cause === 'string' ? cause : 'Request failed',
+            ),
+            { cause },
+          );
+    return { data: undefined, error } as ResultOf<Data, Info, ThrowOnError>;
+  }
 };

@@ -143,7 +143,10 @@ import {
   getRequestBodyEncoding,
   isSharedRuntimeStyle,
 } from './shared-runtime-style';
-import { getRequestParameters, withSeparateArguments } from './single-argument';
+import {
+  getRequestParameters,
+  withPlainRequestFunctions,
+} from './single-argument';
 
 const FETCH_HEADERS_REFERENCE = `${createMarker('fetch-headers')} getHeaders(`;
 const FETCH_SSE_REFERENCE = `${createMarker('fetch-sse')} createEventStream`;
@@ -169,7 +172,7 @@ export {
   isSharedRuntimeStyle,
   normalizeSharedRuntimeVerbOptions,
 } from './shared-runtime-style';
-export { withSeparateArguments } from './single-argument';
+export { withPlainRequestFunctions } from './single-argument';
 
 const resolveSchemaRef = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -270,7 +273,7 @@ export const generateRequestFunction = (
   options: GeneratorOptions,
   requestFunctionOptions: RequestFunctionOptions = {},
 ) => {
-  const verbOptions = withSeparateArguments(declaredVerbOptions);
+  const verbOptions = withPlainRequestFunctions(declaredVerbOptions);
   if (isSharedRuntimeStyle(options.context.output)) {
     return generateSharedRequestFunction(verbOptions, options);
   }

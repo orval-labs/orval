@@ -914,6 +914,32 @@ function validateKyHttpClient(output: NormalizedOutputOptions): void {
   }
 }
 
+/** `{ data, error }` is built by the shared runtime. */
+function validateReturnErrors({
+  client,
+  override,
+}: NormalizedOutputOptions): void {
+  if (
+    override.fetch.runtimeImplementationStyle === 'shared' ||
+    (isString(client) && client !== OutputClient.FETCH)
+  ) {
+    return;
+  }
+  const isUsed = [
+    override,
+    ...Object.values(override.operations),
+    ...Object.values(override.tags),
+  ].some((level) => level?.fetch?.returnErrors);
+  if (isUsed) {
+    throw new Error(
+      styleText(
+        'red',
+        "`override.fetch.returnErrors` requires `override.fetch.runtimeImplementationStyle: 'shared'`.",
+      ),
+    );
+  }
+}
+
 function validateRuntimeValidation(output: NormalizedOutputOptions): void {
   const { client, httpClient, override } = output;
   // A custom client or the mcp generator may read any of them.
@@ -1951,6 +1977,7 @@ export async function normalizeOptions(
 
   await validateSchemaRoutes(normalizedOptions.output);
   validateKyHttpClient(normalizedOptions.output);
+  validateReturnErrors(normalizedOptions.output);
   validateRuntimeValidation(normalizedOptions.output);
 
   if (
