@@ -80,6 +80,16 @@ const LIMIT_OPERATORS = new Map([
   ['lt', '<'],
 ]);
 
+/** A decimal such as 1.5 as 15 / 10, since a `bigint` has no fractions. */
+const toFraction = (value: number) => {
+  const [digits, exponent = '0'] = String(value).split('e');
+  const [integer, fraction = ''] = digits.split('.');
+  return {
+    numerator: BigInt(integer + fraction),
+    denominator: BigInt(10) ** BigInt(fraction.length - Number(exponent)),
+  };
+};
+
 /**
  * Takes a `bigint` as a string of digits, which can hold any value, or as a
  * JSON number that `integer` checks. The string comes first, so that `coerce`
@@ -94,9 +104,13 @@ export const getBigIntFunctions = (
     const operator = LIMIT_OPERATORS.get(fn);
     if (operator) return [`value ${operator} ${String(limit)}`];
     if (fn !== 'multipleOf') return [];
-    return Number.isInteger(multipleOf)
-      ? [`value % BigInt(${String(limit)}) === BigInt(0)`]
-      : [`Number(value) % ${String(limit)} === 0`];
+    if (multipleOf === undefined || Number.isInteger(multipleOf)) {
+      return [`value % BigInt(${String(limit)}) === BigInt(0)`];
+    }
+    const { numerator, denominator } = toFraction(multipleOf);
+    return [
+      `(value * BigInt('${denominator}')) % BigInt('${numerator}') === BigInt(0)`,
+    ];
   });
   return [
     [

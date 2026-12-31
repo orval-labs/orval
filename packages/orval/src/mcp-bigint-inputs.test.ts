@@ -86,6 +86,19 @@ const spec = {
             properties: { size: INT64 },
             default: { size: 7 },
           },
+          union: { anyOf: [INT64, { type: 'boolean' }], default: 7 },
+          intersection: {
+            allOf: [INT64, { ...INT64, minimum: 2 }],
+            default: 7,
+          },
+          merged: {
+            allOf: [
+              { type: 'object', properties: { key: INT64 } },
+              { type: 'object', properties: { Key: { type: 'number' } } },
+            ],
+          },
+          tenths: { ...INT64, multipleOf: 0.1 },
+          halves: { ...INT64, multipleOf: 1.5 },
           small: { type: 'integer', format: 'int32' },
           choice: { ...INT64, enum: [1, 2] },
         },
@@ -189,6 +202,27 @@ describe('mcp inputs with useBigInt (#5163)', () => {
     ).toMatchObject({ pathParams: { pid: 1n } });
   });
 
+  it('rejects a fraction in a property that is renamed to a `bigint`', async () => {
+    await generateClient('renamed', {
+      useBigInt: true,
+      namingConvention: { properties: 'camelCase' },
+    });
+    const schemas = (await load(
+      root,
+      'renamed/tool-schemas.zod.ts',
+    )) as Schemas;
+    const accepts = (merged: object) =>
+      schemas.SavePetInput.safeParse({
+        pathParams: { pid: 1 },
+        queryParams: {},
+        headerParams: {},
+        bodyParams: { id: 1, merged },
+      }).success;
+
+    expect(accepts({ key: 1, Key: 1 })).toBe(true);
+    expect(accepts({ key: 1, Key: 1.5 })).toBe(false);
+  });
+
   describe.each<[string, OutputOptions['override']]>([
     ['zod-4', {}],
     ['zod-4-strict', { zod: { strict: { body: true } } }],
@@ -270,6 +304,8 @@ describe('mcp inputs with useBigInt (#5163)', () => {
         numeric: -3n,
         nullable: null,
         defaulted: 5n,
+        union: 7n,
+        intersection: 7n,
         composed: 9007199254740993n,
         settings: { size: 9007199254740993n },
         small: 4,
@@ -281,6 +317,8 @@ describe('mcp inputs with useBigInt (#5163)', () => {
       expect(parsePet({})).toEqual({
         id: 1n,
         defaulted: 5n,
+        union: 7n,
+        intersection: 7n,
         settings: { size: 7n },
       });
     });
@@ -299,6 +337,8 @@ describe('mcp inputs with useBigInt (#5163)', () => {
       ['exclusive', [3, 9], [2, 10]],
       ['unsigned', [0], [-1]],
       ['composed', [2], [1]],
+      ['tenths', [1, 3], []],
+      ['halves', [3, '9007199254740993'], [1, '9007199254740995']],
     ])('checks the limits of %s', (key, valid, invalid) => {
       for (const value of valid) {
         expect(accepts({ [key]: value })).toBe(true);

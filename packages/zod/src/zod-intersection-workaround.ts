@@ -111,9 +111,9 @@ const ${DECODE_ALL_OF} = <Parts extends ${zodType}[]>(
     ${
       hasBigInts
         ? `(typeof value === 'bigint' &&
-      (typeof text === 'number' ||
+      (Number.isInteger(text) ||
         (typeof text === 'string' && /^-?\\d+$/.test(text))) &&
-      BigInt(text) === value) ||
+      BigInt(text as string | number) === value) ||
     `
         : ''
     }typeof text === 'string' &&

@@ -1265,6 +1265,23 @@ const canBeUnionMember = (
   );
 };
 
+// Whether the schema or a member of its compositions is a `bigint`.
+const canBeBigInt = (
+  node: unknown,
+  context: ContextSpec,
+  parents: readonly unknown[] = [],
+): boolean => {
+  if (parents.includes(node)) return false;
+  const schema = resolveDefaultSchema(node, context);
+  return (
+    !!schema &&
+    (isBigIntModel(schema, context) ||
+      [schema.oneOf, schema.anyOf, schema.allOf]
+        .flatMap((members) => members ?? [])
+        .some((member) => canBeBigInt(member, context, [...parents, node])))
+  );
+};
+
 /**
  * Writes a default with its date strings as `Date`s, which is what `zod.date()`
  * takes, and with `renamesKeys` its keys as the model names them. A default
@@ -1298,7 +1315,7 @@ const formatModelDefault = (
       return `${JSON.stringify(value)} as const`;
     }
     if (isNumber(value)) {
-      if (countsBigInts && schema && isBigIntModel(schema, context)) {
+      if (countsBigInts && canBeBigInt(node, context)) {
         changes += 1;
       }
       return `${value} as const`;
