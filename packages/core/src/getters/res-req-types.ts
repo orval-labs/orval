@@ -1822,6 +1822,7 @@ function getDateFormat(
 ): 'date' | 'date-time' | undefined {
   const { schema: resolved } = resolveSchemaRef(schema, context);
   if (isBooleanJsonSchema(resolved) || seen.has(resolved)) return undefined;
+  if (resolved.enum) return undefined;
   seen.add(resolved);
   if (resolved.format === 'date') return 'date';
   if (resolved.format === 'date-time') return 'date-time';

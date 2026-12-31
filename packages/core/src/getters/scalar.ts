@@ -678,7 +678,7 @@ export function getScalar({
         // A Valibot or Effect schema is what converts dates, and only when it
         // validates.
         !getStandardSchemaLibrary(context.output) &&
-        (!isEnum || isDateFormatType(schemaFormat, context.output.override))
+        !isEnum
       ) {
         value = formatResolved.type;
         if (formatResolved.import) formatImports.push(formatResolved.import);

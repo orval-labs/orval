@@ -3232,7 +3232,8 @@ function buildPrimitivePayload(
       return formatValue(sampleEnumValue(schema, enumValues));
     }
     const isDateFormat =
-      schema.format === 'date' || schema.format === 'date-time';
+      !schema.enum &&
+      (schema.format === 'date' || schema.format === 'date-time');
     const wireValue = isDateFormat ? `'${new Date(0).toISOString()}'` : "''";
     const formatType = getModelFormatType(schema, context);
     if (formatType) {

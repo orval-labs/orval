@@ -3325,7 +3325,7 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
         context: makeContext(),
       });
 
-      expect(statements).toContain('switch (data["shelf-type"]) {');
+      expect(statements).toContain('switch (data.builtOn) {');
     });
 
     it.each<[string, OpenApiNonBooleanSchemaObject]>([
