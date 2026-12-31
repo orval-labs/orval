@@ -5495,6 +5495,53 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('debugName: "global-level"');
     });
 
+    it('applies httpResource options per tag, below the operation and above the global ones', () => {
+      const baseVerbOption = createVerbOption();
+      const angular = (
+        httpResource: Parameters<typeof angularOverride>[2],
+      ) => ({ angular: angularOverride('httpResource', true, httpResource) });
+      const verbOption = createVerbOption({
+        tags: ['pets'],
+        override: {
+          ...baseVerbOption.override,
+          operations: {
+            getPetById: angular({ debugName: 'operation-level' }),
+          },
+          tags: {
+            pets: angular({ debugName: 'tag-level', injector: 'tagInjector' }),
+            other: angular({ equal: 'otherEqual' }),
+          },
+        },
+      });
+      routeRegistry.set('getPetById', '/api/pets/${petId}');
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output: createOutput({
+          override: {
+            ...createOutput().override,
+            ...angular({
+              debugName: 'global-level',
+              injector: 'globalInjector',
+              equal: 'globalEqual',
+            }),
+          },
+        }),
+        verbOptions: { getPetById: verbOption },
+        clientImplementation: '',
+      } as never);
+
+      expect(header).toContain('debugName: "operation-level"');
+      expect(header).toContain('injector: tagInjector');
+      expect(header).toContain('equal: globalEqual');
+      expect(header).not.toContain('otherEqual');
+    });
+
     describe('default debugName', () => {
       const generateHeader = (
         packageJson: NormalizedOutputOptions['packageJson'],
