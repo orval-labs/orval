@@ -544,4 +544,31 @@ export default defineConfig({
       target: '../specifications/streamed-query.yaml',
     },
   },
+  queryKeyHeaders: {
+    output: {
+      target: '../generated/vue-query/query-key-headers/endpoints.ts',
+      schemas: '../generated/vue-query/query-key-headers/model',
+      client: 'vue-query',
+      httpClient: 'fetch',
+      headers: true,
+      override: {
+        query: {
+          queryKeyHeaders: ['x-tenant', 'accept-language'],
+          useInvalidate: true,
+          useSetQueryData: true,
+          useGetQueryData: true,
+        },
+        operations: {
+          searchProjects: { query: { useQuery: true } },
+          matchProjects: { query: { useQuery: true } },
+          listRegions: { query: { queryKeyHeaders: [] } },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-key-headers.yaml',
+    },
+  },
 });

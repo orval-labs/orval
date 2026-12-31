@@ -2134,6 +2134,7 @@ export interface NormalizedQueryOptions {
    */
   mutationBodyAsData?: boolean;
   useOperationIdAsQueryKey?: boolean;
+  queryKeyHeaders?: string[];
   signal?: boolean;
   version?: 3 | 4 | 5;
   mutationInvalidates?: MutationInvalidatesOption;
@@ -2202,6 +2203,8 @@ export interface QueryOptions {
    */
   mutationBodyAsData?: boolean;
   useOperationIdAsQueryKey?: boolean;
+  /** Header parameters to include in the generated query keys, matched case-insensitively. Requires `output.headers`. */
+  queryKeyHeaders?: string[];
   signal?: boolean;
   version?: 3 | 4 | 5;
   mutationInvalidates?: MutationInvalidatesOption;
@@ -2426,7 +2429,7 @@ export interface FetchOptions {
   /**
    * Request functions take the path parameters, `data`, `params` and `headers`
    * as one object before `options`: `updatePet({ petId, data }, options)`.
-   * Applies to `client: 'fetch'` only.
+   * Applies to `client: 'fetch'` and to custom clients built on it.
    *
    * @default false
    */
@@ -3437,6 +3440,8 @@ export interface GetterQueryParam {
   requiredNullableKeys?: string[];
   /** Names of the parameters whose type is or includes boolean. */
   booleanKeys?: string[];
+  /** See `getDateHeaderMembers`. Read by the Axios clients. */
+  dateHeaderMembers?: string[];
   /**
    * Names of query parameters whose declared schema is non-primitive
    * (object, array of objects, or untyped). Used by Angular generators to

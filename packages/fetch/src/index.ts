@@ -18,6 +18,7 @@ import {
   type GeneratorImport,
   getArrayResponseSchema,
   getArrayFormatParameters,
+  getArrayQueryParamDelimiters,
   getDateFormats,
   getDeepObjectParameters,
   getDelimitedParameters,
@@ -76,6 +77,7 @@ import {
   stringify,
   toJsLiteral,
   toObjectString,
+  getDateHeaderMembers,
 } from '@orval/core';
 
 import {
@@ -141,7 +143,7 @@ import {
   getRequestBodyEncoding,
   isSharedRuntimeStyle,
 } from './shared-runtime-style';
-import { getRequestParameters } from './single-argument';
+import { getRequestParameters, withSeparateArguments } from './single-argument';
 
 const FETCH_HEADERS_REFERENCE = `${createMarker('fetch-headers')} getHeaders(`;
 const FETCH_SSE_REFERENCE = `${createMarker('fetch-sse')} createEventStream`;
@@ -167,6 +169,7 @@ export {
   isSharedRuntimeStyle,
   normalizeSharedRuntimeVerbOptions,
 } from './shared-runtime-style';
+export { withSeparateArguments } from './single-argument';
 
 const resolveSchemaRef = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -259,13 +262,15 @@ const getRequestOptionsType = (
  * Generates the URL helper function and the fetch request function for a single
  * OpenAPI operation. Handles query-param serialization (explode, arrayFormat,
  * paramsSerializer), request body encoding, response parsing, and optional
- * runtime Zod validation.
+ * runtime Zod validation. For the clients that call the function themselves, so
+ * it always takes separate arguments.
  */
 export const generateRequestFunction = (
-  verbOptions: GeneratorVerbOptions,
+  declaredVerbOptions: GeneratorVerbOptions,
   options: GeneratorOptions,
   requestFunctionOptions: RequestFunctionOptions = {},
 ) => {
+  const verbOptions = withSeparateArguments(declaredVerbOptions);
   if (isSharedRuntimeStyle(options.context.output)) {
     return generateSharedRequestFunction(verbOptions, options);
   }
@@ -369,6 +374,11 @@ const generateRequestFunctionParts = (
 
   const arrayFormat = override.fetch.arrayFormat;
   const parameterObjects = getOperationParameters({ pathRoute, verb }, context);
+  const dateHeaderMembers = getDateHeaderMembers(parameterObjects, context);
+  const headersExpression =
+    dateHeaderMembers.length > 0
+      ? `headers && { ${['...headers', ...dateHeaderMembers].join(', ')} }`
+      : 'headers';
   const explodeParameters = getExplodeParameters(
     parameterObjects,
     context,
@@ -460,6 +470,31 @@ const generateRequestFunctionParts = (
     parameter.name,
     getQueryDelimiter(parameter.style),
   ]);
+
+  // Joining an empty array would write the key with an empty value.
+  // The checks below do not see that `type: ['array', 'null']` is an array.
+  const parametersWithoutNull = parameterObjects.map((parameter) => {
+    if (!isSchemaParameter(parameter)) return parameter;
+    const schema = toObjectSchema(
+      resolveRef<OpenApiSchemaObject>(
+        parameter.schema as OpenApiReferenceObject,
+        context,
+      ).schema,
+    );
+    return Array.isArray(schema.type) && schema.type.includes('array')
+      ? { ...parameter, schema: { ...schema, type: 'array' as const } }
+      : parameter;
+  });
+  const emptyArrayImplementation =
+    getArrayQueryParamDelimiters(parametersWithoutNull, context).length > 0 ||
+    (arrayFormat === 'comma' &&
+      getArrayFormatParameters(parametersWithoutNull, context, arrayFormat)
+        .length > 0)
+      ? `if (Array.isArray(value) && value.length === 0) {
+      return;
+    }
+      `
+      : '';
 
   const delimitedArrayImplementation =
     delimitedParameters.length > 0
@@ -617,7 +652,7 @@ ${dateOnlyPropertiesDeclaration}
           ? `${paramsEncoding ? `${paramsEncoding}\n` : ''}  const normalizedParams = new URLSearchParams();
 ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n  const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '  const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '  ')}
   Object.entries(${paramsEncoding ? 'encodedParams' : 'params || {}'}).forEach(([key, value]) => {
-    ${jsonImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
+    ${jsonImplementation}${emptyArrayImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
     ${isExplodeParametersOnly ? '' : normalParamsImplementation}
   });`
           : ''
@@ -1014,7 +1049,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         ]
       : []),
     ...(overrideHeaders.length > 0 ? [`{ ${overrideHeaders.join(',')} }`] : []),
-    ...(headers ? ['headers'] : []),
+    ...(headers ? [headersExpression] : []),
   ];
 
   const isFormBody =

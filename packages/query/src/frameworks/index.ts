@@ -41,6 +41,10 @@ import type {
 } from '../framework-adapter';
 import { logger } from '../logger';
 import {
+  getQueryKeyBodyObject,
+  getQueryKeyHeadersObject,
+} from '../query-key-headers';
+import {
   getQueryOptionsDefinition,
   requiresUserSuppliedQueryOptions,
 } from '../query-options';
@@ -119,6 +123,18 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
       return prop.type === GetterPropType.BODY
         ? body.implementation
         : prop.name;
+    },
+
+    getQueryKeyParamsElement(paramsName) {
+      return `${paramsName} ?? {}`;
+    },
+
+    getQueryKeyBodyElement(bodyName) {
+      return getQueryKeyBodyObject(bodyName);
+    },
+
+    getQueryKeyHeadersElement(headerNames) {
+      return getQueryKeyHeadersObject(headerNames, 'headers');
     },
 
     generateRequestFunction(verbOptions, options) {

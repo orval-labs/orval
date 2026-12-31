@@ -40,7 +40,8 @@ export const renderDecode = (
   isPart: boolean,
 ): string => {
   if (!transform) return `(value) => value as unknown as ${type}`;
-  return isPart && type !== 'Date' ? DECODE_BLOB : transform;
+  const isBlob = type !== 'Date' && type !== 'bigint';
+  return isPart && isBlob ? DECODE_BLOB : transform;
 };
 
 /** The step for a circular ref in a part of a decoding `allOf`. */
@@ -64,6 +65,7 @@ export const getDecodeAllOfHelper = (
   const isMini = variant === 'mini';
   const zodType = `zod.${getZodTypeName(variant)}`;
   const hasBlobs = implementation.includes(DECODE_BLOB);
+  const hasBigInts = implementation.includes('=> BigInt(value)');
   const blobHelper = `// The base64 that each \`Blob\` in a part of an \`allOf\` comes from.
 const __orvalBlobSources = new WeakMap<object, string>();
 
@@ -104,9 +106,17 @@ const ${DECODE_ALL_OF} = <Parts extends ${zodType}[]>(
   const isDecoded = (value: unknown) =>
     value instanceof Date${
       hasBlobs ? ' || __orvalGetBase64(value) !== undefined' : ''
-    };
+    }${hasBigInts ? " || typeof value === 'bigint'" : ''};
   const isDecodedFrom = (text: unknown, value: unknown) =>
-    typeof text === 'string' &&
+    ${
+      hasBigInts
+        ? `(typeof value === 'bigint' &&
+      (Number.isInteger(text) ||
+        (typeof text === 'string' && /^-?\\d+$/.test(text))) &&
+      BigInt(text as string | number) === value) ||
+    `
+        : ''
+    }typeof text === 'string' &&
     ((value instanceof Date && value.getTime() === new Date(text).getTime())${
       hasBlobs ? ' || __orvalGetBase64(value) === text' : ''
     });

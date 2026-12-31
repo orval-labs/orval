@@ -2071,6 +2071,295 @@ describe('generateRequestFunction — getHeaders helper (#4034)', () => {
   });
 });
 
+describe.each([
+  ['inline', generateRequestFunction],
+  ['shared', generateSharedRequestFunction],
+] as const)('%s fetch Date header parameters', (_, generate) => {
+  const headerParameters = [
+    {
+      name: 'X-Request-Date',
+      in: 'header',
+      schema: { type: 'string', format: 'date' },
+    },
+    {
+      name: 'X-Request-At',
+      in: 'header',
+      schema: { type: 'string', format: 'date-time' },
+    },
+    {
+      name: 'X-Request-Id',
+      in: 'header',
+      schema: { type: 'string' },
+    },
+  ];
+  const headersType = 'Record<string, Date | string | undefined>';
+
+  const implementation = (
+    useDates = true,
+    parameters = headerParameters,
+    context = makeContext(parameters as TestParameter[], useDates),
+  ) => {
+    const verbOptions = makeVerbOptions({
+      override: {
+        ...makeVerbOptions().override,
+        requestOptions: true,
+        useDates,
+      },
+    });
+    verbOptions.headers = {
+      schema: { name: headersType, model: '', imports: [] },
+      deps: [],
+      isOptional: true,
+    };
+    verbOptions.props = [
+      {
+        name: 'headers',
+        definition: `headers?: ${headersType}`,
+        implementation: `headers?: ${headersType}`,
+        default: undefined,
+        required: false,
+        type: GetterPropType.HEADER,
+      },
+    ];
+    return generate(verbOptions, makeOptions(context));
+  };
+
+  it('formats Date-only headers as YYYY-MM-DD and date-time headers as ISO', () => {
+    const code = implementation();
+    expect(code).toContain(
+      "(headers?.['X-Request-Date'] as unknown) instanceof globalThis.Date ?",
+    );
+    expect(code).toContain('value.toISOString().slice(0, 10)');
+    expect(code).toContain(
+      "(headers?.['X-Request-At'] as unknown) instanceof globalThis.Date ?",
+    );
+    expect(code).toContain('value.toISOString()');
+  });
+
+  it('formats an explicit Date mapping for a date-only header', () => {
+    const context = makeContext(headerParameters as TestParameter[], false);
+    context.output.override.formatType = { date: { type: 'Date' } };
+    const verbOptions = makeVerbOptions({
+      override: {
+        ...makeVerbOptions().override,
+        requestOptions: true,
+        formatType: { date: { type: 'Date' } },
+      },
+    });
+    verbOptions.headers = {
+      schema: { name: headersType, model: '', imports: [] },
+      deps: [],
+      isOptional: true,
+    };
+    verbOptions.props = [
+      {
+        name: 'headers',
+        definition: `headers?: ${headersType}`,
+        implementation: `headers?: ${headersType}`,
+        default: undefined,
+        required: false,
+        type: GetterPropType.HEADER,
+      },
+    ];
+    expect(generate(verbOptions, makeOptions(context))).toContain(
+      "(headers?.['X-Request-Date'] as unknown) instanceof globalThis.Date ?",
+    );
+  });
+
+  it('leaves header strings untouched when useDates is off', () => {
+    const code = implementation(
+      false,
+      headerParameters,
+      makeContext(headerParameters as TestParameter[], false),
+    );
+    expect(code).not.toContain('globalThis.Date');
+    expect(code).not.toContain('...headers');
+  });
+
+  it('formats Date-only headers with the configured encoder', () => {
+    const context = makeContext(headerParameters as TestParameter[], true);
+    context.output.override.formatType = {
+      date: { type: 'Date', encode: 'formatDay' },
+    };
+    expect(implementation(true, headerParameters, context)).toContain(
+      'formatDay(value)',
+    );
+  });
+
+  it('stops at a nullable reference to the header schema itself', () => {
+    const context = makeContext(
+      [
+        {
+          name: 'X-Node',
+          in: 'header',
+          schema: { $ref: '#/components/schemas/Node' },
+        },
+      ] as TestParameter[],
+      true,
+    );
+    context.spec.components = {
+      schemas: {
+        Node: {
+          oneOf: [
+            { type: 'string', format: 'date' },
+            { $ref: '#/components/schemas/Node', type: ['string', 'null'] },
+          ],
+        },
+      },
+    } as typeof context.spec.components;
+
+    expect(implementation(true, headerParameters, context)).toContain(
+      '.toISOString().slice(0, 10)',
+    );
+  });
+
+  if (generate === generateRequestFunction) {
+    it('sends formatted Date-only and Date-time headers', async () => {
+      const code = implementation();
+      const fetch = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(
+          new Response('[]', {
+            headers: { 'content-type': 'application/json' },
+          }),
+        ),
+      );
+      const request = runInNewContext(`${toCommonJsScript(code)}; listPets`, {
+        exports: {},
+        fetch,
+        Headers,
+        Date,
+        Number,
+        Response,
+      }) as (
+        headers: Record<string, Date | string | undefined>,
+        options?: RequestInit,
+      ) => Promise<unknown>;
+
+      const date = new Date('2024-05-06T15:20:30.123Z');
+      await request({
+        'X-Request-Date': date,
+        'X-Request-At': date,
+        'X-Request-Id': 'abc',
+      });
+
+      expect(fetch.mock.calls[0]?.[1].headers).toEqual({
+        'X-Request-Date': '2024-05-06',
+        'X-Request-At': '2024-05-06T15:20:30.123Z',
+        'X-Request-Id': 'abc',
+      });
+    });
+
+    const send = async (parameters: object[], headers: object) => {
+      const fetch = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(new Response('[]')),
+      );
+      const code = implementation(true, parameters as typeof headerParameters);
+      const request = runInNewContext(`${toCommonJsScript(code)}; listPets`, {
+        exports: {},
+        fetch,
+        Headers,
+        Date,
+        Response,
+      }) as (headers: object) => Promise<unknown>;
+      await request(headers);
+      return fetch.mock.calls[0]?.[1].headers;
+    };
+
+    it('does not send an omitted header with an inherited name', async () => {
+      const schema = { type: 'string', format: 'date' };
+      const parameters = [
+        { name: 'toString', in: 'header', schema },
+        { name: '__proto__', in: 'header', schema },
+      ];
+      const sent = await send(parameters, { 'X-Other': 'a' });
+      expect(Object.entries(sent ?? {})).toEqual([['X-Other', 'a']]);
+      expect(
+        await send(parameters, { toString: new Date('2024-05-06') }),
+      ).toEqual({ toString: '2024-05-06' });
+    });
+
+    it('type-checks an inherited name, an enum and an array next to a date', () => {
+      const date = { type: 'string', format: 'date' };
+      const code = implementation(true, [
+        { name: 'toString', in: 'header', schema: date },
+        {
+          name: 'X-Enum',
+          in: 'header',
+          schema: { ...date, enum: ['2020-01-01'] },
+        },
+        {
+          name: 'X-Either',
+          in: 'header',
+          schema: {
+            anyOf: [date, { type: 'array', items: { type: 'string' } }],
+          },
+        },
+      ] as unknown as typeof headerParameters).replaceAll(
+        headersType,
+        'PetHeaders',
+      );
+      expect(
+        typeCheckFiles(
+          {
+            '/client.ts': `type Pet = { id: number };\ntype PetHeaders = { toString?: Date; 'X-Either'?: Date | string[]; 'X-Enum'?: '2020-01-01' };\n${code}`,
+          },
+          ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+        ),
+      ).toEqual([]);
+    });
+
+    it('formats the items of a Date array', async () => {
+      const parameters = [
+        {
+          name: 'X-Days',
+          in: 'header',
+          schema: { type: 'array', items: { type: 'string', format: 'date' } },
+        },
+      ];
+      const day = new Date('2024-05-06T15:20:30.123Z');
+      expect(await send(parameters, { 'X-Days': [day, day] })).toEqual({
+        'X-Days': ['2024-05-06', '2024-05-06'],
+      });
+      expect(await send(parameters, {})).toEqual({});
+    });
+
+    it('sends an invalid Date header as Invalid Date', async () => {
+      const code = implementation();
+      const fetch = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(
+          new Response('[]', {
+            headers: { 'content-type': 'application/json' },
+          }),
+        ),
+      );
+      const request = runInNewContext(`${toCommonJsScript(code)}; listPets`, {
+        exports: {},
+        fetch,
+        Headers,
+        Date,
+        Number,
+        Response,
+      }) as (
+        headers: Record<string, Date | string | undefined>,
+      ) => Promise<unknown>;
+
+      await request({ 'X-Request-Date': new Date(NaN) });
+      expect(fetch.mock.calls[0]?.[1].headers).toMatchObject({
+        'X-Request-Date': 'Invalid Date',
+      });
+    });
+
+    it('type-checks the generated header serialization', () => {
+      expect(
+        typeCheckFiles(
+          { '/client.ts': `type Pet = { id: number };\n${implementation()}` },
+          ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+        ),
+      ).toEqual([]);
+    });
+  }
+});
+
 describe('useBigInt JSON request bodies', () => {
   // `scope` declares names a generated file can import, such as schemas.
   const sendBody = async (contentType: string, body: unknown, scope = '') => {
@@ -3219,6 +3508,47 @@ describe('generateRequestFunction — pipeDelimited and spaceDelimited query arr
         { tags: ['a', 'b'], names: ['x y', 'z'] },
       ),
     ).toBe('/pets?tags=a%7Cb&names=x%20y%20z');
+  });
+
+  it.each([
+    ['form', false, undefined],
+    ['form', true, undefined],
+    ['form', undefined, 'comma'],
+    ['pipeDelimited', false, undefined],
+    ['spaceDelimited', false, undefined],
+  ] as const)(
+    'leaves out an empty array (style: %s, explode: %s, arrayFormat: %s)',
+    (style, explode, arrayFormat) => {
+      expect(
+        buildUrl(
+          [arrayParameter('tags', style, explode)],
+          { tags: [] },
+          arrayFormat,
+        ),
+      ).toBe('/pets');
+    },
+  );
+
+  it.each([
+    [false, undefined],
+    [undefined, 'comma'],
+  ] as const)(
+    'leaves out an empty nullable array (explode: %s, arrayFormat: %s)',
+    (explode, arrayFormat) => {
+      const parameter = arrayParameter('tags', 'form', explode);
+      parameter.schema = {
+        type: ['array', 'null'],
+        items: { type: 'string' },
+      };
+
+      expect(buildUrl([parameter], { tags: [] }, arrayFormat)).toBe('/pets');
+    },
+  );
+
+  it('keeps an array that holds one empty string', () => {
+    expect(
+      buildUrl([arrayParameter('tags', 'form', false)], { tags: [''] }),
+    ).toBe('/pets?tags=');
   });
 
   it('repeats the key for a delimited array with explode: true', () => {

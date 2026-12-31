@@ -3046,6 +3046,9 @@ function normalizeQueryOptions(
     ...(isNullish(queryOptions.useOperationIdAsQueryKey)
       ? {}
       : { useOperationIdAsQueryKey: queryOptions.useOperationIdAsQueryKey }),
+    ...(isNullish(queryOptions.queryKeyHeaders)
+      ? {}
+      : { queryKeyHeaders: queryOptions.queryKeyHeaders }),
     ...(isNullish(globalOptions.signal)
       ? {}
       : {

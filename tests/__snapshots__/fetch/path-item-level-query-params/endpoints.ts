@@ -76,6 +76,10 @@ export const getListItemsUrl = (params?: ListItemsParams) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    if (Array.isArray(value) && value.length === 0) {
+      return;
+    }
+
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value));
     }

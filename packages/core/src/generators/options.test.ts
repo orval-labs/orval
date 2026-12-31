@@ -2457,6 +2457,20 @@ describe('boolean header parameters of axios requests', () => {
     );
   });
 
+  it('gives a mutator dates as text and booleans as they are', () => {
+    const configHeaders = (contentType: string, isAngular = false) =>
+      getMutatorConfigHeaders({
+        body: { ...minimalBody, contentType },
+        headers: { ...headers, dateHeaderMembers: ['...dates'] },
+        isAngular,
+      });
+    expect(configHeaders('')).toBe('headers && {...headers, ...dates}');
+    expect(configHeaders('text/plain')).toBe(
+      "{'Content-Type': 'text/plain', ...headers, ...dates}",
+    );
+    expect(configHeaders('', true)).not.toContain('...dates');
+  });
+
   it('leaves the Angular output as it is', () => {
     expect(generate(true, '', true)).not.toContain("'X-Flag'");
   });

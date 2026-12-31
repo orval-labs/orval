@@ -52,6 +52,7 @@ import {
   toObjectString,
   upath,
   type GetterBody,
+  getDateHeaderMembers,
 } from '@orval/core';
 
 import pkg from '../package.json' with { type: 'json' };
@@ -100,7 +101,7 @@ import {
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
 import { clientConfigTemplate, RUNTIME_TEMPLATE } from './runtime';
-import { getRequestParameters } from './single-argument';
+import { getRequestParameters, withSeparateArguments } from './single-argument';
 
 /**
  * Whether the request functions use the shared runtime: the fetch client, and
@@ -121,20 +122,23 @@ const usesClientConfig = (
 ) => !!output.override.mutator && !!mutator && !mutator.isHook;
 
 /**
- * Drops a mutator the shared runtime cannot route (a hook mutator, or one set
- * only per operation or tag) before a client built on fetch generates its
- * hooks, which would otherwise reference the mutator. The fetch client ignores
- * such a mutator the same way.
+ * For a client built on fetch, before it generates its hooks. Turns
+ * `useSingleArgument` off, as the hooks pass separate arguments, and drops a
+ * mutator the shared runtime cannot route (a hook mutator, or one set only per
+ * operation or tag), which the hooks would otherwise reference. The fetch
+ * client ignores such a mutator the same way.
  */
 export const normalizeSharedRuntimeVerbOptions = (
   verbOptions: GeneratorVerbOptions,
   output: NormalizedOutputOptions,
 ): GeneratorVerbOptions =>
-  isSharedRuntimeStyle(output) &&
-  verbOptions.mutator &&
-  !usesClientConfig(output, verbOptions.mutator)
-    ? { ...verbOptions, mutator: undefined }
-    : verbOptions;
+  withSeparateArguments(
+    isSharedRuntimeStyle(output) &&
+      verbOptions.mutator &&
+      !usesClientConfig(output, verbOptions.mutator)
+      ? { ...verbOptions, mutator: undefined }
+      : verbOptions,
+  );
 
 /**
  * Keeps default-export callbacks stable across operations and distinct from the
@@ -607,6 +611,11 @@ export const generateSharedRequestFunction = (
 
   const arrayFormat = override.fetch.arrayFormat;
   const parameters = getOperationParameters({ pathRoute, verb }, context);
+  const dateHeaderMembers = getDateHeaderMembers(parameters, context);
+  const headersExpression =
+    dateHeaderMembers.length > 0
+      ? `headers && { ${['...headers', ...dateHeaderMembers].join(', ')} }`
+      : 'headers';
   const names = (group: { name: string }[]) =>
     group.map((parameter) => parameter.name);
   const delimited = getDelimitedParameters(parameters, context);
@@ -874,7 +883,13 @@ export const generateSharedRequestFunction = (
         ]
       : []),
     ...(accept ? [`accept: '${jsStringLiteralEscape(accept)}'`] : []),
-    ...(headers ? ['headers'] : []),
+    ...(headers
+      ? [
+          headersExpression === 'headers'
+            ? 'headers'
+            : `headers: ${headersExpression}`,
+        ]
+      : []),
     ...(responseType ? [`responseType: '${responseType}'`] : []),
     ...(encodeBodyName ? [`encodeBody: ${encodeBodyName}`] : []),
     // A client-config mutator issues the request itself, so it only gets the

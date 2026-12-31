@@ -50,6 +50,7 @@ import {
   sanitize,
   warnOncePerOutput,
 } from '../utils';
+import { getDateHeaderMembers } from './date-header-params';
 import { getDateOnlyQueryParams } from './date-query-params';
 import { getQueryParamsFormatTypeEncoding } from './date-transform';
 import { getReferencedIdentifiers } from './imports';
@@ -247,7 +248,7 @@ async function buildVerbOption({
     ...(dateOnlyParams.length > 0 ? { dateOnlyParams } : {}),
   };
 
-  const headers = output.headers
+  const headerTypes = output.headers
     ? getQueryParams({
         queryParams: parameters.header,
         operationName: typeName,
@@ -255,6 +256,14 @@ async function buildVerbOption({
         suffix: 'headers',
       })
     : undefined;
+  const dateHeaderMembers = getDateHeaderMembers(
+    parameters.header.map(({ parameter }) => parameter),
+    context,
+  );
+  const headers =
+    headerTypes && dateHeaderMembers.length > 0
+      ? { ...headerTypes, dateHeaderMembers }
+      : headerTypes;
 
   // Reserve only names this operation declares. Renaming a named path
   // parameter also changes the key its callers pass (#5051).
@@ -689,6 +698,15 @@ export async function generateVerbOptions({
       ...override.query,
       mutationInvalidates: combineMutationInvalidates(invalidatesLevels),
     };
+  }
+  // `mergeDeep` concatenates arrays, but the most specific allowlist replaces the others.
+  const queryKeyHeaders = [
+    output.override.query.queryKeyHeaders,
+    ...tagInvalidates.map(({ query }) => query?.queryKeyHeaders),
+    overrideOperation?.query?.queryKeyHeaders,
+  ].findLast((level) => level !== undefined);
+  if (queryKeyHeaders) {
+    override.query = { ...override.query, queryKeyHeaders };
   }
   if (overrideOperation?.zod?.schemaExtension !== undefined) {
     override.zod.schemaExtension = overrideOperation.zod.schemaExtension;

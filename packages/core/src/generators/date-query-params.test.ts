@@ -82,10 +82,13 @@ describe('getDateOnlyQueryParams', () => {
 
 describe('getAxiosParamsMembers', () => {
   const evaluate = (code: string, params: unknown): unknown =>
-    runInNewContext(`(${code.replaceAll('(item: unknown)', '(item)')})`, {
-      params,
-      Date,
-    });
+    runInNewContext(
+      `(${code.replaceAll('(value: unknown)', '(value)').replaceAll(' as unknown)', ')')})`,
+      {
+        params,
+        Date,
+      },
+    );
   const day = new Date('2024-05-06T07:08:09.000Z');
   const params = [
     { name: 'since', isDate: true, isArray: false },
@@ -127,7 +130,7 @@ describe('getAxiosParamsMembers', () => {
       anyOf: [date, { type: 'array', items: { type: 'string' } }],
     });
     // TypeScript rejects `instanceof` on a `string`.
-    expect(getAxiosParamsMembers(either)).toContain('.map((item: unknown) =>');
+    expect(getAxiosParamsMembers(either)).toContain('.map((value: unknown) =>');
   });
 
   it('adds no key for an omitted or a null value', () => {

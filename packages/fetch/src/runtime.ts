@@ -1030,6 +1030,7 @@ export const serializeQuery = (
       return;
     }
     if (Array.isArray(value)) {
+      if (value.length === 0) return;
       const delimiter = meta.pipeDelimited?.includes(key)
         ? '%7C'
         : meta.spaceDelimited?.includes(key)

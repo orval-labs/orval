@@ -194,14 +194,29 @@ describe('resolveObject cache', () => {
     },
   );
 
-  it('reuses a result while the names of the built-ins stay the same', () => {
+  it('reuses a result within one spec', () => {
     const schema: OpenApiSchemaObject = {
       type: 'object',
       properties: { reused: { type: 'string' } },
     };
-    const resolve = (context: ReturnType<typeof contextWith>) =>
+    const context = contextWith(['Pet']);
+    const resolve = () =>
       resolveObject({ schema, propName: 'Reused', context });
 
-    expect(resolve(contextWith(['Pet']))).toBe(resolve(contextWith(['Tag'])));
+    expect(resolve()).toBe(resolve());
+  });
+
+  it('resolves a $ref again for another spec', () => {
+    const resolve = (type: 'object' | ['object', 'null']) =>
+      resolveObject({
+        schema: { $ref: '#/components/schemas/Pet' },
+        propName: 'OwnerPet',
+        context: createTestContextSpec({
+          spec: { components: { schemas: { Pet: { type } } } },
+        }),
+      }).value;
+
+    expect(resolve('object')).toBe('Pet');
+    expect(resolve(['object', 'null'])).toBe('Pet | null');
   });
 });

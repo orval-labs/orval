@@ -71,6 +71,10 @@ interface Api {
   getWithHeaders: (headers?: {
     'X-Text'?: string;
     'X-Count'?: number;
+    'X-Flag'?: boolean;
+    'X-Day'?: Date;
+    'X-At'?: Date;
+    'X-Days'?: Date[];
     'X-List'?: string[];
   }) => Promise<unknown>;
   postWithHeader: (
@@ -191,9 +195,6 @@ const escapedPathCases: WireCase[] = [
   },
 ];
 
-// Left out until the clients agree with the specification: empty arrays with
-// `explode: false` (#5178).
-//
 // The targets are what the clients send on master. The axios client leaves
 // `params` to the Axios instance, which ignores `style` and `explode` (#5007).
 // The fetch client encodes the comma of a `form` value as `%2C` and leaves the
@@ -287,6 +288,11 @@ const queryCases: WireCase[] = [
     },
   },
   {
+    name: 'query: empty form array, explode false (#5178)',
+    call: (api) => api.getCsv({ csv: [] }),
+    expected: '/csv',
+  },
+  {
     name: 'query: pipeDelimited',
     call: (api) => api.search({ tags: ['x', 'y'] }),
     expected: {
@@ -301,6 +307,11 @@ const queryCases: WireCase[] = [
       fetch: '/search?words=p%20q',
       axios: '/search?words%5B%5D=p&words%5B%5D=q',
     },
+  },
+  {
+    name: 'query: empty arrays next to one with items (#5178)',
+    call: (api) => api.search({ ids: ['1'], tags: [], words: [] }),
+    expected: { fetch: '/search?ids=1', axios: '/search?ids%5B%5D=1' },
   },
   {
     name: 'query: three array styles in one request (#4916)',
@@ -516,9 +527,6 @@ const bodyCases: WireCase[] = [
   },
 ];
 
-// Left out: `false`, because the axios client passes it on as a boolean and
-// Axios drops the header (#5182), and `Date` header parameters (#5151).
-//
 // Axios sends an array as one header line per item, which HTTP treats as the
 // same list.
 const headerCases: WireCase[] = [
@@ -533,6 +541,29 @@ const headerCases: WireCase[] = [
     call: (api) => api.getWithHeaders({ 'X-Count': 0 }),
     expected: '/headers',
     headers: { 'x-count': '0' },
+  },
+  {
+    name: 'header: false (#5182)',
+    call: (api) => api.getWithHeaders({ 'X-Flag': false }),
+    expected: '/headers',
+    headers: { 'x-flag': 'false' },
+  },
+  {
+    name: 'header: date-only and date-time (#5151)',
+    call: (api) => api.getWithHeaders({ 'X-Day': instant, 'X-At': instant }),
+    expected: '/headers',
+    headers: { 'x-day': '2024-05-06', 'x-at': '2024-05-06T07:08:09.000Z' },
+  },
+  {
+    name: 'header: date-only array (#5151)',
+    call: (api) => api.getWithHeaders({ 'X-Days': [instant, nextInstant] }),
+    expected: '/headers',
+    headers: {
+      'x-days': {
+        fetch: '2024-05-06,2024-05-07',
+        axios: ['2024-05-06', '2024-05-07'],
+      },
+    },
   },
   {
     name: 'header: array',
