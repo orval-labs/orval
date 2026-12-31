@@ -74,21 +74,24 @@ export function getDateFormats(
   return formats;
 }
 
-function encodeDatePathParameter(
-  param: PathParameter,
+/**
+ * The expression that turns a valid `Date` of the schema into its wire string,
+ * and the name it has for that `Date`. Returns undefined for a schema without
+ * dates, or with several encoders. `items` also looks at array items.
+ */
+export function getDateEncoding(
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
   context: GlobalTypeContext,
-): GetterParam {
-  if (param.formatTypeEncoding || param.originalSchema === undefined) {
-    return param;
-  }
+  options?: { items?: boolean },
+): { name: string; encoded: string } | undefined {
   const { override } = context.output;
-  const formats = getDateFormats(param.originalSchema, context);
+  const formats = getDateFormats(schema, context, options);
   const encoders = new Set<string>();
   for (const format of formats) {
     const encode = getFormatTypeConfig(format, override)?.encode;
     if (encode) encoders.add(encode);
   }
-  if (!formats.size || encoders.size > 1) return param;
+  if (!formats.size || encoders.size > 1) return undefined;
 
   // An encoder of `date` alone would drop the time of a `date-time` member.
   const encoder =
@@ -102,6 +105,20 @@ function encodeDatePathParameter(
   const encoded = encoder
     ? callFormatTypeFunction(encoder, name)
     : `${name}.toISOString()${formats.has('date-time') ? '' : '.slice(0, 10)'}`;
+  return { name, encoded };
+}
+
+function encodeDatePathParameter(
+  param: PathParameter,
+  context: GlobalTypeContext,
+): GetterParam {
+  if (param.formatTypeEncoding || param.originalSchema === undefined) {
+    return param;
+  }
+  const encoding = getDateEncoding(param.originalSchema, context);
+  if (!encoding) return param;
+
+  const { name, encoded } = encoding;
   return {
     ...param,
     formatTypeEncoding: {

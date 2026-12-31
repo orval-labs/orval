@@ -2127,11 +2127,11 @@ describe.each([
   it('formats Date-only headers as YYYY-MM-DD and date-time headers as ISO', () => {
     const code = implementation();
     expect(code).toContain(
-      "'X-Request-Date': ((value: unknown): string => value instanceof globalThis.Date",
+      "'X-Request-Date': ((value: unknown) => (value instanceof globalThis.Date",
     );
     expect(code).toContain('value.toISOString().slice(0, 10)');
     expect(code).toContain(
-      "'X-Request-At': ((value: unknown): string => value instanceof globalThis.Date",
+      "'X-Request-At': ((value: unknown) => (value instanceof globalThis.Date",
     );
     expect(code).toContain('value.toISOString()');
   });
@@ -2162,7 +2162,7 @@ describe.each([
       },
     ];
     expect(generate(verbOptions, makeOptions(context))).toContain(
-      "'X-Request-Date': ((value: unknown): string => value instanceof globalThis.Date",
+      "'X-Request-Date': ((value: unknown) => (value instanceof globalThis.Date",
     );
   });
 
@@ -2183,6 +2183,33 @@ describe.each([
     };
     expect(implementation(true, headerParameters, context)).toContain(
       'formatDay(value)',
+    );
+  });
+
+  it('stops at a nullable reference to the header schema itself', () => {
+    const context = makeContext(
+      [
+        {
+          name: 'X-Node',
+          in: 'header',
+          schema: { $ref: '#/components/schemas/Node' },
+        },
+      ] as TestParameter[],
+      true,
+    );
+    context.spec.components = {
+      schemas: {
+        Node: {
+          oneOf: [
+            { type: 'string', format: 'date' },
+            { $ref: '#/components/schemas/Node', type: ['string', 'null'] },
+          ],
+        },
+      },
+    } as typeof context.spec.components;
+
+    expect(implementation(true, headerParameters, context)).toContain(
+      '.toISOString().slice(0, 10)',
     );
   });
 
@@ -2220,6 +2247,75 @@ describe.each([
         'X-Request-At': '2024-05-06T15:20:30.123Z',
         'X-Request-Id': 'abc',
       });
+    });
+
+    const send = async (parameters: object[], headers: object) => {
+      const fetch = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(new Response('[]')),
+      );
+      const code = implementation(true, parameters as typeof headerParameters);
+      const request = runInNewContext(`${toCommonJsScript(code)}; listPets`, {
+        exports: {},
+        fetch,
+        Headers,
+        Date,
+        Response,
+      }) as (headers: object) => Promise<unknown>;
+      await request(headers);
+      return fetch.mock.calls[0]?.[1].headers;
+    };
+
+    it('does not send an omitted header with an inherited name', async () => {
+      const schema = { type: 'string', format: 'date' };
+      const parameters = [
+        { name: 'toString', in: 'header', schema },
+        { name: '__proto__', in: 'header', schema },
+      ];
+      const sent = await send(parameters, { 'X-Other': 'a' });
+      expect(Object.entries(sent ?? {})).toEqual([['X-Other', 'a']]);
+      expect(
+        await send(parameters, { toString: new Date('2024-05-06') }),
+      ).toEqual({ toString: '2024-05-06' });
+    });
+
+    it('type-checks an inherited name and an array next to a date', () => {
+      const date = { type: 'string', format: 'date' };
+      const code = implementation(true, [
+        { name: 'toString', in: 'header', schema: date },
+        {
+          name: 'X-Either',
+          in: 'header',
+          schema: {
+            anyOf: [date, { type: 'array', items: { type: 'string' } }],
+          },
+        },
+      ] as unknown as typeof headerParameters).replaceAll(
+        headersType,
+        'PetHeaders',
+      );
+      expect(
+        typeCheckFiles(
+          {
+            '/client.ts': `type Pet = { id: number };\ntype PetHeaders = { toString?: Date; 'X-Either'?: Date | string[] };\n${code}`,
+          },
+          ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+        ),
+      ).toEqual([]);
+    });
+
+    it('formats the items of a Date array', async () => {
+      const parameters = [
+        {
+          name: 'X-Days',
+          in: 'header',
+          schema: { type: 'array', items: { type: 'string', format: 'date' } },
+        },
+      ];
+      const day = new Date('2024-05-06T15:20:30.123Z');
+      expect(await send(parameters, { 'X-Days': [day, day] })).toEqual({
+        'X-Days': ['2024-05-06', '2024-05-06'],
+      });
+      expect(await send(parameters, {})).toEqual({});
     });
 
     it('sends an invalid Date header as Invalid Date', async () => {

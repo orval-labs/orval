@@ -5,11 +5,27 @@ import type {
   ContextSpec,
   GetterParameters,
   GetterQueryParam,
+  OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '../types';
 import { isInlineSchema, jsStringLiteralEscape } from '../utils';
 import { getDateFormats } from './path-parameters';
 import { getStandardSchemaLibrary } from './runtime-validation';
+
+/** Whether a composition or a type union of the schema can hold an array. */
+export function canHoldArray(
+  member: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+): boolean {
+  const schema = isInlineSchema(member)
+    ? member
+    : resolveRef<OpenApiSchemaObject>(member, context).schema;
+  return (
+    typeof schema !== 'boolean' &&
+    (!!(schema.allOf ?? schema.oneOf ?? schema.anyOf) ||
+      [schema.type].flat().includes('array'))
+  );
+}
 
 /**
  * The query parameters whose every `Date` has `format: date`. One with its own
@@ -31,16 +47,14 @@ export function getDateOnlyQueryParams(
     const formats = getDateFormats(parameter.schema, context, { items: true });
     if (formats.size !== 1 || !formats.has('date')) return [];
 
-    const schema = isInlineSchema(parameter.schema)
-      ? parameter.schema
-      : resolveRef<OpenApiSchemaObject>(parameter.schema, context).schema;
-    // A composition or a type union can take both a date and an array of dates.
-    const canBeArray =
-      typeof schema !== 'boolean' &&
-      (!!(schema.allOf ?? schema.oneOf ?? schema.anyOf) ||
-        [schema.type].flat().includes('array'));
     const isDate = getDateFormats(parameter.schema, context).size > 0;
-    return [{ name: parameter.name, isDate, isArray: !isDate || canBeArray }];
+    return [
+      {
+        name: parameter.name,
+        isDate,
+        isArray: !isDate || canHoldArray(parameter.schema, context),
+      },
+    ];
   });
 }
 
