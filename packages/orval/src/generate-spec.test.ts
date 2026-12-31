@@ -1961,6 +1961,75 @@ describe('generateSpec - per-operation mutators', () => {
     },
   );
 
+  it.each([
+    ['fetch', './src/fallback.ts'],
+    ['fetch', '@/fallback'],
+    ['axios-functions', './src/fallback.ts'],
+    ['axios-functions', '@/fallback'],
+  ] as const)(
+    'replaces the whole global mutator with a tag or operation mutator (%s, %s)',
+    async (client, globalPath) => {
+      const workspace = await createTempWorkspace();
+      try {
+        await outputFile(
+          path.join(workspace, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: { paths: { '@/*': ['./src/*'] } },
+          }),
+        );
+        await outputFile(
+          path.join(workspace, 'src/fallback.ts'),
+          `export const fallback = (url: string) => url;`,
+        );
+        await outputFile(
+          path.join(workspace, 'tagged.ts'),
+          `export default (url: string) => url;`,
+        );
+        await outputFile(
+          path.join(workspace, 'explicit.ts'),
+          `export const explicit = (url: string) => url;`,
+        );
+        const options = await normalizeOptions(
+          {
+            input: { target: spec },
+            output: {
+              target: './endpoints.ts',
+              client,
+              override: {
+                mutator: { path: globalPath, name: 'fallback' },
+                tags: { special: { mutator: './tagged.ts' } },
+                operations: {
+                  explicitFile: {
+                    mutator: { path: './explicit.ts', name: 'explicit' },
+                  },
+                },
+              },
+            },
+          },
+          workspace,
+        );
+
+        await generateSpec(workspace, options);
+        const generated = await fs.promises.readFile(
+          path.join(workspace, 'endpoints.ts'),
+          'utf8',
+        );
+
+        expect(generated).toContain(
+          `import { fallback } from '${globalPath.replace('.ts', '')}';`,
+        );
+        expect(generated).toContain(
+          `import taggedFileMutator from './tagged';`,
+        );
+        expect(generated).toContain(`import { explicit } from './explicit';`);
+        expect(generated).toMatch(/return taggedFileMutator[<(]/);
+        expect(generated).toMatch(/return explicit[<(]/);
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.each(['axios', 'axios-functions', 'angular'] as const)(
     'uses the selected mutator for %s when the fetch runtime style is shared',
     async (client) => {
@@ -3239,7 +3308,7 @@ describe('generateSpec - generateReusableSchemas recursive ($ref to self)', () =
       );
       // ...and the schema const is pinned to it (the fix for TS7022).
       expect(content).toContain(
-        'export const JsonValue: zod.ZodType<JsonValue> = zod.union(',
+        'export const JsonValue: zod.ZodType<JsonValue, JsonValueInput> = zod.union(',
       );
       // The self-reference is a plain lazy (the const annotation breaks the
       // self-inference cycle, so no callback annotation is needed).
@@ -3332,7 +3401,7 @@ describe('generateSpec - generateReusableSchemas recursive ($ref to self)', () =
 
       // Both component schemas are emitted inline...
       expect(content).toContain(
-        'export const Tree: zod.ZodType<Tree> = zod.object(',
+        'export const Tree: zod.ZodType<Tree, TreeInput> = zod.object(',
       );
       expect(content).toContain('export const RelationType = zod.enum(');
       // ...and the recursive type references the inline RelationType through
@@ -4554,7 +4623,7 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
           [
             'fallbackResponse',
             'FallbackResponse',
-            'union([zod.instanceof(Blob),zod.undefined().transform(',
+            'union([zod.undefined().transform(',
           ],
           ['dataBody', 'DataBody', binary ? 'instanceof(Blob)' : 'unknown()'],
         ]) {

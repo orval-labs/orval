@@ -229,6 +229,7 @@ export function resolveObject({
     useReadonlyArrays: context.output.override.useReadonlyArrays,
     formDataContext,
     dynamicScope: context.dynamicScope,
+    optionalAcceptsUndefined: context.optionalAcceptsUndefined,
     // The components of the spec decide these, and the key has no spec.
     globalTypeNames: getGlobalTypeNames(context),
   });

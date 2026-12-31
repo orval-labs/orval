@@ -262,6 +262,114 @@ describe('generateVerbsOptions', () => {
     expect(overriddenOp.override.requestOptions).toEqual({ timeout: 3000 });
   });
 
+  it.each([
+    {
+      levels: 'global and tag',
+      global: { Accept: 'global' },
+      tag: { accept: 'tag' },
+      operation: undefined,
+      expected: { accept: 'tag' },
+    },
+    {
+      levels: 'tag and operation',
+      global: undefined,
+      tag: { accept: 'tag' },
+      operation: { ACCEPT: 'operation' },
+      expected: { ACCEPT: 'operation' },
+    },
+    {
+      levels: 'global and operation',
+      global: { Accept: 'global' },
+      tag: undefined,
+      operation: { accept: 'operation' },
+      expected: { accept: 'operation' },
+    },
+    {
+      levels: 'all levels, with the global spelling at the operation',
+      global: { Accept: 'global' },
+      tag: { accept: 'tag' },
+      operation: { Accept: 'operation' },
+      expected: { Accept: 'operation' },
+    },
+  ])(
+    'replaces a request header in any letter case across levels ($levels)',
+    async ({ global, tag, operation, expected }) => {
+      const [{ override }] = await runVerbsOptions({
+        verbs: {
+          get: {
+            operationId: 'listPets',
+            tags: ['pets'],
+            responses: { 200: { description: 'OK' } },
+          },
+        },
+        override: {
+          requestOptions: { headers: { 'X-Global': '1', ...global } },
+          tags: {
+            pets: { requestOptions: { headers: { 'X-Tag': '2', ...tag } } },
+          },
+          operations: {
+            listPets: {
+              requestOptions: { headers: { 'X-Operation': '3', ...operation } },
+            },
+          },
+        },
+      });
+
+      expect(override.requestOptions).toEqual({
+        headers: {
+          'X-Global': '1',
+          'X-Tag': '2',
+          'X-Operation': '3',
+          ...expected,
+        },
+      });
+    },
+  );
+
+  it.each([
+    {
+      name: 'takes the whole value of the most specific level for a name in two spellings',
+      global: { Accept: ['a'] },
+      tag: { accept: ['b'] },
+      operation: { Accept: ['c'] },
+      expected: { Accept: ['c'] },
+    },
+    {
+      name: 'keeps the last of two spellings inside one level',
+      global: { Accept: 'first', accept: 'last' },
+      tag: {},
+      operation: {},
+      expected: { accept: 'last' },
+    },
+    {
+      name: 'leaves the merged headers as they are without a second spelling',
+      global: { 'X-B': 'b', 'X-List': ['a'] },
+      tag: { 'X-A': 'a', 'X-List': ['b'] },
+      operation: { 'X-B': 'operation' },
+      expected: { 'X-B': 'operation', 'X-List': ['a', 'b'], 'X-A': 'a' },
+    },
+  ])('$name', async ({ global, tag, operation, expected }) => {
+    const [{ override }] = await runVerbsOptions({
+      verbs: {
+        get: {
+          operationId: 'listPets',
+          tags: ['pets'],
+          responses: { 200: { description: 'OK' } },
+        },
+      },
+      override: {
+        requestOptions: { headers: global },
+        tags: { pets: { requestOptions: { headers: tag } } },
+        operations: { listPets: { requestOptions: { headers: operation } } },
+      },
+    });
+
+    // Compared as text, because the order of the headers is part of the output.
+    expect(JSON.stringify(override.requestOptions)).toBe(
+      JSON.stringify({ headers: expected }),
+    );
+  });
+
   it('renames only the targeted operation via operationName', async () => {
     const result = await runVerbsOptions({
       verbs: {

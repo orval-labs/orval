@@ -330,6 +330,24 @@ function formatDefaultValue(value: unknown): string {
   return stringify(value) ?? 'null';
 }
 
+/**
+ * Formats a default that is emitted inline, spreading every object. An inline
+ * literal is checked for excess properties, which a spread is exempt from,
+ * while its literal values still get their contextual type.
+ */
+function formatSpreadDefault(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => formatSpreadDefault(item)).join(', ')}]`;
+  }
+  if (!isObject(value)) return formatDefaultValue(value);
+  const entries = Object.entries(value).map(([key, entry]) => {
+    // A plain `__proto__` key would set the prototype of the literal.
+    const safeKey = key === '__proto__' ? '["__proto__"]' : JSON.stringify(key);
+    return `${safeKey}: ${isString(entry) ? stringify(entry) : formatSpreadDefault(entry)}`;
+  });
+  return entries.length === 0 ? '{}' : `{ ...{ ${entries.join(', ')} } }`;
+}
+
 export interface ZodValidationSchemaDefinition {
   functions: [string, unknown][];
   consts: string[];
@@ -3098,6 +3116,19 @@ export const generateZodValidationSchemaDefinition = (
           schema.items.type === 'object' ||
           '$ref' in schema.items ||
           needsInlineDefault(schema.items));
+      // Items that hold objects without being a plain `type: 'object'`. A
+      // dated default already narrows its literals, so it can stay hoisted.
+      const hasComposedObjectItems =
+        !hasEnumOrObjectItems &&
+        !datedDefault &&
+        schema.items &&
+        typeof schema.items === 'object' &&
+        ((Array.isArray(schema.items.type) &&
+          schema.items.type.includes('object')) ||
+          'properties' in schema.items ||
+          'allOf' in schema.items ||
+          'oneOf' in schema.items ||
+          'anyOf' in schema.items);
       const isArrayWithEnumItems =
         Array.isArray(schema.default) &&
         typeList.includes('array') &&
@@ -3108,11 +3139,17 @@ export const generateZodValidationSchemaDefinition = (
       const isArrayWithObjectItems =
         Array.isArray(schema.default) &&
         typeList.includes('array') &&
-        hasEnumOrObjectItems &&
+        (hasEnumOrObjectItems || hasComposedObjectItems) &&
         schema.default.length > 0;
 
       if (isArrayWithEnumItems || isArrayWithObjectItems) {
-        defaultVarName = defaultValue;
+        // Keep literal values and keys out of the reference-sentinel rewrite.
+        defaultVarName = hasComposedObjectItems
+          ? formatSpreadDefault(schema.default).replaceAll(
+              '__REF_',
+              '\\u005f_REF_',
+            )
+          : defaultValue;
         defaultValue = undefined;
       }
 
@@ -3135,16 +3172,27 @@ export const generateZodValidationSchemaDefinition = (
 
   const pushDefault = () => {
     if (!hasDefault) return;
+    const blobTypeName = getGlobalTypeNames(context).blob;
+    const first = functions.at(0);
+    const isBinaryDefaultMismatch =
+      (first?.[0] === 'instanceof' && first[1] === blobTypeName) ||
+      (first !== undefined &&
+        isUnionFunction(first[0]) &&
+        isString(schema.default) &&
+        hasBinaryMember(
+          first[1] as ZodValidationSchemaDefinition[],
+          blobTypeName,
+        ) &&
+        !(first[1] as ZodValidationSchemaDefinition[]).some(
+          acceptsStringDefinition,
+        ));
     // A JSON default cannot be a Blob. Apply it only to a missing input,
-    // keeping the file check intact for values that were supplied.
-    if (
-      functions[0]?.[0] === 'instanceof' &&
-      functions[0][1] === getGlobalTypeNames(context).blob
-    ) {
+    // keeping the file check intact for values that were supplied. It goes
+    // first, as the schema itself may accept `undefined`.
+    if (isBinaryDefaultMismatch) {
       functions.splice(0, functions.length, [
         'anyOf',
         [
-          { functions: functions.slice(), consts: [] },
           {
             functions: [
               ['undefined', undefined],
@@ -3152,6 +3200,7 @@ export const generateZodValidationSchemaDefinition = (
             ],
             consts: [],
           },
+          { functions: functions.slice(), consts: [] },
         ],
       ]);
       return;
@@ -4384,6 +4433,44 @@ const acceptedValues = ({
       accepted.other ||
       rest.some(([name]) => name === 'nullable' || name === 'nullish'),
   };
+};
+
+const hasBinaryMember = (
+  definitions: ZodValidationSchemaDefinition[],
+  blobTypeName: string,
+): boolean =>
+  definitions.some(({ functions }) => {
+    const first = functions.at(0);
+    if (!first) return false;
+    const [fn, args] = first;
+    if (fn === 'instanceof' && args === blobTypeName) return true;
+    return (
+      isUnionFunction(fn) &&
+      hasBinaryMember(args as ZodValidationSchemaDefinition[], blobTypeName)
+    );
+  });
+
+const acceptsStringDefinition = ({
+  functions,
+}: ZodValidationSchemaDefinition): boolean => {
+  if (functions.length === 0) return true;
+  const [fn, args] = functions[0];
+  if (fn === 'allOf') {
+    return (args as ZodValidationSchemaDefinition[]).every(
+      acceptsStringDefinition,
+    );
+  }
+  if (isUnionFunction(fn)) {
+    return (args as ZodValidationSchemaDefinition[]).some(
+      acceptsStringDefinition,
+    );
+  }
+  return !(
+    fn === 'instanceof' ||
+    fn === 'date' ||
+    NON_STRING_FUNCTIONS.has(fn) ||
+    (fn === 'literal' && !isString(args))
+  );
 };
 
 // How hono reads a query parameter declared with `content` from the raw query

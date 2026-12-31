@@ -647,6 +647,56 @@ describe('header parameters', () => {
     expect(implementation).not.toContain('version: number = 1');
   });
 
+  it('passes the path params as one object with useNamedParameters', async () => {
+    const params = [
+      { name: 'ownerId', definition: 'ownerId: number' },
+      { name: 'petId', definition: 'petId: string' },
+    ].map((param) => ({
+      ...param,
+      implementation: param.definition,
+      default: undefined,
+      required: true,
+      imports: [],
+    }));
+    const getPet = createTestGeneratorVerbOptions({
+      verb: 'get',
+      operationName: 'getPet',
+      typeName: 'getPet',
+      override: { fetch: { includeHttpResponseReturnType: true } },
+      route: '/owners/${ownerId}/pets/${petId}',
+      pathRoute: '/owners/{owner-id}/pets/{petId}',
+      params,
+      props: [
+        {
+          type: GetterPropType.NAMED_PATH_PARAMS,
+          name: 'pathParams',
+          definition: 'pathParams: GetPetPathParameters',
+          implementation: '{ ownerId, petId }: GetPetPathParameters',
+          default: undefined,
+          destructured: '{ ownerId, petId }',
+          required: true,
+          schema: { name: 'GetPetPathParameters', model: '', imports: [] },
+        },
+      ],
+    });
+
+    const { implementation } = await generateMcp(
+      getPet,
+      {
+        route: getPet.route,
+        pathRoute: getPet.pathRoute,
+        override: headerContext.output.override,
+        context: headerContext,
+        output: headerContext.output.target,
+      },
+      'mcp',
+    );
+
+    expect(implementation).toContain(
+      "await getPet({ ownerId: args.pathParams['owner-id'], petId: args.pathParams.petId }, options);",
+    );
+  });
+
   it('keeps the full path param type when it contains colons or no space', async () => {
     const filterParam = {
       name: 'filter',

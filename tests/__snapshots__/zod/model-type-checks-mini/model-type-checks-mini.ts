@@ -42,7 +42,13 @@ export type Item = {
   children: Item[];
 };
 
-export const Item: zod.ZodMiniType<Item> = /*#__PURE__*/ zod.object({
+export type ItemInput = {
+  name: string;
+  readonly tags: readonly string[];
+  children: ItemInput[];
+};
+
+export const Item: zod.ZodMiniType<Item, ItemInput> = /*#__PURE__*/ zod.object({
   name: /*#__PURE__*/ zod.string(),
   tags: /*#__PURE__*/ zod.array(/*#__PURE__*/ zod.string()),
   children: /*#__PURE__*/ zod.array(/*#__PURE__*/ zod.lazy(() => Item)),
@@ -84,7 +90,9 @@ export type PointOutput = zod.output<typeof Point>;
 
 export type Tree = { [key: string]: Tree };
 
-export const Tree: zod.ZodMiniType<Tree> = /*#__PURE__*/ zod.record(
+export type TreeInput = { [key: string]: TreeInput };
+
+export const Tree: zod.ZodMiniType<Tree, TreeInput> = /*#__PURE__*/ zod.record(
   /*#__PURE__*/ zod.string(),
   /*#__PURE__*/ zod.lazy(() => Tree),
 );

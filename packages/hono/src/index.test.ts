@@ -1253,6 +1253,31 @@ describe('getContext and context file generation', () => {
     );
   });
 
+  it.each([
+    ['an enum value', "'user:read' | 'user:write'"],
+    ['an inline object', '{\n  lat: number;\n  lng: number;\n}'],
+  ])('keeps the colons of %s in a path parameter type', (_, type) => {
+    const context = getContext(
+      createTestGeneratorVerbOptions({
+        operationName: 'getItem',
+        typeName: 'getItem',
+        pathRoute: '/items/{key}',
+        params: [
+          {
+            name: 'key',
+            definition: `key: ${type}`,
+            implementation: `key: ${type}`,
+            default: undefined,
+            required: true,
+            imports: [],
+          },
+        ],
+      }),
+    );
+
+    expect(context).toContain(`in: { param: {\n key: ${type},\n },`);
+  });
+
   it('keeps JSON body required in Context when override.hono.validator is hono', async () => {
     const contextSpec = createTestContextSpec({
       spec: {

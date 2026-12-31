@@ -902,7 +902,7 @@ const buildContext = (
       const param = verbOption.params.find(
         (p) => p.name === camelPathParamName(name),
       );
-      const definition = param?.definition.split(':')[1];
+      const definition = param?.definition.replace(/^[^:]+:/, '');
       const required = param?.required ?? false;
       // The key must be the same name the emitted route uses (`:name`), which
       // is the sanitized spec name — that is the key Hono's runtime exposes.

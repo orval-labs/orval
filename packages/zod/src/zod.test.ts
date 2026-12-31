@@ -3665,6 +3665,113 @@ describe('generateZodValidationSchemaDefinition`', () => {
       expect(parsed.consts).toContain('plainObjectDefault =');
       expect(parsed.zod).toContain('.default(plainObjectDefault)');
     });
+
+    it.each([
+      [
+        'allOf',
+        {
+          allOf: [
+            {
+              type: 'object',
+              properties: {
+                kind: { type: 'string', enum: ['leaf', 'branch'] },
+              },
+            },
+          ],
+        },
+      ],
+      [
+        'oneOf',
+        {
+          oneOf: [
+            {
+              type: 'object',
+              properties: {
+                kind: { type: 'string', enum: ['leaf', 'branch'] },
+              },
+            },
+            {
+              type: 'object',
+              properties: { value: { type: 'integer' } },
+            },
+          ],
+        },
+      ],
+      [
+        'anyOf',
+        {
+          anyOf: [
+            {
+              type: 'object',
+              properties: {
+                kind: { type: 'string', enum: ['leaf', 'branch'] },
+              },
+            },
+            { type: 'null' },
+          ],
+        },
+      ],
+      [
+        'nullable object (type array)',
+        {
+          type: ['object', 'null'],
+          properties: {
+            kind: { type: 'string', enum: ['leaf', 'branch'] },
+          },
+        },
+      ],
+      [
+        'typeless object',
+        {
+          properties: {
+            kind: { type: 'string', enum: ['leaf', 'branch'] },
+          },
+        },
+      ],
+    ])(
+      'keeps array defaults inline for %s items containing an enum (#5122)',
+      (_label, items) => {
+        const parsed = parseDefault(
+          {
+            type: 'array',
+            items,
+            default: [{ kind: 'leaf' }],
+          },
+          'enumArrayItems',
+        );
+
+        expect(parsed.zod).toContain('.default([{ ...{ "kind": \'leaf\' } }])');
+        expect(parsed.consts).not.toContain('enumArrayItemsDefault =');
+      },
+    );
+
+    it('spreads inline objects at every depth so extra keys compile (#5122)', () => {
+      const parsed = parseDefault(
+        {
+          type: 'array',
+          items: { properties: { nested: { type: 'object' } } },
+          default: [{ nested: { list: [{ extra: 1 }] }, 'x-y': null }, {}],
+        },
+        'extraKeys',
+      );
+
+      expect(parsed.zod).toContain(
+        '.default([{ ...{ "nested": { ...{ "list": [{ ...{ "extra": 1 } }] } }, "x-y": null } }, {}])',
+      );
+    });
+
+    it('keeps plain object items without a spread', () => {
+      const parsed = parseDefault(
+        {
+          type: 'array',
+          items: { type: 'object', properties: { name: { type: 'string' } } },
+          default: [{ name: 'a' }],
+        },
+        'plainItems',
+      );
+
+      expect(parsed.zod).toContain(".default([{ name: 'a', }])");
+    });
   });
 
   describe('default value template-literal injection', () => {

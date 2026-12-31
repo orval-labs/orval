@@ -77,14 +77,16 @@ export class Issue3705AngularQueryObjectSerializationStyleExplodeService {
     params?: SearchCatalogParams,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const filteredParams = customParamsSerializer(
-      Object.fromEntries(
-        Object.entries({
-          ...params,
-          ...paramsToObject(options?.params),
-        }).filter(([, value]) => value != null),
-      ),
-    );
+    const filteredParams = params
+      ? customParamsSerializer(
+          Object.fromEntries(
+            Object.entries({
+              ...params,
+              ...paramsToObject(options?.params),
+            }).filter(([, value]) => value != null),
+          ) as any,
+        )
+      : undefined;
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/catalog-items`, {
@@ -125,14 +127,16 @@ export class Issue3705AngularQueryObjectSerializationStyleExplodeService {
     params?: SearchCatalogCommaParams,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const filteredParams = customParamsSerializer(
-      Object.fromEntries(
-        Object.entries({
-          ...params,
-          ...paramsToObject(options?.params),
-        }).filter(([, value]) => value != null),
-      ),
-    );
+    const filteredParams = params
+      ? customParamsSerializer(
+          Object.fromEntries(
+            Object.entries({
+              ...params,
+              ...paramsToObject(options?.params),
+            }).filter(([, value]) => value != null),
+          ) as any,
+        )
+      : undefined;
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/catalog-items/comma`, {
@@ -173,14 +177,16 @@ export class Issue3705AngularQueryObjectSerializationStyleExplodeService {
     params?: SearchCatalogDeepObjectParams,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const filteredParams = customParamsSerializer(
-      Object.fromEntries(
-        Object.entries({
-          ...params,
-          ...paramsToObject(options?.params),
-        }).filter(([, value]) => value != null),
-      ),
-    );
+    const filteredParams = params
+      ? customParamsSerializer(
+          Object.fromEntries(
+            Object.entries({
+              ...params,
+              ...paramsToObject(options?.params),
+            }).filter(([, value]) => value != null),
+          ) as any,
+        )
+      : undefined;
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/catalog-items/deep-object`, {

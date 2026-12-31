@@ -56,6 +56,10 @@ import {
 } from '@orval/zod';
 
 import {
+  createRecursiveInputs,
+  type RecursiveInputs,
+} from './recursive-input-types';
+import {
   generateReusableSchemaSet,
   resolveSchemaName,
   resolveSchemaNames,
@@ -516,6 +520,8 @@ function generateZodSchemaFileContent(
 interface ExtraImport {
   name: string;
   alias?: string;
+  /** The schema whose file declares `name`, when it is an input type. */
+  owner?: string;
 }
 
 interface RenderedReusableSchemaEntry {
@@ -532,10 +538,80 @@ interface RenderedReusableSchemaEntry {
   extraImports: ExtraImport[];
 }
 
+/**
+ * Generates the TypeScript type of a recursive schema with the model generator,
+ * along with the sub-models it declares and the siblings it imports.
+ */
+function resolveRecursiveType(
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  name: string,
+  context: ContextSpec,
+): { typeBody: string; subModelBlock: string; imports: ExtraImport[] } {
+  const resolved = schema ? resolveValue({ schema, name, context }) : undefined;
+  // A direct self-`$ref` makes `resolveValue` alias the self-import (e.g.
+  // `__Node`, see `getAliasedImports`). Self-imports are dropped below, so
+  // point those aliases back at the type being declared here.
+  let typeBody = resolved ? resolved.value : 'unknown';
+  for (const imp of resolved?.imports ?? []) {
+    if (imp.name !== name || !imp.alias) continue;
+    typeBody = typeBody.replaceAll(
+      new RegExp(
+        String.raw`(?<![\w$])${escapeRegExp(imp.alias)}(?![\w$])`,
+        'g',
+      ),
+      name,
+    );
+  }
+  // The recursive type body is hand-written from `resolved.value`, which
+  // references the implicit sub-models `resolveValue` generates for inline
+  // enums and nested objects (e.g. `<Name>Type`, `<Name>Target`,
+  // `<Name><NestedProp>`). Those live in `resolved.schemas` and MUST be
+  // emitted here or the body references undeclared names (TS2552). The
+  // acyclic branch never hits this — it derives its type via
+  // `zod.input<typeof X>`, so it never names them.
+  // Dedupe by name: `resolveValue` can surface the same sub-model twice
+  // (e.g. an allOf/oneOf branch re-resolving a shared inline shape), and two
+  // `export type X` for one name is a TS2300 duplicate-identifier error. The
+  // model writer dedupes the same way (group-by-name in writers/schemas.ts).
+  const seenSubModels = new Set<string>();
+  const subModels = (resolved?.schemas ?? []).filter((s) => {
+    if (seenSubModels.has(s.name)) return false;
+    seenSubModels.add(s.name);
+    return true;
+  });
+  const subModelBlock = subModels.length
+    ? `${subModels.map((s) => s.model.trimEnd()).join('\n')}\n\n`
+    : '';
+  // Sub-models are declared locally above, so they're never imports.
+  const localNames = new Set(subModels.map((s) => s.name));
+  // Dedupe by local binding name (`alias ?? name`). When `resolveValue`
+  // surfaces the same component twice — e.g. once aliased, once not —
+  // collapsing on the binding key keeps both the file's import list and the
+  // generated TS body internally consistent.
+  const seen = new Set<string>();
+  const extraImports: ExtraImport[] = [];
+  for (const imp of resolved?.imports ?? []) {
+    if (!imp.name || imp.name === name || localNames.has(imp.name)) {
+      continue;
+    }
+    const bindingKey = imp.alias ?? imp.name;
+    if (seen.has(bindingKey)) continue;
+    seen.add(bindingKey);
+    extraImports.push({
+      name: imp.name,
+      ...(imp.alias ? { alias: imp.alias } : {}),
+    });
+  }
+
+  return { typeBody, subModelBlock, imports: extraImports };
+}
+
 function renderReusableSchemaEntry(
   entry: ReusableSchemaEntry,
   context: ContextSpec,
   zodVariant: ZodVariantOption,
+  isZodV4: boolean,
+  inputs: RecursiveInputs,
 ): RenderedReusableSchemaEntry {
   const consts = entry.consts ? `${entry.consts}\n\n` : '';
   // Resolve the lookup key through `getRefInfo` (the same util every other
@@ -562,75 +638,45 @@ function renderReusableSchemaEntry(
         override: { ...context.output.override, useBigInt: false },
       },
     };
-    const resolved = schema
-      ? resolveValue({ schema, name: entry.name, context: typeContext })
-      : undefined;
-    // A direct self-`$ref` makes `resolveValue` alias the self-import (e.g.
-    // `__Node`, see `getAliasedImports`). Self-imports are dropped below, so
-    // point those aliases back at the type being declared here.
-    let typeBody = resolved ? resolved.value : 'unknown';
-    for (const imp of resolved?.imports ?? []) {
-      if (imp.name !== entry.name || !imp.alias) continue;
-      typeBody = typeBody.replaceAll(
-        new RegExp(
-          String.raw`(?<![\w$])${escapeRegExp(imp.alias)}(?![\w$])`,
-          'g',
-        ),
-        entry.name,
-      );
-    }
-    // The recursive type body is hand-written from `resolved.value`, which
-    // references the implicit sub-models `resolveValue` generates for inline
-    // enums and nested objects (e.g. `<Name>Type`, `<Name>Target`,
-    // `<Name><NestedProp>`). Those live in `resolved.schemas` and MUST be
-    // emitted here or the body references undeclared names (TS2552). The
-    // acyclic branch never hits this — it derives its type via
-    // `zod.input<typeof X>`, so it never names them.
-    // Dedupe by name: `resolveValue` can surface the same sub-model twice
-    // (e.g. an allOf/oneOf branch re-resolving a shared inline shape), and two
-    // `export type X` for one name is a TS2300 duplicate-identifier error. The
-    // model writer dedupes the same way (group-by-name in writers/schemas.ts).
-    const seenSubModels = new Set<string>();
-    const subModels = (resolved?.schemas ?? []).filter((s) => {
-      if (seenSubModels.has(s.name)) return false;
-      seenSubModels.add(s.name);
-      return true;
-    });
-    const subModelBlock = subModels.length
-      ? `${subModels.map((s) => s.model.trimEnd()).join('\n')}\n\n`
-      : '';
-    // Sub-models are declared locally above, so they're never imports.
-    const localNames = new Set(subModels.map((s) => s.name));
-    // Dedupe by local binding name (`alias ?? name`). When `resolveValue`
-    // surfaces the same component twice — e.g. once aliased, once not —
-    // collapsing on the binding key keeps both the file's import list and the
-    // generated TS body internally consistent.
-    const seen = new Set<string>();
-    const extraImports: ExtraImport[] = [];
-    for (const imp of resolved?.imports ?? []) {
-      if (!imp.name || imp.name === entry.name || localNames.has(imp.name)) {
-        continue;
-      }
-      const bindingKey = imp.alias ?? imp.name;
-      if (seen.has(bindingKey)) continue;
-      seen.add(bindingKey);
-      extraImports.push({
-        name: imp.name,
-        ...(imp.alias ? { alias: imp.alias } : {}),
-      });
-    }
-
+    const { typeBody, subModelBlock, imports } = resolveRecursiveType(
+      schema,
+      entry.name,
+      typeContext,
+    );
+    const input = inputs.byName.get(entry.name);
+    const inputType =
+      input && resolveRecursiveType(input.schema, input.name, inputs.context);
     return {
       content:
         consts +
         subModelBlock +
+        (inputType?.subModelBlock ?? '') +
         renderZodExport({
           name: entry.name,
           expression: entry.zod,
           variant: zodVariant,
-          recursivePin: { tsBody: typeBody },
+          recursivePin: {
+            tsBody: typeBody,
+            ...(input && inputType
+              ? {
+                  input: {
+                    name: input.name,
+                    tsBody: input.isOptional
+                      ? `${inputType.typeBody} | undefined`
+                      : inputType.typeBody,
+                    isZodV4,
+                  },
+                }
+              : {}),
+          },
         }),
-      extraImports,
+      extraImports: [
+        ...imports,
+        ...(inputType?.imports ?? []).map((imp) => {
+          const owner = inputs.ownerOf.get(imp.name);
+          return owner ? { ...imp, owner } : imp;
+        }),
+      ],
     };
   }
 
@@ -707,28 +753,31 @@ export function buildSiblingImports({
     importsByName.set(name, { name });
   }
   for (const imp of extraImports) {
-    if (resolvesInSameFile(imp.name) || !componentNames.has(imp.name)) {
+    const owner = imp.owner ?? imp.name;
+    if (resolvesInSameFile(owner) || !componentNames.has(owner)) {
       continue;
     }
     importsByName.set(imp.name, imp);
   }
   return [...importsByName.values()]
     .toSorted((a, b) => a.name.localeCompare(b.name))
-    .map(({ name, alias }) => {
-      const importedFile = conventionName(name, namingConvention);
+    .map(({ name, alias, owner = name }) => {
+      const importedFile = conventionName(owner, namingConvention);
       const spec = alias ? `${name} as ${alias}` : name;
       const importPath = schemaOutputPlan
-        ? schemaOutputPlan.importPathFor(entryName, name)
+        ? schemaOutputPlan.importPathFor(entryName, owner)
         : schemaTagMap && currentDir && schemasPath
           ? computeCrossDirImportPath(
               schemasPath,
               currentDir,
-              getSchemaDir(schemaTagMap, name),
+              getSchemaDir(schemaTagMap, owner),
               importedFile,
               importExt,
             )
           : `./${importedFile}${importExt}`;
-      return `import { ${spec} } from '${importPath}';`;
+      // Unlike a schema, an input type has no value under the same name.
+      const keyword = owner === name ? 'import' : 'import type';
+      return `${keyword} { ${spec} } from '${importPath}';`;
     })
     .join('\n');
 }
@@ -1221,6 +1270,12 @@ function generateZodSchemasInlineReusable(
   });
 
   const rewritten = rewriteReusableSchemas(entries);
+  const inputs = createRecursiveInputs(rewritten, context, {
+    isZodV4,
+    strict,
+    coerce,
+    exactOptional: output.override.zod.exactOptional,
+  });
   const refinementImports = rewritten.flatMap((entry) => entry.imports ?? []);
   if (refinementImportsCollector) {
     refinementImportsCollector.push(...refinementImports);
@@ -1231,8 +1286,13 @@ function generateZodSchemasInlineReusable(
   const components = rewritten
     .map(
       (entry) =>
-        renderReusableSchemaEntry(entry, context, output.override.zod.variant)
-          .content,
+        renderReusableSchemaEntry(
+          entry,
+          context,
+          output.override.zod.variant,
+          isZodV4,
+          inputs,
+        ).content,
     )
     .join('\n\n');
   // In split modes (`split` / `tags-split`) the inline schemas are written to
@@ -1489,6 +1549,13 @@ async function writeZodSchemasReusable(
     entries,
     schemaOutputPlan?.canonicalNameByAlias,
   );
+  const inputs = createRecursiveInputs(rewritten, context, {
+    isZodV4,
+    strict,
+    coerce,
+    exactOptional: output.override.zod.exactOptional,
+    canonicalNameByAlias: schemaOutputPlan?.canonicalNameByAlias,
+  });
 
   // Render bodies first so each entry's `extraImports` (names referenced only
   // by the recursive TS type body, e.g. an `AssetRelationType` used as a
@@ -1532,6 +1599,8 @@ async function writeZodSchemasReusable(
       entry,
       context,
       output.override.zod.variant,
+      isZodV4,
+      inputs,
     );
     const refImports = buildSiblingImports({
       usedRefs: entry.usedRefs,
