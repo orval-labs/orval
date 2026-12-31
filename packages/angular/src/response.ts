@@ -59,7 +59,9 @@ export const getTypeNameFromOriginalSchema = (
     return name || fallback;
   }
   const typeValue = (schema as { type?: unknown }).type;
-  const type = Array.isArray(typeValue) ? typeValue[0] : typeValue;
+  const type = Array.isArray(typeValue)
+    ? (typeValue as unknown[])[0]
+    : typeValue;
   switch (type) {
     case 'string':
       return 'string';
