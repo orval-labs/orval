@@ -8,6 +8,7 @@ export * from './mutator';
 export { withMutatorSourceCache } from './mutator-source';
 export * from './options';
 export * from './parameter-definition';
+export * from './path-parameters';
 export * from './runtime-validation';
 export * from './schema-definition';
 export * from './standard-schema-helper';

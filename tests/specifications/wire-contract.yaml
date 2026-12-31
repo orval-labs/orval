@@ -13,6 +13,26 @@ paths:
           schema: { type: string }
       responses:
         '204': { description: No content }
+  /days/{day}:
+    get:
+      operationId: getDay
+      parameters:
+        - name: day
+          in: path
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '204': { description: No content }
+  /events/{at}:
+    get:
+      operationId: getEvent
+      parameters:
+        - name: at
+          in: path
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        '204': { description: No content }
   /scalars:
     get:
       operationId: getScalars

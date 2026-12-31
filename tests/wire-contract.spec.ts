@@ -25,6 +25,8 @@ const TEST_TIMEOUT = 5000;
 /** The operations of `specifications/wire-contract.yaml`, in both clients. */
 interface Api {
   getItem: (id: string) => Promise<unknown>;
+  getDay: (day: Date) => Promise<unknown>;
+  getEvent: (at: Date) => Promise<unknown>;
   getScalars: (params?: {
     q?: string | null;
     flag?: boolean;
@@ -121,6 +123,11 @@ const commonPathCases: WireCase[] = [
     call: (api) => api.getItem('é世'),
     expected: '/items/%C3%A9%E4%B8%96',
   },
+  {
+    name: 'path: date-only',
+    call: (api) => api.getDay(instant),
+    expected: '/days/2024-05-06',
+  },
 ];
 
 // `urlEncodeParameters` is off by default. A path value then goes into the URL
@@ -141,6 +148,11 @@ const pathCases: WireCase[] = [
     name: 'path: pre-encoded space',
     call: (api) => api.getItem('hello%20world'),
     expected: '/items/hello%20world',
+  },
+  {
+    name: 'path: date-time',
+    call: (api) => api.getEvent(instant),
+    expected: '/events/2024-05-06T07:08:09.000Z',
   },
 ];
 
@@ -171,11 +183,15 @@ const escapedPathCases: WireCase[] = [
     call: (api) => api.getItem('a%2Fb'),
     expected: '/items/a%252Fb',
   },
+  {
+    name: 'path: date-time',
+    call: (api) => api.getEvent(instant),
+    expected: '/events/2024-05-06T07%3A08%3A09.000Z',
+  },
 ];
 
-// Left out until the clients agree with the specification: `Date` path
-// parameters and date-only query values (#5177), and empty arrays with
-// `explode: false` (#5178).
+// Left out until the clients agree with the specification: date-only query
+// values (#5177) and empty arrays with `explode: false` (#5178).
 //
 // The targets are what the clients send on master. The axios client leaves
 // `params` to the Axios instance, which ignores `style` and `explode` (#5007).

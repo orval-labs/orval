@@ -1,16 +1,18 @@
 import {
   callFormatTypeFunction,
-  type ContextSpec,
   encodeRouteParameters,
   getFormatTypeConfig,
-  getStandardSchemaLibrary,
-  type GetterParam,
   isDateFormatType,
-  isInlineSchema,
-  type OpenApiReferenceObject,
-  type OpenApiSchemaObject,
-  resolveRef,
-} from '@orval/core';
+} from '../getters';
+import { resolveRef } from '../resolvers/ref';
+import type {
+  ContextSpec,
+  GetterParam,
+  OpenApiReferenceObject,
+  OpenApiSchemaObject,
+} from '../types';
+import { isInlineSchema } from '../utils';
+import { getStandardSchemaLibrary } from './runtime-validation';
 
 // getParams carries the resolved schema alongside the generated declaration.
 type PathParameter = GetterParam & { originalSchema?: OpenApiSchemaObject };
@@ -94,12 +96,13 @@ function encodeDatePathParameter(
   return {
     ...param,
     formatTypeEncoding: {
-      encode: `(${name}: unknown) => ${name} instanceof globalThis.Date && !globalThis.Number.isNaN(${name}.getTime()) ? ${encoded} : String(${name})`,
+      encode: `(${name}: unknown) => ${name} instanceof globalThis.Date && !globalThis.Number.isNaN(${name}.getTime()) ? ${encoded} : globalThis.String(${name})`,
     },
   };
 }
 
-export function encodeFetchRouteParameters(
+/** `encodeRouteParameters` that also sends `Date` values in ISO format. */
+export function encodeDateRouteParameters(
   route: string,
   params: PathParameter[],
   context: ContextSpec,

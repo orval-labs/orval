@@ -6,7 +6,7 @@ import {
   type ClientGeneratorsBuilder,
   type ClientHeaderBuilder,
   type ClientTitleBuilder,
-  encodeRouteParameters,
+  encodeDateRouteParameters,
   generateFormDataAndUrlEncodedFunction,
   generateJsonScalarBody,
   generateMutatorConfig,
@@ -224,11 +224,7 @@ const generateAxiosImplementation = (
   { route: _route, context }: GeneratorOptions,
   isFactoryMode = false,
 ) => {
-  const route = encodeRouteParameters(
-    _route,
-    params,
-    context.output.urlEncodeParameters,
-  );
+  const route = encodeDateRouteParameters(_route, params, context);
 
   const isRequestOptions = override.requestOptions !== false;
   const includeHttpResponseReturnType =

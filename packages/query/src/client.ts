@@ -3,6 +3,7 @@ import {
   camel,
   type ClientHeaderBuilder,
   emitResponseValidation,
+  encodeDateRouteParameters,
   encodeRouteParameters,
   generateFormDataAndUrlEncodedFunction,
   generateJsonScalarBody,
@@ -680,11 +681,7 @@ export const generateAxiosRequestFunction = (
   adapter: FrameworkAdapter,
 ) => {
   const props = adapter.transformProps(_props);
-  const route = encodeRouteParameters(
-    _route,
-    params,
-    context.output.urlEncodeParameters,
-  );
+  const route = encodeDateRouteParameters(_route, params, context);
 
   const unrefStatements = adapter.getRequestUnrefStatements(props);
 

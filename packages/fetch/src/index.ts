@@ -5,6 +5,7 @@ import {
   type ClientGeneratorsBuilder,
   type ClientHeaderBuilder,
   emitResponseValidation,
+  encodeDateRouteParameters,
   generateBodyOptions,
   generateFormDataAndUrlEncodedFunction,
   generateRequestDateSerializer,
@@ -17,6 +18,7 @@ import {
   type GeneratorImport,
   getArrayResponseSchema,
   getArrayFormatParameters,
+  getDateFormats,
   getDeepObjectParameters,
   getDelimitedParameters,
   getFormObjectParameters,
@@ -84,7 +86,6 @@ import {
 } from './http-client-injection-factory';
 import { renameFetchLocals } from './local-names';
 import { createMarker } from './markers';
-import { encodeFetchRouteParameters, getDateFormats } from './path-parameters';
 import {
   getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
@@ -342,7 +343,7 @@ const generateRequestFunctionParts = (
   } = mutator && !isEventStream
     ? { ...specNames, route: specRoute }
     : renameFetchLocals(specNames, specRoute, usesKy);
-  const route = encodeFetchRouteParameters(renamedRoute, params, context);
+  const route = encodeDateRouteParameters(renamedRoute, params, context);
 
   const isRequestOptions = override.requestOptions !== false;
   const isSignalOnlyOptions = !isRequestOptions && signalOnlyOptions;

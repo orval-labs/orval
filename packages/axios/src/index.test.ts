@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm';
+
 import type {
   GeneratorMutator,
   GeneratorVerbOptions,
@@ -7,6 +9,7 @@ import type {
 import {
   GetterPropType,
   getOperationUrlHelperNames,
+  getParams,
   getResponse,
   OutputClient,
 } from '@orval/core';
@@ -138,6 +141,73 @@ const mutator: GeneratorMutator = {
   hasThirdArg: false,
   isHook: false,
 };
+
+describe('Date path parameters', () => {
+  const generate = (
+    format: string,
+    contextOptions: Parameters<typeof createTestContextSpec>[0],
+    verbOptions: Parameters<typeof createTestGeneratorVerbOptions>[0] = {},
+  ) => {
+    const context = createTestContextSpec(contextOptions);
+    const params = getParams({
+      context,
+      output: context.output,
+      pathRoute: '/days/{day}',
+      operationId: 'getDay',
+      pathParams: [
+        {
+          parameter: {
+            name: 'day',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format },
+          },
+          imports: [],
+        },
+      ],
+    });
+    return generateAxios(
+      createVerbOptions({ params, ...verbOptions }),
+      createTestGeneratorOptions({
+        route: '/days/${day}',
+        pathRoute: '/days/{day}',
+        context: contextOptions,
+      }),
+    ).implementation;
+  };
+  /** Evaluates the URL that the request gets for `day`. */
+  const getUrl = (implementation: string, day: unknown): unknown => {
+    const [url] = /`\/days\/.*`/.exec(implementation) ?? [];
+    return runInNewContext(
+      url?.replaceAll('(value: unknown)', '(value)') ?? '',
+      { day, Date },
+    );
+  };
+  const day = new Date('2024-05-06T07:08:09.000Z');
+
+  it.each([
+    ['date', '2024-05-06'],
+    ['date-time', '2024-05-06T07:08:09.000Z'],
+  ])('sends a %s as %s', (format, expected) => {
+    const override = { useDates: true };
+    expect(getUrl(generate(format, { override }), day)).toBe(
+      `/days/${expected}`,
+    );
+    expect(getUrl(generate(format, { override }, { mutator }), day)).toBe(
+      `/days/${expected}`,
+    );
+    expect(
+      getUrl(
+        generate(format, { override, output: { urlEncodeParameters: true } }),
+        day,
+      ),
+    ).toBe(`/days/${encodeURIComponent(expected)}`);
+  });
+
+  it('leaves date strings as they are when useDates is off', () => {
+    expect(generate('date', {})).toContain('`/days/${day}`');
+  });
+});
 
 describe('Axios URL helpers', () => {
   it('uses collision-safe helper names in functions and factory output', async () => {

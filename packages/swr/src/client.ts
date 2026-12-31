@@ -1,6 +1,6 @@
 import {
   type ClientHeaderBuilder,
-  encodeRouteParameters,
+  encodeDateRouteParameters,
   generateFormDataAndUrlEncodedFunction,
   generateJsonScalarBody,
   generateMutatorConfig,
@@ -72,11 +72,7 @@ const generateAxiosRequestFunction = (
   }: GeneratorVerbOptions,
   { route: _route, context }: GeneratorOptions,
 ) => {
-  const route = encodeRouteParameters(
-    _route,
-    params,
-    context.output.urlEncodeParameters,
-  );
+  const route = encodeDateRouteParameters(_route, params, context);
 
   const isRequestOptions = override.requestOptions !== false;
   const isFormData = !override.formData.disabled;
