@@ -4152,7 +4152,7 @@ For full control over serialization (including custom encoding, nested objects, 
 **Type:** `Boolean`
 **Default:** `false`
 
-Only for `client: 'fetch'`; the other clients ignore it. The generated functions take the path parameters, the body as `data`, the query as `params` and the headers as `headers` in one object, followed by `options`.
+Only for `client: 'fetch'` and a custom client function built on it; the other clients ignore it. The generated functions take the path parameters, the body as `data`, the query as `params` and the headers as `headers` in one object, followed by `options`.
 
 ```ts title="orval.config.ts"
 export default defineConfig({

@@ -7,7 +7,6 @@ import {
   GetterPropType,
   type GetterProps,
   getUniqueName,
-  OutputClient,
   pascal,
   stringify,
   toObjectString,
@@ -66,20 +65,33 @@ const getBinding = (key: string, prop: GetterProp, params: GetterParams) => {
 };
 
 /**
+ * Turns `useSingleArgument` off for a client that calls the request functions
+ * itself, as it passes the arguments one after another.
+ */
+export const withSeparateArguments = (
+  verbOptions: GeneratorVerbOptions,
+): GeneratorVerbOptions => {
+  const { override } = verbOptions;
+  if (!override.fetch.useSingleArgument) return verbOptions;
+  return {
+    ...verbOptions,
+    override: {
+      ...override,
+      fetch: { ...override.fetch, useSingleArgument: false },
+    },
+  };
+};
+
+/**
  * The parameters of a request function: one after another, or as one object
- * with `override.fetch.useSingleArgument`. The other clients call the request
- * functions by position, so the object is limited to the plain fetch client.
+ * with `override.fetch.useSingleArgument`.
  */
 export const getRequestParameters = (
   { override, typeName }: Pick<GeneratorVerbOptions, 'override' | 'typeName'>,
   { specProps, props, params }: RequestParametersOptions,
-  { output, reservedSchemaNames }: ContextSpec,
+  { reservedSchemaNames }: ContextSpec,
 ): RequestParameters => {
-  if (
-    !override.fetch.useSingleArgument ||
-    output.client !== OutputClient.FETCH ||
-    props.length === 0
-  ) {
+  if (!override.fetch.useSingleArgument || props.length === 0) {
     const implementation = toObjectString(props, 'implementation');
     return { implementation, definition: implementation, declaration: '' };
   }

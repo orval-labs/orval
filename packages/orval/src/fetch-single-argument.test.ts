@@ -494,18 +494,43 @@ void getDemo().updatePet(variables);
       expect(await read()).not.toContain('Variables');
     });
 
-    it('is ignored by the clients that call the request functions', async () => {
-      const { '/pets/{petId}': petPath } = spec.paths ?? {};
+    it('works with a custom client built on fetch', async () => {
       await generate(
         undefined,
         {},
-        { client: 'react-query' },
-        { ...spec, paths: { '/pets/{petId}': petPath } },
+        { client: ({ fetch }) => ({ ...fetch }), httpClient: 'fetch' },
       );
       const { updatePet } = await load();
-      const { url } = await capture(() => updatePet('1', { name: 'Rex' }));
+      const { url, init } = await capture(() =>
+        updatePet({ petId: '1', data: { name: 'Rex' } }),
+      );
       expect(url).toBe('/pets/1');
+      expect(init?.body).toBe('{"name":"Rex"}');
     });
+
+    // These clients call the request functions with separate arguments.
+    it.each(['react-query', 'swr', 'pinia-colada', 'mcp'] as const)(
+      'is ignored by %s and by a custom client built on it',
+      async (name) => {
+        const { '/pets/{petId}': petPath } = spec.paths ?? {};
+        const clients: OutputOptions['client'][] = [
+          name,
+          (builders) => builders[name],
+        ];
+        for (const client of clients) {
+          await generate(
+            undefined,
+            {},
+            { client, httpClient: 'fetch' },
+            { ...spec, paths: { '/pets/{petId}': petPath } },
+          );
+          const file = name === 'mcp' ? 'http-client.ts' : 'client.ts';
+          expect(await readFile(path.join(workspace, file), 'utf8')).toMatch(
+            /\bupdatePet = (async )?\(\s*petId: string,/,
+          );
+        }
+      },
+    );
   },
 );
 

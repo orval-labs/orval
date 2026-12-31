@@ -2426,7 +2426,7 @@ export interface FetchOptions {
   /**
    * Request functions take the path parameters, `data`, `params` and `headers`
    * as one object before `options`: `updatePet({ petId, data }, options)`.
-   * Applies to `client: 'fetch'` only.
+   * Applies to `client: 'fetch'` and to custom clients built on it.
    *
    * @default false
    */

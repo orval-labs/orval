@@ -3122,7 +3122,7 @@ export default defineConfig({
 **类型：** `Boolean`
 **默认值：** `false`
 
-仅适用于 `client: 'fetch'`，其他客户端会忽略该选项。生成的函数将路径参数、请求体（`data`）、query 参数（`params`）和请求头（`headers`）合并为一个对象传入，其后是 `options`。
+仅适用于 `client: 'fetch'` 和基于它的自定义客户端函数，其他客户端会忽略该选项。生成的函数将路径参数、请求体（`data`）、query 参数（`params`）和请求头（`headers`）合并为一个对象传入，其后是 `options`。
 
 ```ts title="orval.config.ts"
 export default defineConfig({

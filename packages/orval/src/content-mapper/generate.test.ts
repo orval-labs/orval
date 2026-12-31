@@ -311,6 +311,15 @@ describe('generateContentMapperModule with contentMapper.client', () => {
       );
     });
 
+    it('ignores `useSingleArgument`', async () => {
+      const { text } = await generate({
+        client: 'mcp',
+        override: { fetch: { useSingleArgument: true } },
+      });
+
+      expect(text).toBe((await generateMcp()).text);
+    });
+
     it('imports a custom handler relative to the spec', async () => {
       const { text } = await generateMcp({
         handler: { path: './lib/handler.ts', name: 'handle' },

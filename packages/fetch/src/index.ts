@@ -142,7 +142,7 @@ import {
   getRequestBodyEncoding,
   isSharedRuntimeStyle,
 } from './shared-runtime-style';
-import { getRequestParameters } from './single-argument';
+import { getRequestParameters, withSeparateArguments } from './single-argument';
 
 const FETCH_HEADERS_REFERENCE = `${createMarker('fetch-headers')} getHeaders(`;
 const FETCH_SSE_REFERENCE = `${createMarker('fetch-sse')} createEventStream`;
@@ -168,6 +168,7 @@ export {
   isSharedRuntimeStyle,
   normalizeSharedRuntimeVerbOptions,
 } from './shared-runtime-style';
+export { withSeparateArguments } from './single-argument';
 
 const resolveSchemaRef = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -260,13 +261,15 @@ const getRequestOptionsType = (
  * Generates the URL helper function and the fetch request function for a single
  * OpenAPI operation. Handles query-param serialization (explode, arrayFormat,
  * paramsSerializer), request body encoding, response parsing, and optional
- * runtime Zod validation.
+ * runtime Zod validation. For the clients that call the function themselves, so
+ * it always takes separate arguments.
  */
 export const generateRequestFunction = (
-  verbOptions: GeneratorVerbOptions,
+  declaredVerbOptions: GeneratorVerbOptions,
   options: GeneratorOptions,
   requestFunctionOptions: RequestFunctionOptions = {},
 ) => {
+  const verbOptions = withSeparateArguments(declaredVerbOptions);
   if (isSharedRuntimeStyle(options.context.output)) {
     return generateSharedRequestFunction(verbOptions, options);
   }
