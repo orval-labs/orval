@@ -59,31 +59,72 @@ export function getDateOnlyQueryParams(
 }
 
 /**
- * The members of an Axios `params` literal. Axios sends every `Date` as a full
- * instant, so date-only parameters become `YYYY-MM-DD` strings. The keys are
+ * Members that go after `...source` in an object literal and replace the dates
+ * of the property `name` with what the function expression `encode` returns.
+ * Any other value adds no key.
+ *
+ * The check is on an `unknown` value because a parameter with an `enum` has the
+ * type of its strings, on which TypeScript rejects `instanceof`. The keys are
  * computed because a plain `'__proto__'` key would set the prototype.
+ */
+export function getDateMembers({
+  source,
+  name,
+  isDate,
+  isArray,
+  encode,
+  assertedType,
+}: {
+  source: string;
+  name: string;
+  isDate: boolean;
+  isArray: boolean;
+  encode: string;
+  /** Tells TypeScript that no `Date` is left in the property. */
+  assertedType?: string;
+}): string[] {
+  const key = `'${jsStringLiteralEscape(name)}'`;
+  const value = `${source}?.[${key}]`;
+  const assertion = assertedType ? ` as { ${key}: ${assertedType} }` : '';
+  const getMember = (condition: string, encoded: string) =>
+    `...(${condition} ? { [${key}]: ${encoded} } : {})${assertion}`;
+  return [
+    ...(isDate
+      ? [
+          getMember(
+            `(${value} as unknown) instanceof globalThis.Date`,
+            `(${encode})(${value})`,
+          ),
+        ]
+      : []),
+    ...(isArray
+      ? [
+          getMember(
+            `globalThis.Array.isArray(${value})`,
+            `${source}[${key}].map(${encode})`,
+          ),
+        ]
+      : []),
+  ];
+}
+
+/**
+ * The members of an Axios `params` literal. Axios sends every `Date` as a full
+ * instant, so date-only parameters become `YYYY-MM-DD` strings.
  */
 export function getAxiosParamsMembers(
   dateOnlyParams: GetterQueryParam['dateOnlyParams'] = [],
 ): string {
   return [
     '...params',
-    ...dateOnlyParams.flatMap(({ name, isDate, isArray }) => {
-      const key = `'${jsStringLiteralEscape(name)}'`;
-      const value = `params?.[${key}]`;
-      return [
-        ...(isDate
-          ? [
-              `...(${value} instanceof globalThis.Date ? { [${key}]: params[${key}].toISOString().slice(0, 10) } : {})`,
-            ]
-          : []),
-        ...(isArray
-          ? [
-              `...(globalThis.Array.isArray(${value}) ? { [${key}]: params[${key}].map((item: unknown) => item instanceof globalThis.Date ? item.toISOString().slice(0, 10) : item) } : {})`,
-            ]
-          : []),
-      ];
-    }),
+    ...dateOnlyParams.flatMap((param) =>
+      getDateMembers({
+        ...param,
+        source: 'params',
+        encode:
+          '(value: unknown) => value instanceof globalThis.Date ? value.toISOString().slice(0, 10) : value',
+      }),
+    ),
   ].join(', ');
 }
 

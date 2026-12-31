@@ -34,6 +34,7 @@ const send = (
   const script = members
     .join(', ')
     .replaceAll(/\((\w+): unknown\)/g, '($1)')
+    .replaceAll(' as unknown)', ')')
     .replaceAll(/\) as (?:string|\{[^}]*\})/g, ')');
   return runInNewContext(
     `Object.entries({ ${defaults} ...headers, ${script} })`,

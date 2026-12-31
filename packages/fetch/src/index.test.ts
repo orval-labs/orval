@@ -2127,11 +2127,11 @@ describe.each([
   it('formats Date-only headers as YYYY-MM-DD and date-time headers as ISO', () => {
     const code = implementation();
     expect(code).toContain(
-      "headers?.['X-Request-Date'] instanceof globalThis.Date ?",
+      "(headers?.['X-Request-Date'] as unknown) instanceof globalThis.Date ?",
     );
     expect(code).toContain('value.toISOString().slice(0, 10)');
     expect(code).toContain(
-      "headers?.['X-Request-At'] instanceof globalThis.Date ?",
+      "(headers?.['X-Request-At'] as unknown) instanceof globalThis.Date ?",
     );
     expect(code).toContain('value.toISOString()');
   });
@@ -2162,7 +2162,7 @@ describe.each([
       },
     ];
     expect(generate(verbOptions, makeOptions(context))).toContain(
-      "headers?.['X-Request-Date'] instanceof globalThis.Date ?",
+      "(headers?.['X-Request-Date'] as unknown) instanceof globalThis.Date ?",
     );
   });
 
@@ -2278,10 +2278,15 @@ describe.each([
       ).toEqual({ toString: '2024-05-06' });
     });
 
-    it('type-checks an inherited name and an array next to a date', () => {
+    it('type-checks an inherited name, an enum and an array next to a date', () => {
       const date = { type: 'string', format: 'date' };
       const code = implementation(true, [
         { name: 'toString', in: 'header', schema: date },
+        {
+          name: 'X-Enum',
+          in: 'header',
+          schema: { ...date, enum: ['2020-01-01'] },
+        },
         {
           name: 'X-Either',
           in: 'header',
@@ -2296,7 +2301,7 @@ describe.each([
       expect(
         typeCheckFiles(
           {
-            '/client.ts': `type Pet = { id: number };\ntype PetHeaders = { toString?: Date; 'X-Either'?: Date | string[] };\n${code}`,
+            '/client.ts': `type Pet = { id: number };\ntype PetHeaders = { toString?: Date; 'X-Either'?: Date | string[]; 'X-Enum'?: '2020-01-01' };\n${code}`,
           },
           ['lib.es2022.d.ts', 'lib.dom.d.ts'],
         ),
