@@ -24,7 +24,9 @@ import {
   getAngularContentTypeMember,
   getAngularJsonBody,
   getAngularJsonParamsExpression,
+  getAngularArrayQueryParamDelimiters,
   getAngularObjectParamStrategies,
+  hasAngularArrayQueryParamDelimiters,
   getAngularHeadersExpression,
   getArrayResponseSchema,
   getContentTypeExpression,
@@ -366,6 +368,11 @@ export const generateAngularHttpRequestFunction = (
             paramsSerializer,
             paramsFilter,
             queryObjectSerialization: override.angular.queryObjectSerialization,
+          }),
+          arrayDelimiters: getAngularArrayQueryParamDelimiters({
+            queryParams,
+            paramsSerializer,
+            paramsFilter,
           }),
           paramsFilter,
           useSharedHelper: true,
@@ -1268,6 +1275,9 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
       ? qualifyTemplate(
           getAngularFilteredParamsHelperBody({
             hasObjectParams,
+            hasArrayDelimiters: relevantVerbs.some(
+              hasAngularArrayQueryParamDelimiters,
+            ),
             useBigInt: params.output.override.useBigInt,
           }),
           params,

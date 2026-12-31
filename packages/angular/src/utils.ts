@@ -366,6 +366,7 @@ export const buildServiceClassOpen = ({
   hasQueryParams,
   baseUrlFieldInitializer,
   hasObjectParams = false,
+  hasArrayDelimiters = false,
   useBigInt,
   hasObserveOverloads = true,
   observeOptionsTemplate,
@@ -394,6 +395,7 @@ export const buildServiceClassOpen = ({
    * (issue #3705). Only meaningful when `hasQueryParams` is `true`.
    */
   hasObjectParams?: boolean;
+  hasArrayDelimiters?: boolean;
   /** Whether the emitted helper converts `bigint` values. */
   useBigInt?: boolean;
   /**
@@ -427,6 +429,7 @@ export const buildServiceClassOpen = ({
     ? qualify(
         getAngularFilteredParamsHelperBody({
           hasObjectParams,
+          hasArrayDelimiters,
           useBigInt,
           name: filterParamsName,
         }),

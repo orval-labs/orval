@@ -38,7 +38,9 @@ import {
   getAngularContentTypeMember,
   getAngularJsonBody,
   getAngularJsonParamsExpression,
+  getAngularArrayQueryParamDelimiters,
   getAngularObjectParamStrategies,
+  hasAngularArrayQueryParamDelimiters,
   getQueryParamsEncoding,
   getFileInfo,
   getBaseUrlRuntimeImports,
@@ -1183,6 +1185,11 @@ const buildResourceRequest = (
         requiredNullableParamKeys: queryParams?.requiredNullableKeys ?? [],
         preserveRequiredNullables: !!paramsSerializer,
         objectParamStrategies,
+        arrayDelimiters: getAngularArrayQueryParamDelimiters({
+          queryParams,
+          paramsSerializer,
+          paramsFilter,
+        }),
         paramsFilter,
         useSharedHelper: true,
         filterParamsName,
@@ -2472,6 +2479,9 @@ export const generateHttpResourceHeader = ({
     ? `\n${qualifyTemplate(
         getAngularFilteredParamsHelperBody({
           hasObjectParams,
+          hasArrayDelimiters: [...retrievals, ...mutations].some(
+            hasAngularArrayQueryParamDelimiters,
+          ),
           useBigInt: output.override.useBigInt,
           name: headerHelperNames.filterParams,
         }),
@@ -2529,6 +2539,7 @@ ${buildServiceClassOpen({
     ? `private readonly baseUrl = inject(${getBaseUrlTokenName(baseUrlOption.apiId)});`
     : undefined,
   hasObjectParams: mutations.some(hasGatedObjectQueryParamStrategies),
+  hasArrayDelimiters: mutations.some(hasAngularArrayQueryParamDelimiters),
   useBigInt: output.override.useBigInt,
   filterParamsName: headerHelperNames.filterParams,
   paramsToObjectName: headerHelperNames.paramsToObject,
@@ -2724,6 +2735,9 @@ const buildHttpResourceFile = (
     ? `\n${qualifyTemplate(
         getAngularFilteredParamsHelperBody({
           hasObjectParams,
+          hasArrayDelimiters: retrievals.some(
+            hasAngularArrayQueryParamDelimiters,
+          ),
           useBigInt: output.override.useBigInt,
           name: headerHelperNames.filterParams,
         }),
