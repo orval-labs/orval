@@ -1318,3 +1318,109 @@ describe('fetch override compatibility and event streams', () => {
     expect(json.implementation).not.toContain('reconnect');
   });
 });
+
+describe('Accept header', () => {
+  const item = { type: 'object' as const };
+  const generateClient = async (
+    contentTypes: string[],
+    {
+      override = {},
+      ...output
+    }: NonNullable<CreateTestContextSpecOptions['output']> = {},
+  ) => {
+    const acceptContext = createTestContextSpec({
+      spec: {
+        paths: {
+          '/items': {
+            get: {
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: Object.fromEntries(
+                    contentTypes.map((contentType) => [
+                      contentType,
+                      {
+                        schema: contentType.startsWith('text/')
+                          ? { type: 'string' as const }
+                          : item,
+                      },
+                    ]),
+                  ),
+                },
+              },
+            },
+          },
+        },
+      },
+      output: { target: '/project/src/handlers.ts', ...output, override },
+    });
+    const getItem = createTestGeneratorVerbOptions({
+      operationName: 'getItem',
+      typeName: 'getItem',
+      route: '/items',
+      pathRoute: '/items',
+      override: { ...generateAllZodSchemas, ...override },
+      response: {
+        types: {
+          success: contentTypes.map((contentType) => ({
+            key: '200',
+            contentType,
+          })),
+        },
+      },
+    });
+    const files = await generateExtraFiles(
+      { getItem },
+      acceptContext.output,
+      acceptContext,
+    );
+    const contentOf = (name: string) =>
+      files.find((file) => file.path.endsWith(name))?.content ?? '';
+    return {
+      client: contentOf('http-client.ts'),
+      server: contentOf('mcp-server.ts'),
+    };
+  };
+
+  it.each([
+    [['text/plain', 'application/json'], 'application/json'],
+    [['application/json', 'application/xml'], 'application/json'],
+    [['text/plain', 'application/vnd.api+json'], 'application/vnd.api+json'],
+    [['text/plain', 'application/a`${b}+json'], 'application/a\\`\\${b}+json'],
+  ])(
+    'names the media type of the output schema for %j',
+    async (types, sent) => {
+      const { client, server } = await generateClient(types);
+      expect(server).toContain('outputSchema: ');
+      expect(client).toContain(`{ 'Accept': \`${sent}\` }`);
+    },
+  );
+
+  it('is not sent for a single media type', async () => {
+    const { client, server } = await generateClient(['application/json']);
+    expect(server).toContain('outputSchema: ');
+    expect(client).not.toMatch(/accept/i);
+  });
+
+  it('is not sent without an output schema', async () => {
+    const { client, server } = await generateClient([
+      'application/json',
+      'application/x-ndjson',
+    ]);
+    expect(server).not.toContain('outputSchema: ');
+    expect(client).not.toMatch(/accept/i);
+  });
+
+  it('is not sent for a custom handler when the success can stream', async () => {
+    const { client, server } = await generateClient(
+      ['application/x-ndjson', 'application/json'],
+      {
+        override: {
+          mcp: { handler: { path: '/project/handler.ts', default: false } },
+        },
+      },
+    );
+    expect(server).toContain('outputSchema: ');
+    expect(client).not.toMatch(/accept/i);
+  });
+});

@@ -125,6 +125,7 @@ export const queryPetReport = async (
     method: 'QUERY',
     headers: getHeaders(
       { 'Content-Type': 'application/json' },
+      { Accept: `application/json` },
       options?.headers,
     ),
     body: JSON.stringify(petFilter),

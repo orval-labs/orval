@@ -50,6 +50,7 @@ import {
 import {
   generateZodSections,
   getDecodeAllOfHelper,
+  getMixedResponseMediaType,
   getZodImportSource,
   hasResponseSchema,
   isObjectResponseSchema,
@@ -179,6 +180,53 @@ const hasOutputSchema = (
   (!!context.output.override.mcp.handler ||
     !canStreamSuccess(verbOption, context)) &&
   hasResponseSchema(verbOption, context);
+
+/**
+ * `outputSchema` describes one media type, so a success response that declares
+ * others needs an `Accept` header, or the server may answer with one of those.
+ * As a header of `override.requestOptions` it is the default that the header
+ * parameters and the options of the caller replace. A custom handler of an
+ * operation that can stream chooses the media type itself.
+ */
+const withAcceptHeader = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+): GeneratorVerbOptions => {
+  const { override } = verbOption;
+  const mediaType =
+    hasOutputSchema(verbOption, context) &&
+    !canStreamSuccess(verbOption, context)
+      ? getMixedResponseMediaType(verbOption, context)
+      : undefined;
+  const requestOptions = isObject(override.requestOptions)
+    ? override.requestOptions
+    : {};
+  const headers = isObject(requestOptions.headers)
+    ? requestOptions.headers
+    : {};
+  if (
+    !mediaType ||
+    Object.keys(headers).some((name) => name.toLowerCase() === 'accept')
+  ) {
+    return verbOption;
+  }
+
+  // The client writes these values into a template literal.
+  const accept = jsStringLiteralEscape(mediaType).replaceAll(
+    /`|\$\{/g,
+    String.raw`\$&`,
+  );
+  return {
+    ...verbOption,
+    override: {
+      ...override,
+      requestOptions: {
+        ...requestOptions,
+        headers: { Accept: accept, ...headers },
+      },
+    },
+  };
+};
 
 /**
  * How a handler calls the client and reads the response `res`: the text of a
@@ -662,7 +710,12 @@ const generateSingleModuleOperation: ClientBuilder = async (
   const { context, override } = options;
   const { output } = context;
   const [client, schemas] = await Promise.all([
-    generateFetchClient(verbOptions, options, outputClient, output),
+    generateFetchClient(
+      withAcceptHeader(verbOptions, context),
+      options,
+      outputClient,
+      output,
+    ),
     generateToolSchemas(verbOptions, output, context),
   ]);
 
@@ -1154,7 +1207,12 @@ const generateHttpClientFiles = async (
         output: output.target,
       };
 
-      return generateFetchClient(verbOption, options, output.client, output);
+      return generateFetchClient(
+        withAcceptHeader(verbOption, context),
+        options,
+        output.client,
+        output,
+      );
     }),
   );
 

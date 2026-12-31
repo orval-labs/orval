@@ -245,6 +245,7 @@ export const findPetsByStatus = async (
   const res = await fetch(getFindPetsByStatusUrl(params), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -333,6 +334,7 @@ export const findPetsByTags = async (
   const res = await fetch(getFindPetsByTagsUrl(params), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -410,6 +412,7 @@ export const getPetById = async (
   const res = await fetch(getGetPetByIdUrl(petId), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -497,6 +500,7 @@ export const updatePetWithForm = async (
   const res = await fetch(getUpdatePetWithFormUrl(petId, params), {
     ...options,
     method: 'POST',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -677,6 +681,7 @@ export const getOrderById = async (
   const res = await fetch(getGetOrderByIdUrl(orderId), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -822,6 +827,7 @@ export const loginUser = async (
   const res = await fetch(getLoginUserUrl(params), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -946,6 +952,7 @@ export const getUserByName = async (
   const res = await fetch(getGetUserByNameUrl(username), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
