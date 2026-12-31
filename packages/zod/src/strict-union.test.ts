@@ -1386,6 +1386,46 @@ describe.each(targets)('review regression coverage (%s)', (target) => {
     }
   });
 
+  it('keeps nested composition refinements after the merged rename', () => {
+    const schema: OpenApiSchemaObject = {
+      allOf: [
+        {
+          type: 'object',
+          format: 'tested',
+          allOf: [
+            { type: 'object', properties: { pet_name: { type: 'string' } } },
+            { type: 'object', properties: { tag: { type: 'string' } } },
+          ],
+        },
+        { type: 'object', additionalProperties: {} },
+      ],
+    };
+    const schemaExtension: SchemaExtension = [
+      {
+        type: 'object',
+        format: 'tested',
+        validatorsGenerator: () => ({
+          callable: (value: Record<string, unknown>) => value.petName !== 'bad',
+          bindings: null,
+        }),
+      },
+    ];
+    for (const strict of [true, false]) {
+      const { parse } = build(schema, {
+        target,
+        strict,
+        namingConvention: { properties: 'camelCase' },
+        schemaExtension,
+      });
+      expect(parse({ pet_name: 'bad', tag: 't' }).success).toBe(false);
+      const ok = parse({ pet_name: 'good', tag: 't' });
+      expect(ok.success).toBe(true);
+      if (ok.success) {
+        expect(ok.data).toEqual({ petName: 'good', tag: 't' });
+      }
+    }
+  });
+
   it('preserves array coercion when merging renamed allOf with an open part', () => {
     const { parse } = build(
       {

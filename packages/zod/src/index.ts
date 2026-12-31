@@ -4703,9 +4703,13 @@ const flattenAllOf = (
     }
     // A refinement may expect an object, so it moves to a part that rejects any
     // other value first. Without one, there is nothing to merge either.
-    const targetIdx = inner.findLastIndex(
-      (item) => mayBeObject(item) && item.functions[0][0] !== 'namedRef',
+    const canHoldRefinement = (item: ZodValidationSchemaDefinition) =>
+      mayBeObject(item) && item.functions[0][0] !== 'namedRef';
+    const renamedIdx = inner.findLastIndex(
+      (item) => canHoldRefinement(item) && hasRenamedKeys([item]),
     );
+    const targetIdx =
+      renamedIdx === -1 ? inner.findLastIndex(canHoldRefinement) : renamedIdx;
     if (targetIdx === -1) return [part];
     const target = inner[targetIdx];
     const nullableIdx = target.functions.findIndex(
