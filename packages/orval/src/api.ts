@@ -13,11 +13,15 @@ import {
   getQueryParams,
   type GeneratorApiBuilder,
   type GeneratorApiOperations,
+  type GeneratorMutator,
   type GeneratorSchema,
   getFullRoute,
   getOperationServers,
+  getOperationTagKey,
   getRoute,
+  getUniqueName,
   GetterPropType,
+  groupBy,
   hasStreamingSuccessResponse,
   STREAMED_QUERY_HELPER_NAME,
   isObject,
@@ -65,6 +69,97 @@ import { logger } from './logger';
 let mockModuleCache: Promise<typeof import('@orval/mock')> | undefined;
 
 const loadMockModule = () => (mockModuleCache ??= import('@orval/mock'));
+
+const MUTATOR_SLOTS = [
+  'mutator',
+  'formData',
+  'formUrlEncoded',
+  'paramsSerializer',
+  'paramsFilter',
+  'fetchReviver',
+] as const;
+
+const getMutatorSource = (mutator: GeneratorMutator) =>
+  `${mutator.path} ${mutator.default ? 'default' : (mutator.exportName ?? mutator.name)}`;
+
+/**
+ * Gives distinct local names to mutators imported from different files (or
+ * different exports) when they share a binding name in the same output file.
+ * Reuses the `name`/`exportName` convention from `resolveHttpResourceMutators`
+ * so every client emits the aliased identifier and `generateMutatorImports`
+ * emits `import { orig as alias } from '...'`.
+ */
+function aliasCollidingMutators(
+  verbOptions: GeneratorVerbOptions[],
+  output: NormalizedOutputOptions,
+): void {
+  const isSingleFile =
+    output.mode === OutputMode.SINGLE || output.mode === OutputMode.SPLIT;
+  const files = groupBy(verbOptions, (verbOption) =>
+    isSingleFile ? '' : getOperationTagKey(verbOption),
+  );
+
+  for (const operations of files.values()) {
+    const slots: Array<{
+      verbOption: GeneratorVerbOptions;
+      slot: (typeof MUTATOR_SLOTS)[number];
+      mutator: GeneratorMutator;
+      source: string;
+      bindingName: string;
+    }> = [];
+    for (const verbOption of operations) {
+      for (const slot of MUTATOR_SLOTS) {
+        const mutator = verbOption[slot];
+        if (!mutator) continue;
+        slots.push({
+          verbOption,
+          slot,
+          mutator,
+          source: getMutatorSource(mutator),
+          bindingName: mutator.localAlias ?? mutator.name,
+        });
+      }
+    }
+
+    const assignedBySource = new Map<string, string>();
+    const taken = new Set<string>();
+    const seenSources = new Set<string>();
+    const collidingSources: Array<{ source: string; bindingName: string }> = [];
+
+    for (const { source, bindingName } of slots) {
+      if (seenSources.has(source)) continue;
+      seenSources.add(source);
+      if (!taken.has(bindingName)) {
+        assignedBySource.set(source, bindingName);
+        taken.add(bindingName);
+      } else {
+        collidingSources.push({ source, bindingName });
+      }
+    }
+
+    if (collidingSources.length === 0) continue;
+
+    for (const { source, bindingName } of collidingSources) {
+      const uniqueName = getUniqueName(bindingName, taken);
+      assignedBySource.set(source, uniqueName);
+      taken.add(uniqueName);
+    }
+
+    for (const { verbOption, slot, mutator, source, bindingName } of slots) {
+      const assignedName = assignedBySource.get(source);
+      if (!assignedName || assignedName === bindingName) continue;
+      verbOption[slot] = mutator.localAlias
+        ? { ...mutator, localAlias: assignedName }
+        : mutator.default
+          ? { ...mutator, name: assignedName }
+          : {
+              ...mutator,
+              name: assignedName,
+              exportName: mutator.exportName ?? mutator.name,
+            };
+    }
+  }
+}
 
 /** Tag and operation overrides only reach the verb options, not `output.override`. */
 const collectMutationInvalidates = (
@@ -454,11 +549,11 @@ export async function getApiBuilder({
       output.client,
       output,
     );
-    await resolveVerbOptions?.(
-      resolvedPathEntries.flatMap(({ verbsOptions }) => verbsOptions),
-      output,
-      context,
+    const allVerbOptions = resolvedPathEntries.flatMap(
+      ({ verbsOptions }) => verbsOptions,
     );
+    await resolveVerbOptions?.(allVerbOptions, output, context);
+    aliasCollidingMutators(allVerbOptions, output);
   }
 
   const helperOptions = resolvedPathEntries.flatMap(({ verbsOptions }) =>

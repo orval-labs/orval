@@ -124,7 +124,9 @@ export function generateMutatorImports({
     (a, b) =>
       a.name === b.name &&
       a.localAlias === b.localAlias &&
-      a.default === b.default,
+      a.default === b.default &&
+      a.path === b.path &&
+      a.exportName === b.exportName,
   )) {
     // Relative mutator paths are written relative to the output root, so in
     // tags-split mode (`oneMore`) they need an extra `../` to reach the file
