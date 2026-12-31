@@ -995,6 +995,287 @@ describe.each(targets)('review regression coverage (%s)', (target) => {
     expect(parse({ pet_id: 1, cat_lives: 9, extra: 1 }).success).toBe(false);
   });
 
+  it.each([true, false])(
+    'renames allOf keys with an open additionalProperties part without properties (strict: %s)',
+    (strict) => {
+      const schema: OpenApiSchemaObject = {
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { type: 'object', additionalProperties: {} },
+        ],
+      };
+      const schemas = {
+        Base: {
+          type: 'object' as const,
+          properties: { pet_name: { type: 'string' as const } },
+        },
+      };
+      const { parse } = build(schema, {
+        target,
+        strict,
+        schemas,
+        namingConvention: { properties: 'camelCase' },
+      });
+
+      const withExtra = parse({ pet_name: 'a', extra: 'b' });
+      expect(withExtra.success).toBe(true);
+      if (withExtra.success) {
+        expect(withExtra.data).toEqual({ petName: 'a', extra: 'b' });
+      }
+      const withoutExtra = parse({ pet_name: 'a' });
+      expect(withoutExtra.success).toBe(true);
+      if (withoutExtra.success) {
+        expect(withoutExtra.data).toEqual({ petName: 'a' });
+      }
+
+      const unchanged = build(schema, { target, strict, schemas });
+      expect(unchanged.code).toContain(
+        target === 'zod mini' ? 'zod.intersection(' : '.and(',
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'renames allOf keys with an open additionalProperties part with properties (strict: %s)',
+    (strict) => {
+      const schema: OpenApiSchemaObject = {
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          {
+            type: 'object',
+            additionalProperties: {},
+            properties: { owner_id: { type: 'string' } },
+          },
+        ],
+      };
+      const schemas = {
+        Base: {
+          type: 'object' as const,
+          properties: { pet_name: { type: 'string' as const } },
+        },
+      };
+      const { parse } = build(schema, {
+        target,
+        strict,
+        schemas,
+        namingConvention: { properties: 'camelCase' },
+      });
+
+      const parsed = parse({ pet_name: 'a', owner_id: 'o1', extra: 'b' });
+      expect(parsed.success).toBe(true);
+      if (parsed.success) {
+        expect(parsed.data).toEqual({
+          petName: 'a',
+          ownerId: 'o1',
+          extra: 'b',
+        });
+      }
+    },
+  );
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['bare object', { type: 'object' }],
+    ['bare nullable object', { type: ['object', 'null'] }],
+    ['$ref open part', { $ref: '#/components/schemas/FreeForm' }],
+    [
+      'described open part',
+      {
+        type: 'object',
+        additionalProperties: {},
+        description: 'extras',
+      },
+    ],
+    [
+      'nullable open part',
+      { type: ['object', 'null'], additionalProperties: {} },
+    ],
+    [
+      'defaulted open part',
+      { type: 'object', additionalProperties: {}, default: {} },
+    ],
+  ])(
+    'renames allOf keys with a %s in strict/non-strict and reusable/inline mode',
+    (_label, openPart) => {
+      const schema: OpenApiSchemaObject = {
+        allOf: [{ $ref: '#/components/schemas/Base' }, openPart],
+      };
+      const schemas: Record<string, OpenApiSchemaObject> = {
+        Base: {
+          type: 'object',
+          properties: { pet_name: { type: 'string' } },
+        },
+        FreeForm: {
+          type: 'object',
+          additionalProperties: {},
+        },
+      };
+      for (const strict of [true, false]) {
+        for (const reusable of [true, false]) {
+          const { parse } = build(schema, {
+            target,
+            strict,
+            reusable,
+            schemas,
+            namingConvention: { properties: 'camelCase' },
+          });
+          const parsed = parse({ pet_name: 'a', extra: 'b' });
+          expect(parsed.success).toBe(true);
+          if (parsed.success) {
+            expect(parsed.data).toEqual({ petName: 'a', extra: 'b' });
+          }
+        }
+      }
+    },
+  );
+
+  it.each([true, false])(
+    'renames allOf keys with a reusable $ref open part that has properties (strict: %s)',
+    (strict) => {
+      const schema: OpenApiSchemaObject = {
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/OpenWithProps' },
+        ],
+      };
+      const schemas: Record<string, OpenApiSchemaObject> = {
+        Base: {
+          type: 'object',
+          properties: { pet_name: { type: 'string' } },
+        },
+        OpenWithProps: {
+          type: 'object',
+          additionalProperties: {},
+          properties: { owner_id: { type: 'string' } },
+        },
+      };
+      const { parse } = build(schema, {
+        target,
+        strict,
+        reusable: true,
+        schemas,
+        namingConvention: { properties: 'camelCase' },
+      });
+      const parsed = parse({ pet_name: 'a', owner_id: 'o1', extra: 'b' });
+      expect(parsed.success).toBe(true);
+      if (parsed.success) {
+        expect(parsed.data).toEqual({
+          petName: 'a',
+          ownerId: 'o1',
+          extra: 'b',
+        });
+      }
+    },
+  );
+
+  it('renames allOf keys when the composing schema itself is open with properties', () => {
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      allOf: [{ $ref: '#/components/schemas/Base' }],
+      properties: { owner_id: { type: 'string' } },
+      additionalProperties: {},
+    };
+    const schemas: Record<string, OpenApiSchemaObject> = {
+      Base: {
+        type: 'object',
+        properties: { pet_name: { type: 'string' } },
+      },
+    };
+    for (const strict of [true, false]) {
+      const { parse } = build(schema, {
+        target,
+        strict,
+        reusable: true,
+        schemas,
+        namingConvention: { properties: 'camelCase' },
+      });
+      const parsed = parse({ pet_name: 'a', owner_id: 'o1', extra: 'b' });
+      expect(parsed.success).toBe(true);
+      if (parsed.success) {
+        expect(parsed.data).toEqual({
+          petName: 'a',
+          ownerId: 'o1',
+          extra: 'b',
+        });
+      }
+    }
+  });
+
+  it('preserves typed additionalProperties when absorbing a bare open part', () => {
+    const schema: OpenApiSchemaObject = {
+      allOf: [
+        {
+          type: 'object',
+          properties: { owner_id: { type: 'string' } },
+          additionalProperties: { type: 'string' },
+        },
+        { type: 'object' },
+      ],
+    };
+    for (const strict of [true, false]) {
+      const { parse } = build(schema, {
+        target,
+        strict,
+        namingConvention: { properties: 'camelCase' },
+      });
+      expect(parse({ owner_id: 'o1', extra: 1 }).success).toBe(false);
+      const ok = parse({ owner_id: 'o1', extra: 'ok' });
+      expect(ok.success).toBe(true);
+      if (ok.success) {
+        expect(ok.data).toEqual({ ownerId: 'o1', extra: 'ok' });
+      }
+    }
+  });
+
+  it('preserves explicit additionalProperties: false when absorbing a bare open part', () => {
+    const schema: OpenApiSchemaObject = {
+      allOf: [
+        {
+          type: 'object',
+          properties: { pet_name: { type: 'string' } },
+          additionalProperties: false,
+        },
+        { type: 'object' },
+      ],
+    };
+    for (const strict of [true, false]) {
+      const { parse } = build(schema, {
+        target,
+        strict,
+        namingConvention: { properties: 'camelCase' },
+      });
+      expect(parse({ pet_name: 'a', extra: 1 }).success).toBe(false);
+      const ok = parse({ pet_name: 'a' });
+      expect(ok.success).toBe(true);
+      if (ok.success) {
+        expect(ok.data).toEqual({ petName: 'a' });
+      }
+    }
+  });
+
+  it('does not weaken conflicting property constraints in non-strict renamed allOf', () => {
+    const { parse } = build(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: { pet_name: { type: 'string', minLength: 5 } },
+          },
+          {
+            type: 'object',
+            properties: { pet_name: { type: 'string' } },
+          },
+        ],
+      },
+      {
+        target,
+        strict: false,
+        namingConvention: { properties: 'camelCase' },
+      },
+    );
+    expect(parse({ pet_name: 'a' }).success).toBe(false);
+    expect(parse({ pet_name: 'abcdef' }).success).toBe(true);
+  });
+
   it('keeps non-strict output un-distributed', () => {
     const { code } = build(
       {

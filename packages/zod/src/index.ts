@@ -966,6 +966,25 @@ const inlineCircularMembers = (
   return flag ? removeDirectionalProperties(result, flag) : result;
 };
 
+const isOpenObjectSchema = (
+  schema: OpenApiNonBooleanSchemaObject | undefined,
+): boolean => {
+  if (!schema) return false;
+  if (
+    schema.additionalProperties === true ||
+    (isObject(schema.additionalProperties) &&
+      Object.keys(schema.additionalProperties).length === 0)
+  ) {
+    return true;
+  }
+  const hasProps =
+    isObject(schema.properties) && Object.keys(schema.properties).length > 0;
+  const isObjectType =
+    schema.type === 'object' ||
+    (Array.isArray(schema.type) && schema.type.includes('object'));
+  return isObjectType && !hasProps && schema.additionalProperties === undefined;
+};
+
 // Whether a referenced schema has to be inlined one level to merge with strict
 // siblings. Zod 3 rejects every key that one side of an intersection lacks, and
 // `namingConvention.properties` wraps objects in a `.transform(...)` pipe that
@@ -980,7 +999,9 @@ const shouldInlineForStrictSiblings = (
   isObject(target) &&
   (hasObjectUnion(target, context) ||
     ((!isZodV4 || !!context.output.override.namingConvention.properties) &&
-      isObjectLevel(target, context)));
+      (isObjectLevel(target, context) ||
+        (!!context.output.override.namingConvention.properties &&
+          isOpenObjectSchema(target as OpenApiNonBooleanSchemaObject)))));
 
 // Follow a single `$ref` or `$dynamicRef` to its target; pass concrete schemas
 // through as-is.
@@ -2586,10 +2607,17 @@ export const generateZodValidationSchemaDefinition = (
             ]),
           ]
         : rules?.additionalRequired;
+    const hasOpenPartForRename =
+      !!getPropertyNamingConvention(context.output) &&
+      !!schema.allOf &&
+      (isOpenObjectSchema(schema) ||
+        schema.allOf.some((member) =>
+          isOpenObjectSchema(resolveUnionMemberSchema(member, context)),
+        ));
     const hasStrictSiblings =
       rules?.hasStrictSiblings === true ||
       mergesProperties ||
-      (strict &&
+      ((strict || hasOpenPartForRename) &&
         !!schema.allOf &&
         (schema.allOf.length > 1 || isObject(schema.properties)));
 
@@ -4149,6 +4177,8 @@ interface MergedAllOfObject {
   additional: AdditionalKeys;
   /** Whether strict mode rejects undeclared keys, see `toOpenDefinition`. */
   closed: boolean;
+  /** Whether a merged member explicitly set `additionalProperties: false`. */
+  explicitlyClosed: boolean;
   nullable: boolean;
   defaultEntry?: MergedDefault;
 }
@@ -4322,6 +4352,50 @@ const splitFunctionsAtNullable = (
   };
 };
 
+const hasRenamedKeys = (parts: ZodValidationSchemaDefinition[]): boolean =>
+  parts.some(({ functions }) => functions.some(([fn]) => fn === 'renameKeys'));
+
+const isUnconstrainedAdditionalValue = (
+  valueDef: ZodValidationSchemaDefinition,
+): boolean => {
+  const core = valueDef.functions.filter(
+    ([fn]) => !ANNOTATION_FUNCTIONS.has(fn),
+  );
+  return (
+    core.length === 0 ||
+    (core.length === 1 && (core[0][0] === 'unknown' || core[0][0] === 'any'))
+  );
+};
+
+const isAllowedOpenPartTail = (rest: [string, unknown][]): boolean =>
+  rest.every(
+    ([fn]) =>
+      fn === 'passthrough' ||
+      fn === 'nullable' ||
+      fn === 'nullish' ||
+      fn === 'default' ||
+      fn === 'prefault' ||
+      fn === 'refine' ||
+      ANNOTATION_FUNCTIONS.has(fn),
+  );
+
+const isAbsorbedOpenPart = ({
+  functions,
+}: ZodValidationSchemaDefinition): boolean => {
+  if (functions.length === 0) return false;
+  const [firstFn, objectArgs] = functions[0];
+  if (!isAllowedOpenPartTail(functions.slice(1))) return false;
+  if (firstFn === 'additionalProperties') {
+    return isUnconstrainedAdditionalValue(
+      objectArgs as ZodValidationSchemaDefinition,
+    );
+  }
+  return (
+    firstFn === 'looseObject' &&
+    (!isObject(objectArgs) || Object.keys(objectArgs).length === 0)
+  );
+};
+
 // Flatten an `allOf` of object definitions into one property set, or null
 // when a part isn't a plain object (the caller then falls back to an
 // intersection). Later parts override earlier ones (derived over base). The
@@ -4331,15 +4405,28 @@ const mergeAllOfObjectParts = (
   allOfArgs: ZodValidationSchemaDefinition[],
   nullableOverride?: boolean,
   defaultEntry?: MergedDefault,
+  allowOpenParts = false,
 ): MergedAllOfObject | null => {
   if (allOfArgs.length === 0) return null;
 
   const properties: Record<string, ZodValidationSchemaDefinition> = {};
   let allowsAny = false;
+  let hasAbsorbedOpenPart = false;
+  const hasExplicitlyClosed =
+    allowOpenParts &&
+    allOfArgs.some((part) => explicitlyClosedDefinitions.has(part));
   let catchall: ZodValidationSchemaDefinition | undefined;
-  for (const { functions } of allOfArgs) {
+  for (const part of allOfArgs) {
+    const { functions } = part;
     if (functions.length === 0) return null;
     const [firstFn, objectArgs] = functions[0];
+    // Absorb unconstrained open parts without declared properties when merging
+    // renamed `allOf` objects so a record intersection cannot keep wire keys.
+    // Open-part annotations are intentionally omitted, matching regular merged parts. (#5162)
+    if (allowOpenParts && isAbsorbedOpenPart(part)) {
+      hasAbsorbedOpenPart = true;
+      continue;
+    }
     // A loose object without properties is a bare `type: object`, which is
     // kept out of the merge as before.
     if (!isObjectFunction(firstFn, objectArgs)) {
@@ -4359,8 +4446,14 @@ const mergeAllOfObjectParts = (
           : mergedDefinition(earlier, definition);
     }
 
-    // Only `additionalProperties` on an object with properties renders open.
-    if (!hasPartProperties) continue;
+    // Only `additionalProperties` on an object with properties renders open
+    // (except Zod 3's empty `object().passthrough()` when absorbing open parts).
+    if (!hasPartProperties) {
+      if (allowOpenParts && functions.some(([fn]) => fn === 'passthrough')) {
+        hasAbsorbedOpenPart = true;
+      }
+      continue;
+    }
     if (
       firstFn === 'looseObject' ||
       functions.some(([fn]) => fn === 'passthrough')
@@ -4377,8 +4470,12 @@ const mergeAllOfObjectParts = (
 
   return {
     properties,
-    additional: allowsAny ? 'any' : catchall,
+    additional: allowsAny
+      ? 'any'
+      : (catchall ??
+        (hasAbsorbedOpenPart && !hasExplicitlyClosed ? 'any' : undefined)),
     closed: allOfArgs.some(({ functions: [[fn]] }) => fn !== 'openObject'),
+    explicitlyClosed: hasExplicitlyClosed,
     nullable: nullableOverride ?? allOfArgs.every(isNullablePart),
     defaultEntry,
   };
@@ -5428,9 +5525,13 @@ const withoutOptional = (
 const lossyAllOfMerge = (
   allOfArgs: ZodValidationSchemaDefinition[],
   closed = false,
+  allowOpenParts = false,
 ): string | undefined => {
   const parts = flattenAllOf(allOfArgs);
-  if (mergeAllOfObjectParts(parts) === null) return undefined;
+  if (
+    mergeAllOfObjectParts(parts, undefined, undefined, allowOpenParts) === null
+  )
+    return undefined;
   const seen = new Map<
     string,
     { rendered: string; definition: ZodValidationSchemaDefinition }
@@ -5442,7 +5543,9 @@ const lossyAllOfMerge = (
     args: Record<string, ZodValidationSchemaDefinition>;
     catchall?: ZodValidationSchemaDefinition;
   }[] = [];
-  for (const { functions } of parts) {
+  for (const part of parts) {
+    if (allowOpenParts && isAbsorbedOpenPart(part)) continue;
+    const { functions } = part;
     const [, objectArgs] = functions[0];
     const args = isObject(objectArgs)
       ? (objectArgs as Record<string, ZodValidationSchemaDefinition>)
@@ -6008,13 +6111,19 @@ ${Object.entries(objectArgs)
     const mergeAllOfObjectsMini = (
       allOfArgs: ZodValidationSchemaDefinition[],
       nullableOverride?: boolean,
+      allowOpenParts = false,
     ): MiniRendered | null => {
       const allNullable =
         nullableOverride ??
         (allOfArgs.length > 0 && allOfArgs.every(isNullablePart));
       const defaultEntry = mergeAllOfDefaults(allOfArgs);
       const parts = flattenAllOf(allOfArgs);
-      const merged = mergeAllOfObjectParts(parts, allNullable, defaultEntry);
+      const merged = mergeAllOfObjectParts(
+        parts,
+        allNullable,
+        defaultEntry,
+        allowOpenParts,
+      );
       if (!merged) return null;
 
       for (const partSchema of parts) {
@@ -6029,6 +6138,7 @@ ${Object.entries(objectArgs)
         properties: mergedProperties,
         additional,
         closed,
+        explicitlyClosed,
         nullable: mergedNullable,
       } = merged;
       let rendered: MiniRendered;
@@ -6047,7 +6157,7 @@ ${Object.entries(objectArgs)
       } else {
         rendered = renderObject(
           mergedProperties,
-          getObjectFunctionName(true, strict && closed),
+          getObjectFunctionName(true, (strict || explicitlyClosed) && closed),
         );
       }
       rendered = renameMiniKeys(
@@ -6171,7 +6281,17 @@ ${Object.entries(objectArgs)
 
       if (fn === 'allOf') {
         const allOfArgs = args as ZodValidationSchemaDefinition[];
-        const merged = strict ? mergeAllOfObjectsMini(allOfArgs) : null;
+        const flatParts = flattenAllOf(allOfArgs);
+        const hasExplicitClosure = flatParts.some((part) =>
+          explicitlyClosedDefinitions.has(part),
+        );
+        const renameMerge =
+          hasRenamedKeys(flatParts) &&
+          (strict || !lossyAllOfMerge(flatParts, hasExplicitClosure, true));
+        const merged =
+          strict || renameMerge
+            ? mergeAllOfObjectsMini(allOfArgs, undefined, renameMerge)
+            : null;
 
         if (merged !== null) {
           current = merged;
@@ -6548,6 +6668,7 @@ ${Object.entries(objectArgs)
     allOfArgs: ZodValidationSchemaDefinition[],
     fieldPath: readonly string[],
     nullableOverride?: boolean,
+    allowOpenParts = false,
   ): string | null {
     // Zod v3 renders a strict object as `object(...).strict()`, so the object
     // constructor is still the first function of each part.
@@ -6556,7 +6677,12 @@ ${Object.entries(objectArgs)
       (allOfArgs.length > 0 && allOfArgs.every(isNullablePart));
     const defaultEntry = mergeAllOfDefaults(allOfArgs);
     const parts = flattenAllOf(allOfArgs);
-    const merged = mergeAllOfObjectParts(parts, allNullable, defaultEntry);
+    const merged = mergeAllOfObjectParts(
+      parts,
+      allNullable,
+      defaultEntry,
+      allowOpenParts,
+    );
     if (!merged) return null;
 
     for (const partSchema of parts) {
@@ -6570,6 +6696,7 @@ ${Object.entries(objectArgs)
       properties: mergedProperties,
       additional,
       closed,
+      explicitlyClosed,
       nullable: mergedNullable,
     } = merged;
     const objectType =
@@ -6577,7 +6704,10 @@ ${Object.entries(objectArgs)
         ? 'looseObject'
         : additional
           ? 'object'
-          : getObjectFunctionName(isZodV4, strict && closed);
+          : getObjectFunctionName(
+              isZodV4,
+              (strict || explicitlyClosed) && closed,
+            );
     const mergedObjectString = `zod.${objectType}({
 ${Object.entries(mergedProperties)
   .map(([key, schema]) => {
@@ -6595,7 +6725,7 @@ ${Object.entries(mergedProperties)
       if (!isZodV4) objectString += '.passthrough()';
     } else if (additional) {
       objectString += parseProperty(['catchall', additional], fieldPath);
-    } else if (strict && !isZodV4) {
+    } else if ((strict || explicitlyClosed) && !isZodV4) {
       objectString += '.strict()';
     }
     const renames = mergePropertyRenames(parts, Object.keys(mergedProperties));
@@ -6712,13 +6842,24 @@ ${Object.entries(mergedProperties)
 
     if (fn === 'allOf') {
       const allOfArgs = args as ZodValidationSchemaDefinition[];
-      // In strict mode, merge object parts into a single object so the extra
-      // constraint applies once (rather than to each `.and()` term).
-      if (strict) {
-        const merged = mergeAllOfObjectsClassic(allOfArgs, fieldPath);
+      const flatParts = flattenAllOf(allOfArgs);
+      const renameMerge =
+        hasRenamedKeys(flatParts) &&
+        (strict || !lossyAllOfMerge(flatParts, false, true));
+      // In strict mode (or when renaming keys across a non-lossy `allOf`), merge
+      // object parts into one object so strict checks and key renames apply once.
+      if (strict || renameMerge) {
+        const merged = mergeAllOfObjectsClassic(
+          allOfArgs,
+          fieldPath,
+          undefined,
+          renameMerge,
+        );
         if (merged !== null) {
           return merged;
         }
+      }
+      if (strict) {
         const distributed = distributeOverUnion(allOfArgs, isZodV4);
         if (distributed) {
           appendConsts(distributed.consts);
