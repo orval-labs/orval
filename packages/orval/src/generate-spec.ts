@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { styleText } from 'node:util';
 
 import {
   escapePath,
@@ -11,7 +12,9 @@ import {
   type ListFilesOptions,
   listFilesMatching,
   type NormalizedOptions,
+  OutputClient,
   OutputMockType,
+  OutputMode,
   removeFilesAndEmptyFolders,
   upath,
   withMutatorSourceCache,
@@ -87,6 +90,20 @@ async function generateSpecFiles(
   options: NormalizedOptions,
   projectName?: string,
 ) {
+  // Checked here and not when normalizing, as the content mapper always
+  // generates one module and so accepts any mode.
+  if (
+    options.output.client === OutputClient.MCP &&
+    options.output.mode !== OutputMode.SINGLE
+  ) {
+    throw new Error(
+      styleText(
+        'red',
+        `\`client: 'mcp'\` only supports \`mode: 'single'\` (got \`${options.output.mode}\`). The split/tags/tags-split modes emit files the MCP server imports from paths that do not exist, so generation would report success while the output fails to compile. Use \`mode: 'single'\` (or omit \`mode\`).`,
+      ),
+    );
+  }
+
   const check = getGeneratedFileCheck();
   if (check) {
     const reason = options.hooks.afterAllFilesWrite

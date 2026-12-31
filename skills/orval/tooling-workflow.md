@@ -11,7 +11,7 @@ export default defineConfig({
   petstoreMcp: {
     input: { target: './petstore.yaml' },
     output: {
-      mode: 'single', // Recommended for MCP servers
+      mode: 'single', // Required for MCP (the default when omitted)
       client: 'mcp',
       baseUrl: 'https://petstore3.swagger.io/api/v3',
       target: 'src/handlers.ts',

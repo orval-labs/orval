@@ -10552,3 +10552,49 @@ describe('generateSpec - runtimeValidation Error/ErrorSchema alias collision (#4
     }
   });
 });
+
+describe('generateSpec - mcp output mode', () => {
+  const generateMcp = async (mode?: OutputMode) => {
+    const workspace = await createTempWorkspace();
+    try {
+      await outputFile(path.join(workspace, 'src/existing.ts'), '');
+      const options = await normalizeOptions(
+        {
+          input: { target: PETSTORE_SPEC },
+          output: {
+            target: './src/handlers.ts',
+            client: 'mcp',
+            mode,
+            clean: true,
+          },
+        },
+        workspace,
+      );
+      const error: unknown = await generateSpec(workspace, options).catch(
+        (error: unknown) => error,
+      );
+      return { error, files: await readdir(path.join(workspace, 'src')) };
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  };
+
+  it.each<OutputMode>(['split', 'tags', 'tags-split'])(
+    'rejects %s before it cleans or writes',
+    async (mode) => {
+      const { error, files } = await generateMcp(mode);
+
+      expect(String(error)).toContain(
+        `\`client: 'mcp'\` only supports \`mode: 'single'\` (got \`${mode}\`)`,
+      );
+      expect(files).toEqual(['existing.ts']);
+    },
+  );
+
+  it.each([undefined, 'single'] as const)('accepts %s', async (mode) => {
+    const { error, files } = await generateMcp(mode);
+
+    expect(error).toBeUndefined();
+    expect(files).toContain('mcp-server.ts');
+  });
+});
