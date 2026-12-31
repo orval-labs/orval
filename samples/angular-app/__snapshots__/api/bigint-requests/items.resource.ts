@@ -663,15 +663,17 @@ export function listItemsSerializedResource(
       if (params && params(ctx) === undefined) return undefined;
       const request = {
         url: `/items/serialized`,
-        params: params?.(ctx)
-          ? paramsSerializerMutator(
-              Object.fromEntries(
-                Object.entries(params?.(ctx) ?? {}).filter(
-                  ([, value]) => value != null,
-                ),
+        ...(params?.(ctx)
+          ? {
+              params: paramsSerializerMutator(
+                Object.fromEntries(
+                  Object.entries(params?.(ctx) ?? {}).filter(
+                    ([, value]) => value != null,
+                  ),
+                ) as any,
               ),
-            )
-          : undefined,
+            }
+          : {}),
       };
       return applyOrvalRequestExtension(request, options);
     },

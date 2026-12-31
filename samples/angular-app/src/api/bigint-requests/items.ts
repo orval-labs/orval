@@ -1871,14 +1871,16 @@ export class BigIntRequestsService {
     params?: ListItemsSerializedParams,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const filteredParams = paramsSerializerMutator(
-      Object.fromEntries(
-        Object.entries({
-          ...params,
-          ...paramsToObject(options?.params),
-        }).filter(([, value]) => value != null),
-      ),
-    );
+    const filteredParams = params
+      ? paramsSerializerMutator(
+          Object.fromEntries(
+            Object.entries({
+              ...params,
+              ...paramsToObject(options?.params),
+            }).filter(([, value]) => value != null),
+          ) as any,
+        )
+      : undefined;
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/items/serialized`, {

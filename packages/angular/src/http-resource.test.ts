@@ -1658,27 +1658,27 @@ describe('angular httpResource generator', () => {
 
           // `filterParams` would drop the object in `filters`.
           expect(header).toContain(
-            'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)))',
+            'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)) as any)',
           );
         },
       );
 
       it.each([
-        { exactOptionalPropertyTypes: true, omitsKey: true },
+        { exactOptionalPropertyTypes: true, hasMutator: false },
+        { exactOptionalPropertyTypes: false, hasMutator: false },
         {
           exactOptionalPropertyTypes: true,
+          hasMutator: true,
           hasSecondArg: true,
-          omitsKey: true,
         },
         {
-          exactOptionalPropertyTypes: true,
+          exactOptionalPropertyTypes: false,
+          hasMutator: true,
           hasSecondArg: false,
-          omitsKey: false,
         },
-        { exactOptionalPropertyTypes: false, omitsKey: false },
       ])(
         'writes the params of a paramsSerializer: %j',
-        ({ exactOptionalPropertyTypes, hasSecondArg, omitsKey }) => {
+        ({ exactOptionalPropertyTypes, hasMutator, hasSecondArg }) => {
           const mutator = {
             default: false,
             hasErrorType: false,
@@ -1700,15 +1700,14 @@ describe('angular httpResource generator', () => {
               name: 'mySerializer',
               path: './my-serializer',
             },
-            mutator:
-              hasSecondArg === undefined
-                ? undefined
-                : {
-                    ...mutator,
-                    name: 'customRequest',
-                    path: './custom-request',
-                    hasSecondArg,
-                  },
+            mutator: hasMutator
+              ? {
+                  ...mutator,
+                  name: 'customRequest',
+                  path: './custom-request',
+                  hasSecondArg: hasSecondArg ?? false,
+                }
+              : undefined,
           });
           routeRegistry.set('getPetById', '/api/pets/${petId}');
 
@@ -1728,11 +1727,17 @@ describe('angular httpResource generator', () => {
             clientImplementation: '',
           } as never);
 
-          expect(header).toContain(
-            omitsKey
-              ? '...(params?.() ? { params: mySerializer('
-              : 'params: params?.() ? mySerializer(',
-          );
+          if (hasMutator) {
+            // A mutator takes the params object as it is, so the serializer is not called.
+            expect(header).toContain(
+              'params: Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null))',
+            );
+            expect(header).not.toContain('mySerializer(');
+          } else {
+            expect(header).toContain(
+              '...(params?.() ? { params: mySerializer(',
+            );
+          }
         },
       );
 
@@ -1874,7 +1879,7 @@ describe('angular httpResource generator', () => {
 
         expect(header).not.toContain('as const');
         expect(header).toContain(
-          'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)))',
+          'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)) as any)',
         );
       });
 
@@ -6000,7 +6005,7 @@ describe('angular httpResource generator', () => {
             queryParams,
             paramsSerializer: { ...mutator, name: 'ctx' },
           },
-          read: 'params: params?.(ctx2) ? ctx(',
+          read: '...(params?.(ctx2) ? { params: ctx(',
         },
         {
           kind: 'params filter',
