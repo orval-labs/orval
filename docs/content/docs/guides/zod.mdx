@@ -340,7 +340,7 @@ A component that references a skipped one is skipped too, because its output typ
 - An `allOf` with an `enum` member, next to `properties` of the same schema: the model makes the member and the own properties alternatives, and the schema intersects them.
 - A `$ref` to anything but a whole component schema, such as `#/paths/...` or `#/components/responses/...`, is validated as `unknown`.
 - A `oneOf` or `anyOf` alternative that only requires keys, such as `{ required: [id] }`, next to the `properties` of an object, is validated as an object with those keys, and the model types it as `unknown`.
-- With `useBigInt`, a 64-bit integer (`format: int64` or `uint64`) is a `bigint` in the model and a `number` in the schema.
+- With `useBigInt`, a 64-bit integer (`format: int64` or `uint64`) is a `bigint` in the model and a `number` in the schema. The input of an MCP tool takes it as a number or a string of digits, and converts it to a `bigint`.
 - With `useReadonlyArrays`, an array is `readonly` in the model, and the schema output is not.
 - A tuple (`prefixItems`) with `items` and a `maxItems` that is no more than the number of its prefix items keeps its rest items in the model, and the schema leaves them out.
 - A circular reference that runs through a tuple (`prefixItems`) is inlined one level by Zod and validated as `unknown` after that, so a component on such a cycle has no assertion.
