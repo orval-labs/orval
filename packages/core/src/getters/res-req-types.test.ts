@@ -5314,5 +5314,181 @@ describe.each([
         ['metadata.next.tag', 'T'],
       ]);
     });
+
+    it('keeps inherited allOf fields when a nested object inherits an object ancestor', () => {
+      const code = generate(
+        { allOf: [{ $ref: '#/components/schemas/Node' }] },
+        {
+          Node: {
+            type: 'object',
+            properties: {
+              value: { type: 'string' },
+              child: { $ref: '#/components/schemas/Extended' },
+            },
+          },
+          Extended: {
+            allOf: [
+              { $ref: '#/components/schemas/Node' },
+              {
+                type: 'object',
+                properties: {
+                  tag: { type: 'string' },
+                },
+              },
+            ],
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(
+        getFields(code, {
+          value: 'root',
+          child: { value: 'child', tag: 'T' },
+        }),
+      ).toEqual([
+        ['value', 'root'],
+        ['child.value', 'child'],
+        ['child.tag', 'T'],
+      ]);
+    });
+
+    it('keeps inherited allOf fields when an array item inherits an object ancestor', () => {
+      const code = generate(
+        { allOf: [{ $ref: '#/components/schemas/Node' }] },
+        {
+          Node: {
+            type: 'object',
+            properties: {
+              value: { type: 'string' },
+              children: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/Extended' },
+              },
+            },
+          },
+          Extended: {
+            allOf: [
+              { $ref: '#/components/schemas/Node' },
+              {
+                type: 'object',
+                properties: {
+                  tag: { type: 'string' },
+                },
+              },
+            ],
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(
+        getFields(code, {
+          value: 'root',
+          children: [{ value: 'child', tag: 'T' }],
+        }),
+      ).toEqual([
+        ['value', 'root'],
+        ['children[0].value', 'child'],
+        ['children[0].tag', 'T'],
+      ]);
+    });
+
+    it('merges distinct exploded object fields across an inline allOf member and own properties', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [
+            {
+              type: 'object',
+              properties: {
+                metadata: {
+                  type: 'object',
+                  properties: { a: { type: 'string' } },
+                },
+              },
+            },
+          ],
+          properties: {
+            metadata: {
+              type: 'object',
+              properties: { b: { type: 'string' } },
+            },
+          },
+        },
+        {},
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(getFields(code, { metadata: { a: 'A', b: 'B' } })).toEqual([
+        ['metadata.a', 'A'],
+        ['metadata.b', 'B'],
+      ]);
+    });
+
+    it('keeps typed object serialization when an inline allOf member is followed by an untyped own property', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [
+            {
+              type: 'object',
+              properties: {
+                metadata: {
+                  type: 'object',
+                  properties: { a: { type: 'string' } },
+                },
+              },
+            },
+          ],
+          properties: {
+            metadata: { description: 'free-form metadata' },
+          },
+        },
+        {},
+      );
+
+      expect(getFields(code, { metadata: { a: 'A' } })).toEqual([
+        ['metadata', '{"a":"A"}'],
+      ]);
+    });
+
+    it('merges distinct exploded object array item fields across an inline allOf member and own properties', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [
+            {
+              type: 'object',
+              properties: {
+                rows: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: { a: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          ],
+          properties: {
+            rows: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { b: { type: 'string' } },
+              },
+            },
+          },
+        },
+        {},
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(getFields(code, { rows: [{ a: 'A', b: 'B' }] })).toEqual([
+        ['rows[0].a', 'A'],
+        ['rows[0].b', 'B'],
+      ]);
+    });
   },
 );

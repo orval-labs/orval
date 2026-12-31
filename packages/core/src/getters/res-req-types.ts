@@ -2094,18 +2094,23 @@ interface CollectedFormPropertyEntry {
 /**
  * Like {@link collectPropertiesThroughAllOf}, but keeps the ancestor chain
  * along each property's own traversal path so sibling `allOf` members are
- * never treated as recursive ancestors of one another.
+ * never treated as recursive ancestors of one another. Uses a separate
+ * composition cycle guard so object ancestors never drop inherited `allOf`
+ * fields, and retains every declaration per key so same-source `allOf` and
+ * own properties participate in the merge.
  */
 function collectFormPropertyEntriesThroughAllOf(
   schema: OpenApiSchemaObject,
   context: ContextSpec,
   ancestors: ReadonlySet<OpenApiSchemaObject> = new Set(),
-  result: Map<string, CollectedFormPropertyEntry> = new Map(),
-): Map<string, CollectedFormPropertyEntry> {
-  if (isBooleanJsonSchema(schema) || ancestors.has(schema)) {
+  result: Map<string, CollectedFormPropertyEntry[]> = new Map(),
+  traversalAncestors: ReadonlySet<OpenApiSchemaObject> = new Set(),
+): Map<string, CollectedFormPropertyEntry[]> {
+  if (isBooleanJsonSchema(schema) || traversalAncestors.has(schema)) {
     return result;
   }
   const nextAncestors = new Set(ancestors).add(schema);
+  const nextTraversalAncestors = new Set(traversalAncestors).add(schema);
   const schemaAllOf = schema.allOf;
   if (Array.isArray(schemaAllOf)) {
     for (const member of schemaAllOf) {
@@ -2115,13 +2120,20 @@ function collectFormPropertyEntriesThroughAllOf(
         context,
         nextAncestors,
         result,
+        nextTraversalAncestors,
       );
     }
   }
   const ownProps = getSchemaProperties(schema);
   if (ownProps) {
     for (const [key, value] of Object.entries(ownProps)) {
-      result.set(key, { key, value, ancestors: nextAncestors });
+      const existingEntries = result.get(key);
+      const entry = { key, value, ancestors: nextAncestors };
+      if (existingEntries) {
+        existingEntries.push(entry);
+      } else {
+        result.set(key, [entry]);
+      }
     }
   }
   return result;
@@ -2176,168 +2188,167 @@ function collectMergedFormProperties(
       converter,
     );
 
-    for (const {
-      key,
-      value,
-      ancestors: entryAncestors,
-    } of propertyEntries.values()) {
-      const { schema: resolvedProperty } = resolveSchemaRef(value, context);
-      // `true` allows any value, like `{}`.
-      const property =
-        isUrlEncoded && resolvedProperty === true ? {} : resolvedProperty;
-      if (isBooleanJsonSchema(property) || property.readOnly) {
-        continue;
-      }
-
-      const incoming: MergedFormProperty = {
-        key,
-        value,
-        property,
-        fromComponentSchema: source.fromComponentSchema,
-        required: sourceRequired.includes(key),
-        collision: collisionKeys.has(key),
-        ancestors: entryAncestors,
-      };
-
-      const existing = byKey.get(key);
-      if (!existing) {
-        byKey.set(key, incoming);
-        continue;
-      }
-
-      const required = existing.required || incoming.required;
-      const collision = existing.collision || incoming.collision;
-      const existingUntyped = isUntypedSchema(existing.property, context);
-      const incomingUntyped = isUntypedSchema(incoming.property, context);
-
-      if (existingUntyped && !incomingUntyped) {
-        byKey.set(key, { ...incoming, required, collision });
-        continue;
-      }
-
-      if (!existingUntyped && incomingUntyped) {
-        existing.required = required;
-        existing.collision = collision;
-        continue;
-      }
-
-      const existingValueSchema = unwrapNullableSchema(
-        existing.property,
-        context,
-      );
-      const incomingValueSchema = unwrapNullableSchema(
-        incoming.property,
-        context,
-      );
-      if (
-        isExplode &&
-        isEffectivelyObjectSchema(existingValueSchema, context) &&
-        isEffectivelyObjectSchema(incomingValueSchema, context)
-      ) {
-        existing.required = required;
-        existing.collision = collision;
-        if (!existing.mergedObjectSources) {
-          existing.mergedObjectSources = [
-            {
-              schema: existingValueSchema,
-              fromComponentSchema:
-                existing.fromComponentSchema ||
-                isUrlEncoded ||
-                !isInlineSchema(existing.value),
-              ancestors: existing.ancestors,
-            },
-          ];
+    for (const entriesForKey of propertyEntries.values()) {
+      for (const { key, value, ancestors: entryAncestors } of entriesForKey) {
+        const { schema: resolvedProperty } = resolveSchemaRef(value, context);
+        // `true` allows any value, like `{}`.
+        const property =
+          isUrlEncoded && resolvedProperty === true ? {} : resolvedProperty;
+        if (isBooleanJsonSchema(property) || property.readOnly) {
+          continue;
         }
-        existing.mergedObjectSources.push({
-          schema: incomingValueSchema,
-          fromComponentSchema:
-            incoming.fromComponentSchema ||
-            isUrlEncoded ||
-            !isInlineSchema(incoming.value),
-          ancestors: incoming.ancestors,
-        });
-        continue;
-      }
 
-      if (
-        getNonNullTypes(existingValueSchema).includes('array') &&
-        getNonNullTypes(incomingValueSchema).includes('array')
-      ) {
-        const existingItems = getSchemaItems(existingValueSchema);
-        const incomingItems = getSchemaItems(incomingValueSchema);
-        const resolvedExistingItem = existingItems
-          ? resolveSchemaRef(existingItems, context).schema
-          : undefined;
-        const resolvedIncomingItem = incomingItems
-          ? resolveSchemaRef(incomingItems, context).schema
-          : undefined;
-        const existingItemUntyped =
-          !resolvedExistingItem ||
-          isUntypedSchema(resolvedExistingItem, context);
-        const incomingItemUntyped =
-          !resolvedIncomingItem ||
-          isUntypedSchema(resolvedIncomingItem, context);
+        const incoming: MergedFormProperty = {
+          key,
+          value,
+          property,
+          fromComponentSchema: source.fromComponentSchema,
+          required: sourceRequired.includes(key),
+          collision: collisionKeys.has(key),
+          ancestors: entryAncestors,
+        };
 
-        if (existingItemUntyped && !incomingItemUntyped) {
+        const existing = byKey.get(key);
+        if (!existing) {
+          byKey.set(key, incoming);
+          continue;
+        }
+
+        const required = existing.required || incoming.required;
+        const collision = existing.collision || incoming.collision;
+        const existingUntyped = isUntypedSchema(existing.property, context);
+        const incomingUntyped = isUntypedSchema(incoming.property, context);
+
+        if (existingUntyped && !incomingUntyped) {
           byKey.set(key, { ...incoming, required, collision });
           continue;
         }
 
-        if (!existingItemUntyped && incomingItemUntyped) {
+        if (!existingUntyped && incomingUntyped) {
           existing.required = required;
           existing.collision = collision;
           continue;
         }
 
+        const existingValueSchema = unwrapNullableSchema(
+          existing.property,
+          context,
+        );
+        const incomingValueSchema = unwrapNullableSchema(
+          incoming.property,
+          context,
+        );
         if (
           isExplode &&
-          existingItems &&
-          incomingItems &&
-          resolvedExistingItem !== undefined &&
-          resolvedIncomingItem !== undefined
+          isEffectivelyObjectSchema(existingValueSchema, context) &&
+          isEffectivelyObjectSchema(incomingValueSchema, context)
         ) {
-          const existingItemSchema = unwrapNullableSchema(
-            resolvedExistingItem,
-            context,
-          );
-          const incomingItemSchema = unwrapNullableSchema(
-            resolvedIncomingItem,
-            context,
-          );
-          if (
-            isEffectivelyObjectSchema(existingItemSchema, context) &&
-            isEffectivelyObjectSchema(incomingItemSchema, context)
-          ) {
-            existing.required = required;
-            existing.collision = collision;
-            if (!existing.mergedArrayItemSources) {
-              existing.mergedArrayItemSources = [
-                {
-                  schema: existingItemSchema,
-                  fromComponentSchema:
-                    existing.fromComponentSchema ||
-                    !isInlineSchema(existingItems),
-                  ancestors: existing.ancestors,
-                },
-              ];
-              existing.mergedArrayItemNullable =
-                isSchemaNullable(resolvedExistingItem);
-            }
-            existing.mergedArrayItemSources.push({
-              schema: incomingItemSchema,
-              fromComponentSchema:
-                incoming.fromComponentSchema || !isInlineSchema(incomingItems),
-              ancestors: incoming.ancestors,
-            });
-            existing.mergedArrayItemNullable ||=
-              isSchemaNullable(resolvedIncomingItem);
+          existing.required = required;
+          existing.collision = collision;
+          if (!existing.mergedObjectSources) {
+            existing.mergedObjectSources = [
+              {
+                schema: existingValueSchema,
+                fromComponentSchema:
+                  existing.fromComponentSchema ||
+                  isUrlEncoded ||
+                  !isInlineSchema(existing.value),
+                ancestors: existing.ancestors,
+              },
+            ];
+          }
+          existing.mergedObjectSources.push({
+            schema: incomingValueSchema,
+            fromComponentSchema:
+              incoming.fromComponentSchema ||
+              isUrlEncoded ||
+              !isInlineSchema(incoming.value),
+            ancestors: incoming.ancestors,
+          });
+          continue;
+        }
+
+        if (
+          getNonNullTypes(existingValueSchema).includes('array') &&
+          getNonNullTypes(incomingValueSchema).includes('array')
+        ) {
+          const existingItems = getSchemaItems(existingValueSchema);
+          const incomingItems = getSchemaItems(incomingValueSchema);
+          const resolvedExistingItem = existingItems
+            ? resolveSchemaRef(existingItems, context).schema
+            : undefined;
+          const resolvedIncomingItem = incomingItems
+            ? resolveSchemaRef(incomingItems, context).schema
+            : undefined;
+          const existingItemUntyped =
+            !resolvedExistingItem ||
+            isUntypedSchema(resolvedExistingItem, context);
+          const incomingItemUntyped =
+            !resolvedIncomingItem ||
+            isUntypedSchema(resolvedIncomingItem, context);
+
+          if (existingItemUntyped && !incomingItemUntyped) {
+            byKey.set(key, { ...incoming, required, collision });
             continue;
           }
-        }
-      }
 
-      existing.required = required;
-      existing.collision = collision;
+          if (!existingItemUntyped && incomingItemUntyped) {
+            existing.required = required;
+            existing.collision = collision;
+            continue;
+          }
+
+          if (
+            isExplode &&
+            existingItems &&
+            incomingItems &&
+            resolvedExistingItem !== undefined &&
+            resolvedIncomingItem !== undefined
+          ) {
+            const existingItemSchema = unwrapNullableSchema(
+              resolvedExistingItem,
+              context,
+            );
+            const incomingItemSchema = unwrapNullableSchema(
+              resolvedIncomingItem,
+              context,
+            );
+            if (
+              isEffectivelyObjectSchema(existingItemSchema, context) &&
+              isEffectivelyObjectSchema(incomingItemSchema, context)
+            ) {
+              existing.required = required;
+              existing.collision = collision;
+              if (!existing.mergedArrayItemSources) {
+                existing.mergedArrayItemSources = [
+                  {
+                    schema: existingItemSchema,
+                    fromComponentSchema:
+                      existing.fromComponentSchema ||
+                      !isInlineSchema(existingItems),
+                    ancestors: existing.ancestors,
+                  },
+                ];
+                existing.mergedArrayItemNullable =
+                  isSchemaNullable(resolvedExistingItem);
+              }
+              existing.mergedArrayItemSources.push({
+                schema: incomingItemSchema,
+                fromComponentSchema:
+                  incoming.fromComponentSchema ||
+                  !isInlineSchema(incomingItems),
+                ancestors: incoming.ancestors,
+              });
+              existing.mergedArrayItemNullable ||=
+                isSchemaNullable(resolvedIncomingItem);
+              continue;
+            }
+          }
+        }
+
+        existing.required = required;
+        existing.collision = collision;
+      }
     }
   }
 
