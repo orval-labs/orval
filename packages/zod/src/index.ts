@@ -7246,6 +7246,8 @@ const parseBodyAndResponse = ({
     max?: number;
   };
   urlEncoded?: boolean;
+  /** The declared media type that `input` describes, if there are others. */
+  mixedMediaType?: string;
 } => {
   if (!data || !generate) {
     return {
@@ -7282,16 +7284,23 @@ const parseBodyAndResponse = ({
   const formUrlEncodedContent = contentEntries.find(
     isMediaType(String.raw`^application\/x-www-form-urlencoded$`),
   );
-  const [contentType, mediaType] = jsonContent
-    ? (['application/json', jsonContent[1]] as const)
+  const [contentType, mediaType, declaredType] = jsonContent
+    ? (['application/json', jsonContent[1], jsonContent[0]] as const)
     : formDataContent
-      ? (['multipart/form-data', formDataContent[1]] as const)
+      ? ([
+          'multipart/form-data',
+          formDataContent[1],
+          formDataContent[0],
+        ] as const)
       : formUrlEncodedContent
         ? ([
             'application/x-www-form-urlencoded',
             formUrlEncodedContent[1],
+            formUrlEncodedContent[0],
           ] as const)
-        : [undefined, undefined];
+        : [undefined, undefined, undefined];
+  const ifMixed = (declared: string | undefined) =>
+    contentEntries.length > 1 ? declared : undefined;
 
   // url-encoded bodies serialize via URLSearchParams (strings only); the flag is
   // threaded into the generator so binary fields stay `string` at any depth.
@@ -7308,6 +7317,7 @@ const parseBodyAndResponse = ({
         return {
           input: { functions: [['string', undefined]], consts: [] },
           isArray: false,
+          mixedMediaType: ifMixed(textPlainContent[0]),
         };
       }
     }
@@ -7412,6 +7422,7 @@ const parseBodyAndResponse = ({
       ),
       isArray: true,
       urlEncoded: isFormUrlEncoded,
+      mixedMediaType: ifMixed(declaredType),
       rules: {
         ...(min === undefined ? {} : { min }),
         ...(max === undefined ? {} : { max }),
@@ -7455,6 +7466,7 @@ const parseBodyAndResponse = ({
         ),
     isArray: false,
     urlEncoded: isFormUrlEncoded,
+    mixedMediaType: ifMixed(declaredType),
   };
 };
 
@@ -7516,6 +7528,16 @@ const parseResponseSchema = (
     }),
   };
 };
+
+/**
+ * The declared media type that `<Operation>Response` describes, or `undefined`
+ * when the success response declares no other one.
+ */
+export const getMixedResponseMediaType = (
+  verbOptions: Pick<GeneratorVerbOptions, 'verb' | 'pathRoute' | 'override'>,
+  context: ContextSpec,
+): string | undefined =>
+  parseResponseSchema(verbOptions, context).mixedMediaType;
 
 /** The success response is emitted as a plain `zod.object(...)`. */
 export const isObjectResponseSchema = (
