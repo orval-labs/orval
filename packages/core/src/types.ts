@@ -3437,6 +3437,8 @@ export interface GetterQueryParam {
   requiredNullableKeys?: string[];
   /** Names of the parameters whose type is or includes boolean. */
   booleanKeys?: string[];
+  /** See `getDateHeaderMembers`. Read by the Axios clients. */
+  dateHeaderMembers?: string[];
   /**
    * Names of query parameters whose declared schema is non-primitive
    * (object, array of objects, or untyped). Used by Angular generators to

@@ -71,6 +71,10 @@ interface Api {
   getWithHeaders: (headers?: {
     'X-Text'?: string;
     'X-Count'?: number;
+    'X-Flag'?: boolean;
+    'X-Day'?: Date;
+    'X-At'?: Date;
+    'X-Days'?: Date[];
     'X-List'?: string[];
   }) => Promise<unknown>;
   postWithHeader: (
@@ -516,9 +520,6 @@ const bodyCases: WireCase[] = [
   },
 ];
 
-// Left out: `false`, because the axios client passes it on as a boolean and
-// Axios drops the header (#5182), and `Date` header parameters (#5151).
-//
 // Axios sends an array as one header line per item, which HTTP treats as the
 // same list.
 const headerCases: WireCase[] = [
@@ -533,6 +534,29 @@ const headerCases: WireCase[] = [
     call: (api) => api.getWithHeaders({ 'X-Count': 0 }),
     expected: '/headers',
     headers: { 'x-count': '0' },
+  },
+  {
+    name: 'header: false (#5182)',
+    call: (api) => api.getWithHeaders({ 'X-Flag': false }),
+    expected: '/headers',
+    headers: { 'x-flag': 'false' },
+  },
+  {
+    name: 'header: date-only and date-time (#5151)',
+    call: (api) => api.getWithHeaders({ 'X-Day': instant, 'X-At': instant }),
+    expected: '/headers',
+    headers: { 'x-day': '2024-05-06', 'x-at': '2024-05-06T07:08:09.000Z' },
+  },
+  {
+    name: 'header: date-only array (#5151)',
+    call: (api) => api.getWithHeaders({ 'X-Days': [instant, nextInstant] }),
+    expected: '/headers',
+    headers: {
+      'x-days': {
+        fetch: '2024-05-06,2024-05-07',
+        axios: ['2024-05-06', '2024-05-07'],
+      },
+    },
   },
   {
     name: 'header: array',

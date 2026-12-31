@@ -2127,11 +2127,11 @@ describe.each([
   it('formats Date-only headers as YYYY-MM-DD and date-time headers as ISO', () => {
     const code = implementation();
     expect(code).toContain(
-      "'X-Request-Date': ((value: unknown) => (value instanceof globalThis.Date",
+      "headers?.['X-Request-Date'] instanceof globalThis.Date ?",
     );
     expect(code).toContain('value.toISOString().slice(0, 10)');
     expect(code).toContain(
-      "'X-Request-At': ((value: unknown) => (value instanceof globalThis.Date",
+      "headers?.['X-Request-At'] instanceof globalThis.Date ?",
     );
     expect(code).toContain('value.toISOString()');
   });
@@ -2162,7 +2162,7 @@ describe.each([
       },
     ];
     expect(generate(verbOptions, makeOptions(context))).toContain(
-      "'X-Request-Date': ((value: unknown) => (value instanceof globalThis.Date",
+      "headers?.['X-Request-Date'] instanceof globalThis.Date ?",
     );
   });
 
@@ -2172,8 +2172,8 @@ describe.each([
       headerParameters,
       makeContext(headerParameters as TestParameter[], false),
     );
-    expect(code).not.toContain("'X-Request-Date': ((value");
-    expect(code).not.toContain('headers ? { ...headers');
+    expect(code).not.toContain('globalThis.Date');
+    expect(code).not.toContain('...headers');
   });
 
   it('formats Date-only headers with the configured encoder', () => {
