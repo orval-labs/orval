@@ -8851,9 +8851,42 @@ const schemaNeedsZod3Input = (
     ) {
       return true;
     }
+    // `getObjectLevel` does not read the properties of a union in an `allOf`.
+    if (
+      getAllOfUnionMembers(schema, context).some((member) =>
+        schemaNeedsZod3Input(
+          member,
+          [],
+          false,
+          context,
+          entries,
+          affected,
+          seen,
+        ),
+      )
+    ) {
+      return true;
+    }
   }
   return false;
 };
+
+/** The `allOf` members that are a `oneOf` or `anyOf`, which is not a ref to a recursive schema. */
+const getAllOfUnionMembers = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): OpenApiNonBooleanSchemaObject[] =>
+  (Array.isArray(schema.allOf) ? schema.allOf : []).flatMap((member) => {
+    if (!isObject(member) || getCircularRef(member) !== undefined) return [];
+    const resolved = resolveUnionMemberSchema(
+      member as OpenApiSchemaObject,
+      context,
+    );
+    return resolved &&
+      (Array.isArray(resolved.oneOf) || Array.isArray(resolved.anyOf))
+      ? [resolved]
+      : [];
+  });
 
 const renderZod3StringInputType = (
   schema: OpenApiNonBooleanSchemaObject,
@@ -8894,7 +8927,10 @@ const renderZod3InputType = (
   const withDefaultUndefined = (typeExpr: string, hasDefault: boolean) =>
     hasDefault ? `(${typeExpr}) | undefined` : typeExpr;
 
+  // `false` and an empty `not` admit no value, as in `resolveZodType`.
+  if (node === false) return 'never';
   if (!isObject(node)) return baseModelType ?? 'unknown';
+  if (isObject(node.not) && Object.keys(node.not).length === 0) return 'never';
   const schema = node as OpenApiNonBooleanSchemaObject;
   const hasDefault = hasEmittedZod3Default(node, context);
   const isNullable =
@@ -9170,6 +9206,40 @@ const renderZod3InputType = (
   ) {
     const { properties, required } = getObjectLevel(schema, '', context);
     const propEntries = Object.entries(properties);
+    const renderPart = (part: unknown) =>
+      renderZod3InputType(
+        part,
+        undefined,
+        [],
+        undefined,
+        context,
+        entries,
+        affected,
+        inputTypeNames,
+        useDistributiveOmit,
+        urlEncoded,
+        seen,
+      );
+    // An `allOf` without properties can hold scalars, so each member is
+    // rendered as it is.
+    if (
+      Array.isArray(schema.allOf) &&
+      schema.allOf.length > 0 &&
+      propEntries.length === 0 &&
+      additionalSchema === undefined &&
+      !nonNullBase &&
+      !isObject(schema.properties)
+    ) {
+      return withWrappers(
+        schema.allOf.map((member) => `(${renderPart(member)})`).join(' & '),
+      );
+    }
+    // The input type of a union in the `allOf` differs from the model, so the
+    // object is rebuilt beside it.
+    const changedUnions = getAllOfUnionMembers(schema, context).filter(
+      (member) =>
+        schemaNeedsZod3Input(member, [], false, context, entries, affected),
+    );
     const additionalNeedsCustom =
       additionalSchema !== undefined &&
       schemaNeedsZod3Input(
@@ -9206,7 +9276,8 @@ const renderZod3InputType = (
 
     const reqSet = new Set([...required, ...extraRequired]);
     const ownRenames = renames ?? getModelRenames(schema, context);
-    const rebuildAll = !nonNullBase || additionalNeedsCustom;
+    const rebuildAll =
+      !nonNullBase || additionalNeedsCustom || changedUnions.length > 0;
     const changedKeys: string[] = [];
     const renderedEntries: string[] = [];
     for (const [propKey, propSchema] of propEntries) {
@@ -9289,6 +9360,9 @@ const renderZod3InputType = (
         changedKeys.length === 0
           ? nonNullBase
           : `${useDistributiveOmit()}<${nonNullBase}, ${changedKeys.join(' | ')}> & { ${renderedEntries.join('; ')} }`;
+    }
+    for (const member of changedUnions) {
+      objType = `(${objType}) & (${renderPart(member)})`;
     }
     return withWrappers(objType);
   }
@@ -9700,7 +9774,7 @@ const generateZodRoute = async (
       }
       if (distributiveOmitName) {
         lines.push(
-          `type ${distributiveOmitName}<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;`,
+          `type ${distributiveOmitName}<T, K extends PropertyKey> = T extends unknown ? globalThis.Omit<T, K> : never;`,
         );
       }
       lines.push(...inputAliasLines);

@@ -106,6 +106,17 @@ const spec = {
       'saveDistributiveOmit',
       ref('DistributiveOmit'),
     ),
+    '/all-of-union-default': operation(
+      'saveAllOfUnionDefault',
+      ref('AllOfUnionDefault'),
+    ),
+    '/never-branch': operation('saveNeverBranch', ref('NeverBranch')),
+    '/scalar-all-of-branch': operation('saveScalarAllOfBranch', {
+      type: 'object',
+      required: ['value'],
+      properties: { value: ref('ScalarAllOfBranch') },
+    }),
+    '/omit': operation('saveOmit', ref('Omit')),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -952,6 +963,67 @@ const spec = {
           next: ref('DistributiveOmit'),
         },
       },
+      // A default inside a union that is a member of an `allOf`.
+      AllOfUnionDefault: {
+        allOf: [
+          {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['kind'],
+                properties: { kind: { type: 'string', default: 'x' } },
+              },
+              {
+                type: 'object',
+                required: ['id'],
+                properties: { id: { type: 'string' } },
+              },
+            ],
+          },
+          {
+            type: 'object',
+            properties: { next: ref('AllOfUnionDefault') },
+          },
+        ],
+      },
+      // A union branch that admits no value.
+      NeverBranch: {
+        anyOf: [
+          { not: {} },
+          {
+            type: 'object',
+            required: ['id'],
+            properties: {
+              id: { type: 'string' },
+              list: { type: 'array', items: { type: 'string', default: 'x' } },
+              next: ref('NeverBranch'),
+            },
+          },
+        ],
+      },
+      // A union branch that is an `allOf` of a scalar.
+      ScalarAllOfBranch: {
+        oneOf: [
+          { allOf: [{ type: 'string', enum: ['a', 'b'] }] },
+          {
+            type: 'object',
+            required: ['id'],
+            properties: {
+              id: { type: 'string' },
+              list: { type: 'array', items: { type: 'string', default: 'x' } },
+              next: ref('ScalarAllOfBranch'),
+            },
+          },
+        ],
+      },
+      // A model with the name of the built-in type the local helper uses.
+      Omit: {
+        type: 'object',
+        properties: {
+          list: { type: 'array', items: { type: 'string', default: 'x' } },
+          next: ref('Omit'),
+        },
+      },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -1167,6 +1239,7 @@ export const NodeSchema = models;
       path.join(root, 'type-assertions-v3/check.ts'),
       `import type * as zod from 'zod';
 import {
+  SaveAllOfUnionDefaultBody,
   SaveAllOfUnionSharedBody,
   SaveConstMismatchDefaultBody,
   SaveDefaultNodeBody,
@@ -1178,10 +1251,13 @@ import {
   SaveMixedArrayStringBody,
   SaveMultiTypeEnumBody,
   SaveNestedUndeclaredOnlyBody,
+  SaveNeverBranchBody,
+  SaveOmitBody,
   SaveRequiredDefaultBody,
   SaveRequiredTreeBody,
   SaveRestTupleNodeBody,
   SaveRootRecordBody,
+  SaveScalarAllOfBranchBody,
   SaveUndeclaredOnlyBody,
   SaveUnionAdditionalNoPropsBody,
   SaveUnionSiblingBinaryBody,
@@ -1309,8 +1385,30 @@ const multiTypeEnumValid: MultiTypeEnumInput = {
   value: 'a',
   next: { value: 1, next: {} },
 };
-// @ts-expect-error multi-type enum must reject values outside the enum
-const multiTypeEnumBad: MultiTypeEnumInput = { value: 'wrong' };
+// @ts-expect-error multi-type enum must reject values outside the enum in \`next\`
+const multiTypeEnumBad: MultiTypeEnumInput = { value: 'a', next: { value: 'wrong' } };
+
+type AllOfUnionDefaultInput = zod.input<typeof SaveAllOfUnionDefaultBody>;
+const allOfUnionDefaultValid: AllOfUnionDefaultInput = { next: { id: '1', next: {} } };
+// @ts-expect-error \`kind\` must be a string in \`next\`
+const allOfUnionDefaultBad: AllOfUnionDefaultInput = { next: { kind: 1 } };
+
+type NeverBranchInput = zod.input<typeof SaveNeverBranchBody>;
+const neverBranchValid: NeverBranchInput = { id: '1', next: { id: '2', list: [undefined] } };
+// @ts-expect-error the empty \`not\` branch admits no value in \`next\`
+const neverBranchBad: NeverBranchInput = { id: '1', next: 42 };
+
+type ScalarAllOfBranchInput = zod.input<typeof SaveScalarAllOfBranchBody>;
+const scalarAllOfBranchValid: ScalarAllOfBranchInput = { value: { id: '1', next: 'a' } };
+// @ts-expect-error the scalar branch keeps its enum in \`next\`
+const scalarAllOfBranchBad: ScalarAllOfBranchInput = { value: { id: '1', next: 'wrong' } };
+
+type OmitInput = zod.input<typeof SaveOmitBody>;
+const omitValid: OmitInput = { next: { list: [undefined] } };
+// @ts-expect-error \`list\` items are strings in \`next\`
+const omitBad: OmitInput = { next: { list: [1] } };
+
+void [allOfUnionDefaultValid, allOfUnionDefaultBad, neverBranchValid, neverBranchBad, scalarAllOfBranchValid, scalarAllOfBranchBad, omitValid, omitBad];
 
 type UnionAdditionalNoPropsInput = zod.input<
   typeof SaveUnionAdditionalNoPropsBody
