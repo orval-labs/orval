@@ -19,7 +19,10 @@ import {
   pascal,
   stringify,
 } from '@orval/core';
-import fetch, { isSharedRuntimeStyle } from '@orval/fetch';
+import fetch, {
+  isSharedRuntimeStyle,
+  withSeparateArguments,
+} from '@orval/fetch';
 
 const dependencies: GeneratorDependency[] = [
   {
@@ -223,13 +226,13 @@ export const builder =
         );
       }
       const requestVerb = isFetch
-        ? {
+        ? withSeparateArguments({
             ...verb,
             override: {
               ...verb.override,
               fetch: { ...verb.override.fetch, forceSuccessResponse: true },
             },
-          }
+          })
         : verb;
       const generated = await transport.client(
         requestVerb,
