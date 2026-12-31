@@ -17,7 +17,7 @@ import {
 import { type CapturedRequest, startWireServer } from './wire-contract/server';
 
 // Sends requests with the generated clients to a loopback server and compares
-// the raw request targets with handwritten ones.
+// the raw requests with handwritten ones.
 
 const CLIENT_TIMEOUT = 2000;
 const TEST_TIMEOUT = 5000;
@@ -45,13 +45,66 @@ interface Api {
     range?: { min?: number; max?: number };
   }) => Promise<unknown>;
   getInstants: (params: { at?: Date; times?: Date[] }) => Promise<unknown>;
+  createDocument: (body: DocumentBody) => Promise<unknown>;
+  replaceDocument: (body: DocumentBody) => Promise<unknown>;
+  updateDocument: (body: DocumentBody) => Promise<unknown>;
+  deleteDocuments: (body: { ids?: number[] }) => Promise<unknown>;
+  sendText: (body: string) => Promise<unknown>;
+  sendMixed: (body: { name?: string } | Blob) => Promise<unknown>;
+  submitForm: (body: {
+    text?: string;
+    count?: number;
+    flag?: boolean;
+    tag?: string[];
+    omitted?: string;
+  }) => Promise<unknown>;
+  upload: (body: {
+    title?: string;
+    count?: number;
+    tag?: string[];
+    file?: Blob;
+  }) => Promise<unknown>;
+  putBinary: (body: Blob) => Promise<unknown>;
+  getWithHeaders: (headers?: {
+    'X-Text'?: string;
+    'X-Count'?: number;
+    'X-List'?: string[];
+  }) => Promise<unknown>;
+  postWithHeader: (
+    body: { name?: string },
+    headers: { 'X-Request-Id': string },
+  ) => Promise<unknown>;
+  deleteWithHeader: (headers: { 'X-Request-Id': string }) => Promise<unknown>;
 }
+
+/** One value, or a value per client where they differ by design. */
+type PerClient<T> = T | { fetch: T; axios: T };
+
+/** An array for a repeated header, `undefined` for an absent one. */
+type HeaderValue = string | string[] | undefined;
+
+type Part = [
+  name: string,
+  value: string | { filename: string; type: string; bytes: number[] },
+];
+
+/** A request body, and how to read the captured bytes to compare them. */
+type WireBody =
+  | { json: unknown }
+  | { text: string }
+  | { bytes: number[] }
+  | { multipart: Part[] };
 
 interface WireCase {
   name: string;
   call: (api: Api) => Promise<unknown>;
-  /** The raw request target, per client where they differ by design. */
-  expected: string | { fetch: string; axios: string };
+  /** `GET` by default. */
+  method?: string;
+  /** The raw request target. */
+  expected: PerClient<string>;
+  /** By lowercase name. */
+  headers?: Record<string, PerClient<HeaderValue>>;
+  body?: WireBody;
 }
 
 const instant = new Date('2024-05-06T07:08:09.000Z');
@@ -294,9 +347,205 @@ const queryCases: WireCase[] = [
   },
 ];
 
+const documentBody = {
+  title: 'Zoë 世界',
+  count: 0,
+  active: false,
+  tags: ['b', 'a'],
+  author: { name: 'Ada' },
+  note: null,
+};
+type DocumentBody = typeof documentBody;
+
+const documentCase = {
+  expected: '/documents',
+  headers: { 'content-type': 'application/json' },
+  body: { json: documentBody },
+};
+// Not valid UTF-8.
+const binary = new Uint8Array([0x00, 0xff, 0x80, 0x41]);
+
+// Left out: an optional JSON body that the caller omits, because the fetch
+// client still sends `Content-Type: application/json` (#5183).
+//
+// Where an operation takes JSON or binary, the fetch client leaves the
+// `Content-Type` of a `Blob` to its `type`.
+const bodyCases: WireCase[] = [
+  {
+    ...documentCase,
+    name: 'body: JSON object, POST',
+    method: 'POST',
+    call: (api) => api.createDocument(structuredClone(documentBody)),
+  },
+  {
+    ...documentCase,
+    name: 'body: JSON object, PUT',
+    method: 'PUT',
+    call: (api) => api.replaceDocument(structuredClone(documentBody)),
+  },
+  {
+    ...documentCase,
+    name: 'body: JSON object, PATCH',
+    method: 'PATCH',
+    call: (api) => api.updateDocument(structuredClone(documentBody)),
+  },
+  {
+    name: 'body: JSON object, DELETE',
+    method: 'DELETE',
+    call: (api) => api.deleteDocuments({ ids: [0, 2] }),
+    expected: '/documents',
+    headers: { 'content-type': 'application/json' },
+    body: { json: { ids: [0, 2] } },
+  },
+  {
+    name: 'body: JSON string (#5082)',
+    method: 'POST',
+    call: (api) => api.sendText('text'),
+    expected: '/text',
+    headers: { 'content-type': 'application/json' },
+    body: { text: '"text"' },
+  },
+  {
+    name: 'body: JSON object where the operation also takes binary (#5000)',
+    method: 'POST',
+    call: (api) => api.sendMixed({ name: 'Ada' }),
+    expected: '/mixed',
+    headers: { 'content-type': 'application/json' },
+    body: { json: { name: 'Ada' } },
+  },
+  {
+    name: 'body: typed Blob where the operation also takes JSON',
+    method: 'POST',
+    call: (api) =>
+      api.sendMixed(new Blob([binary], { type: 'application/octet-stream' })),
+    expected: '/mixed',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: { bytes: [0x00, 0xff, 0x80, 0x41] },
+  },
+  {
+    name: 'body: form-urlencoded',
+    method: 'POST',
+    call: (api) =>
+      api.submitForm({
+        text: 'a b&c=d+é',
+        count: 0,
+        flag: false,
+        tag: ['b', 'a'],
+      }),
+    expected: '/form',
+    headers: {
+      'content-type': {
+        fetch: 'application/x-www-form-urlencoded',
+        axios: 'application/x-www-form-urlencoded;charset=utf-8',
+      },
+    },
+    body: {
+      text: 'text=a+b%26c%3Dd%2B%C3%A9&count=0&flag=false&tag=b&tag=a',
+    },
+  },
+  {
+    name: 'body: multipart',
+    method: 'POST',
+    call: (api) =>
+      api.upload({
+        title: 'Zoë & co',
+        count: 0,
+        tag: ['b', 'a'],
+        file: new File([binary], 'a.bin', { type: 'application/octet-stream' }),
+      }),
+    expected: '/upload',
+    headers: {
+      'content-type': expect.stringMatching(
+        /^multipart\/form-data; boundary=[^;\s]+$/,
+      ) as string,
+    },
+    body: {
+      multipart: [
+        ['title', 'Zoë & co'],
+        ['count', '0'],
+        ['tag', 'b'],
+        ['tag', 'a'],
+        [
+          'file',
+          {
+            filename: 'a.bin',
+            type: 'application/octet-stream',
+            bytes: [0x00, 0xff, 0x80, 0x41],
+          },
+        ],
+      ],
+    },
+  },
+  {
+    name: 'body: octet-stream',
+    method: 'PUT',
+    call: (api) => api.putBinary(new Blob([binary])),
+    expected: '/binary',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: { bytes: [0x00, 0xff, 0x80, 0x41] },
+  },
+];
+
+// Left out: `false`, because the axios client passes it on as a boolean and
+// Axios drops the header (#5182), and `Date` header parameters (#5151).
+//
+// Axios sends an array as one header line per item, which HTTP treats as the
+// same list.
+const headerCases: WireCase[] = [
+  {
+    name: 'header: string with a space and a colon',
+    call: (api) => api.getWithHeaders({ 'X-Text': 'a b: c;d=e,f' }),
+    expected: '/headers',
+    headers: { 'x-text': 'a b: c;d=e,f' },
+  },
+  {
+    name: 'header: zero',
+    call: (api) => api.getWithHeaders({ 'X-Count': 0 }),
+    expected: '/headers',
+    headers: { 'x-count': '0' },
+  },
+  {
+    name: 'header: array',
+    call: (api) => api.getWithHeaders({ 'X-List': ['a', 'b'] }),
+    expected: '/headers',
+    headers: { 'x-list': { fetch: 'a,b', axios: ['a', 'b'] } },
+  },
+  {
+    name: 'header: omitted',
+    call: (api) => api.getWithHeaders(),
+    expected: '/headers',
+    headers: { 'x-text': undefined, 'x-count': undefined, 'x-list': undefined },
+  },
+  {
+    name: 'header: undefined next to a value',
+    call: (api) => api.getWithHeaders({ 'X-Text': undefined, 'X-Count': 5 }),
+    expected: '/headers',
+    headers: { 'x-text': undefined, 'x-count': '5' },
+  },
+  {
+    name: 'header: next to a JSON body',
+    method: 'POST',
+    call: (api) =>
+      api.postWithHeader({ name: 'Ada' }, { 'X-Request-Id': 'r-1' }),
+    expected: '/headers',
+    headers: { 'x-request-id': 'r-1', 'content-type': 'application/json' },
+    body: { json: { name: 'Ada' } },
+  },
+  {
+    name: 'header: DELETE without a body',
+    method: 'DELETE',
+    call: (api) => api.deleteWithHeader({ 'X-Request-Id': 'r-1' }),
+    expected: '/headers',
+    headers: { 'x-request-id': 'r-1', 'content-type': undefined },
+    body: { text: '' },
+  },
+];
+
+const cases = [...pathCases, ...queryCases, ...bodyCases, ...headerCases];
+
 const variants = [
-  { name: 'fetch', client: 'fetch', cases: [...pathCases, ...queryCases] },
-  { name: 'axios', client: 'axios', cases: [...pathCases, ...queryCases] },
+  { name: 'fetch', client: 'fetch', cases },
+  { name: 'axios', client: 'axios', cases },
   {
     name: 'fetch with urlEncodeParameters',
     client: 'fetch',
@@ -331,6 +580,7 @@ beforeAll(async () => {
         output: {
           target,
           client: variant.client,
+          headers: true,
           urlEncodeParameters:
             'urlEncodeParameters' in variant && variant.urlEncodeParameters,
           // Types the date-time parameters as `Date`.
@@ -397,8 +647,59 @@ const connect = (variant: Variant, baseUrl: string) => {
   return modules.get(variant.name) as Api;
 };
 
+const readHeader = (
+  { headers }: CapturedRequest,
+  name: string,
+): HeaderValue => {
+  const values = headers.filter(
+    (_, index) => index % 2 === 1 && headers[index - 1]?.toLowerCase() === name,
+  );
+  return values.length > 1 ? values : values[0];
+};
+
+/** Reads the captured body in the form of the expected one. */
+const readBody = async (request: CapturedRequest, expected: WireBody) => {
+  const { body } = request;
+  if ('bytes' in expected) return { bytes: [...body] };
+  try {
+    if ('json' in expected)
+      return { json: JSON.parse(body.toString()) as unknown };
+    if ('multipart' in expected) {
+      const contentType = String(readHeader(request, 'content-type'));
+      const form = await new Response(new Uint8Array(body), {
+        headers: { 'content-type': contentType },
+      }).formData();
+      const parts = [...form].map(async ([name, value]) => [
+        name,
+        typeof value === 'string'
+          ? value
+          : {
+              filename: value.name,
+              type: value.type,
+              bytes: [...new Uint8Array(await value.arrayBuffer())],
+            },
+      ]);
+      return { multipart: await Promise.all(parts) };
+    }
+  } catch {
+    // The comparison then shows the body as text.
+  }
+  return { text: body.toString() };
+};
+
+const forClient = <T>(value: PerClient<T>, client: Variant['client']): T =>
+  typeof value === 'object' && value !== null && 'fetch' in value
+    ? value[client]
+    : value;
+
 const expectRequest = async (
-  expected: string,
+  { client }: Variant,
+  {
+    method = 'GET',
+    expected,
+    headers = {},
+    body,
+  }: Omit<WireCase, 'name' | 'call'>,
   send: (baseUrl: string) => Promise<unknown>,
 ) => {
   const wireCase = server.openCase();
@@ -410,20 +711,37 @@ const expectRequest = async (
     server.closeConnections();
   }
 
+  const observed = wireCase.close().map(async (request) => ({
+    request: `${request.method} ${request.target}`,
+    headers: Object.fromEntries(
+      Object.keys(headers).map((name) => [name, readHeader(request, name)]),
+    ),
+    body: body && (await readBody(request, body)),
+  }));
   expect(
-    describeRequests(wireCase.close()),
+    await Promise.all(observed),
     failure && `the client failed: ${String(failure.error)}`,
-  ).toEqual([`GET ${expected}`]);
+  ).toEqual([
+    {
+      request: `${method} ${forClient(expected, client)}`,
+      headers: Object.fromEntries(
+        Object.entries(headers).map(([name, value]) => [
+          name,
+          forClient(value, client),
+        ]),
+      ),
+      body,
+    },
+  ]);
   if (failure) throw failure.error;
 };
 
 describe.each(variants)('$name', (variant) => {
   test.each<WireCase>(variant.cases)(
     '$name',
-    async ({ call, expected }) => {
-      await expectRequest(
-        typeof expected === 'string' ? expected : expected[variant.client],
-        (baseUrl) => call(connect(variant, baseUrl)),
+    async ({ call, ...expected }) => {
+      await expectRequest(variant, expected, (baseUrl) =>
+        call(connect(variant, baseUrl)),
       );
     },
     TEST_TIMEOUT,
@@ -433,10 +751,13 @@ describe.each(variants)('$name', (variant) => {
 test(
   'axios: the instance decides the array format (#5007)',
   async () => {
-    await expectRequest('/csv?csv=a&csv=b', (baseUrl) =>
-      connectAxios(variants[1], baseUrl, {
-        paramsSerializer: { indexes: null },
-      }).getCsv({ csv: ['a', 'b'] }),
+    await expectRequest(
+      variants[1],
+      { expected: '/csv?csv=a&csv=b' },
+      (baseUrl) =>
+        connectAxios(variants[1], baseUrl, {
+          paramsSerializer: { indexes: null },
+        }).getCsv({ csv: ['a', 'b'] }),
     );
   },
   TEST_TIMEOUT,

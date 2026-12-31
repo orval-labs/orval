@@ -124,3 +124,140 @@ paths:
           schema: { type: array, items: { type: string, format: date-time } }
       responses:
         '204': { description: No content }
+  /documents:
+    post:
+      operationId: createDocument
+      requestBody: { $ref: '#/components/requestBodies/Document' }
+      responses: { '204': { description: No content } }
+    put:
+      operationId: replaceDocument
+      requestBody: { $ref: '#/components/requestBodies/Document' }
+      responses: { '204': { description: No content } }
+    patch:
+      operationId: updateDocument
+      requestBody: { $ref: '#/components/requestBodies/Document' }
+      responses: { '204': { description: No content } }
+    delete:
+      operationId: deleteDocuments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, items: { type: integer } }
+      responses: { '204': { description: No content } }
+  /text:
+    post:
+      operationId: sendText
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: string }
+      responses: { '204': { description: No content } }
+  /mixed:
+    post:
+      operationId: sendMixed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { name: { type: string } }
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses: { '204': { description: No content } }
+  /form:
+    post:
+      operationId: submitForm
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                text: { type: string }
+                count: { type: integer }
+                flag: { type: boolean }
+                tag: { type: array, items: { type: string } }
+                omitted: { type: string }
+      responses: { '204': { description: No content } }
+  /upload:
+    post:
+      operationId: upload
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                count: { type: integer }
+                tag: { type: array, items: { type: string } }
+                file: { type: string, format: binary }
+      responses: { '204': { description: No content } }
+  /binary:
+    put:
+      operationId: putBinary
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses: { '204': { description: No content } }
+  /headers:
+    get:
+      operationId: getWithHeaders
+      parameters:
+        - { name: X-Text, in: header, schema: { type: string } }
+        - { name: X-Count, in: header, schema: { type: integer } }
+        - name: X-List
+          in: header
+          style: simple
+          schema: { type: array, items: { type: string } }
+      responses: { '204': { description: No content } }
+    post:
+      operationId: postWithHeader
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { name: { type: string } }
+      responses: { '204': { description: No content } }
+    delete:
+      operationId: deleteWithHeader
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses: { '204': { description: No content } }
+components:
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: true
+      schema: { type: string }
+  requestBodies:
+    Document:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [title, count, active, tags, author, note]
+            properties:
+              title: { type: string }
+              count: { type: integer }
+              active: { type: boolean }
+              tags: { type: array, items: { type: string } }
+              author:
+                type: object
+                properties: { name: { type: string } }
+              note: { type: [string, 'null'] }
