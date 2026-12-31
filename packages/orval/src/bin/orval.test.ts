@@ -236,6 +236,21 @@ describe('built CLI', () => {
       message: 'OpenAPI spec validation failed',
       beforeBanner: false,
     },
+    ...['split', 'tags', 'tags-split'].map((mode) => ({
+      name: `the mcp client with --mode ${mode}`,
+      args: [
+        '--input',
+        'spec.json',
+        '--output',
+        CLIENT,
+        '--client',
+        'mcp',
+        '--mode',
+        mode,
+      ],
+      message: `\`client: 'mcp'\` only supports \`mode: 'single'\` (got \`${mode}\`)`,
+      beforeBanner: false,
+    })),
   ])(
     'exits with 1, reports on stderr and writes nothing for $name',
     { timeout: 2 * RUN_TIMEOUT },

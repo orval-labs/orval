@@ -64,7 +64,7 @@ npx orval --outdated   # CI check: exit 1 if generated files are stale
 
 ## Mode Selection Guide
 
-- **`single`** — Everything in one file (small APIs; recommended for `mcp`).
+- **`single`** — Everything in one file (default; small APIs). The only mode `mcp` supports; any other mode fails generation.
 - **`split`** — Separate client, schemas, and mock files.
 - **`tags`** — One file per OpenAPI tag + shared schemas.
 - **`tags-split`** — Folder per tag with split files (recommended for large APIs).

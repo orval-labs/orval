@@ -629,6 +629,36 @@ export const NodeSchema = models;
     ).toEqual([]);
   });
 
+  it.each<[string, OutputOptions]>([
+    ['without schemas', {}],
+    ['with schemas', { schemas: './two-tags-with-schemas/models' }],
+  ])('compiles two tags that share a schema %s', async (title, output) => {
+    const name = `two-tags-${title.replace(' ', '-')}`;
+    const tagged = (tag: string, operationId: string) => ({
+      post: { ...operation(operationId, ref('Node')).post, tags: [tag] },
+    });
+    await generateServer(
+      name,
+      { mode: 'single', ...output },
+      {
+        ...spec,
+        paths: {
+          '/pets': tagged('pets', 'savePet'),
+          '/files': tagged('files', 'saveFile'),
+        },
+      },
+    );
+    const files = await readdir(path.join(root, name), { recursive: true });
+
+    expect(
+      check(
+        files
+          .filter((file) => file.endsWith('.ts'))
+          .map((file) => `${name}/${file}`),
+      ),
+    ).toEqual([]);
+  });
+
   // The MCP SDK does not take these schemas, so only their own module compiles.
   it.each<[string, OutputOptions['override'], string, Record<string, unknown>]>(
     [
