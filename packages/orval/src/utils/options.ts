@@ -2093,6 +2093,18 @@ export async function normalizeOptions(
     );
   }
 
+  if (
+    normalizedOptions.output.client === OutputClient.MCP &&
+    normalizedOptions.output.mode !== OutputMode.SINGLE
+  ) {
+    throw new Error(
+      styleText(
+        'red',
+        `\`client: 'mcp'\` only supports \`mode: 'single'\` (got \`${normalizedOptions.output.mode}\`). The split/tags/tags-split modes emit files the MCP server imports from paths that do not exist, so generation would report success while the output fails to compile. Use \`mode: 'single'\` (or omit \`mode\`).`,
+      ),
+    );
+  }
+
   return normalizedOptions;
 }
 
