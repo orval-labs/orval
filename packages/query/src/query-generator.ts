@@ -2146,7 +2146,7 @@ export const generateQueryHook = async (
             }
             return queryKeyHeadersElement &&
               p.type === GetterPropType.QUERY_PARAM
-              ? `${p.name} ?? {}`
+              ? adapter.getQueryKeyParamsElement(p.name)
               : `...(${p.name} ? [${p.name}] : [])`;
           })
           .join(', ');

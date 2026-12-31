@@ -125,6 +125,10 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
         : prop.name;
     },
 
+    getQueryKeyParamsElement(paramsName) {
+      return `${paramsName} ?? {}`;
+    },
+
     getQueryKeyBodyElement(bodyName) {
       return getQueryKeyBodyObject(bodyName);
     },

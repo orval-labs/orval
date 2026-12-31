@@ -97,6 +97,9 @@ export const normalizeQueryOptions = (
     ...(queryOptions.useOperationIdAsQueryKey
       ? { useOperationIdAsQueryKey: true }
       : {}),
+    ...(queryOptions.queryKeyHeaders
+      ? { queryKeyHeaders: queryOptions.queryKeyHeaders }
+      : {}),
   };
 };
 

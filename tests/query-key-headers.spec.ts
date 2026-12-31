@@ -24,6 +24,7 @@ import {
   invalidateListProjects as invalidateVueListProjects,
   useListProjects as useVueListProjects,
 } from './generated/vue-query/query-key-headers/endpoints';
+import type { ListProjectsParams } from './generated/vue-query/query-key-headers/model';
 
 // Runtime tests for `queryKeyHeaders`, see https://github.com/orval-labs/orval/issues/4928
 
@@ -224,6 +225,19 @@ test('a vue key is the same for an omitted body and an empty ref', () => {
     expect(queryClient.getQueriesData({ queryKey: key })).toHaveLength(1);
   }
   expect(queryClient.getQueryData(getVueMatchQueryKey(ref('a')))).toBe(cached);
+});
+
+test('a vue key without params matches an entry with an empty params ref', async () => {
+  const queryClient = new VueQueryClient();
+  const cached = { data: [], status: 200 as const, headers: new Headers() };
+  const tenant = { 'X-Tenant': 'acme' };
+  const emptyRef = ref() as Ref<ListProjectsParams>;
+  const key = getVueQueryKey(emptyRef, tenant);
+  queryClient.setQueryData(key, cached);
+
+  await invalidateVueListProjects(queryClient, tenant);
+
+  expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
 });
 
 test('an empty list turns the headers off for one operation', () => {

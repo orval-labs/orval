@@ -335,6 +335,11 @@ ${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions 
     return prop.type === GetterPropType.BODY ? body.implementation : prop.name;
   },
 
+  getQueryKeyParamsElement(paramsName: string): string {
+    const { resolve } = getVueReactivity(hasQueryV5);
+    return `computed(() => ${resolve}(${paramsName}) ?? {})`;
+  },
+
   getQueryKeyBodyElement(bodyName: string): string {
     const { resolve } = getVueReactivity(hasQueryV5);
     return `computed(() => (${getQueryKeyBodyObject(`${resolve}(${bodyName})`)}))`;

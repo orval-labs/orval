@@ -132,7 +132,7 @@ export const getListProjectsQueryKey = (
 ) => {
   const queryKey = [
     'projects',
-    params ?? {},
+    computed(() => toValue(params) ?? {}),
     computed(() => ({
       headers: {
         ...(toValue(headers)?.['X-Tenant'] !== undefined
