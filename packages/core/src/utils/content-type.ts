@@ -65,6 +65,12 @@ export function isTextContentType(contentType: string): boolean {
   );
 }
 
+/** Whether a base media type is JSON Lines or an RFC 7464 JSON text sequence. */
+const isSequentialJsonBaseType = (baseType: string): boolean =>
+  baseType === 'application/jsonl' ||
+  baseType === 'application/json-seq' ||
+  /^[^/\s]+\/[^/\s]+\+json-seq$/.test(baseType);
+
 export type MediaTypeKind =
   | 'json'
   | 'ndjson'
@@ -81,7 +87,8 @@ export type MediaTypeKind =
  * Standards cover part of this: names are case-insensitive and may carry
  * parameters (RFC 9110 section 8.3.1), the WHATWG MIME Sniffing standard
  * defines the JSON MIME types (`application/json`, `text/json` and `+json`),
- * and OpenAPI 3.2 names `application/x-ndjson`. Counting other names that
+ * and OpenAPI 3.2 names `application/x-ndjson`, `application/jsonl` and
+ * `application/json-seq`, which all count as `'ndjson'`. Counting other names that
  * contain `json` or `ndjson` is for compatibility only.
  *
  * {@link isJsonValueContentType} stays strict, because request serialization
@@ -93,7 +100,8 @@ export function getMediaTypeKind(contentType: string): MediaTypeKind {
   if (isBinaryContentType(baseType)) return 'binary';
   if (
     !baseType.endsWith('+json') &&
-    /ndjson|(?:^|[^a-z0-9])nd-json/.test(baseType)
+    (/ndjson|(?:^|[^a-z0-9])nd-json/.test(baseType) ||
+      isSequentialJsonBaseType(baseType))
   ) {
     return 'ndjson';
   }
@@ -110,14 +118,15 @@ export function isJsonOrNdjsonContentType(contentType: string): boolean {
 
 /**
  * Whether a response media type is a stream that cannot back a Query/SWR hook:
- * Server-Sent Events or newline-delimited JSON.
+ * Server-Sent Events or sequential JSON (ndjson, JSON Lines, JSON sequences).
  */
 export function isStreamingContentType(contentType: string): boolean {
   const baseType = getBaseMediaType(contentType);
   return (
     baseType === 'text/event-stream' ||
     baseType === 'application/x-ndjson' ||
-    baseType === 'application/ndjson'
+    baseType === 'application/ndjson' ||
+    isSequentialJsonBaseType(baseType)
   );
 }
 

@@ -325,6 +325,15 @@ export function getReportResource(
   requestHeaders: (ctx: ResourceParamsContext) => string | undefined,
   filteredParams: (ctx: ResourceParamsContext) => string | undefined,
   headers: (ctx: ResourceParamsContext) => GetReportHeaders,
+  accept2?: 'application/json',
+  params?: (ctx: ResourceParamsContext) => GetReportParams | undefined,
+  options?: OrvalHttpResourceOptions<Report, unknown>,
+): HttpResourceRef<Report | undefined>;
+export function getReportResource(
+  accept: (ctx: ResourceParamsContext) => string | undefined,
+  requestHeaders: (ctx: ResourceParamsContext) => string | undefined,
+  filteredParams: (ctx: ResourceParamsContext) => string | undefined,
+  headers: (ctx: ResourceParamsContext) => GetReportHeaders,
   accept2: GetReportAccept = 'application/json',
   params?: (ctx: ResourceParamsContext) => GetReportParams | undefined,
   options?:
@@ -410,6 +419,11 @@ export function getExportResource(
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getExportResource(
   headers: (ctx: ResourceParamsContext) => GetExportHeaders,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Report, unknown>,
+): HttpResourceRef<Report | undefined>;
+export function getExportResource(
+  headers: (ctx: ResourceParamsContext) => GetExportHeaders,
   accept: GetExportAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Report, unknown>
@@ -490,6 +504,11 @@ export function getPublicReportResource(
   accept: 'application/pdf',
   options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
 ): HttpResourceRef<ArrayBuffer | undefined>;
+export function getPublicReportResource(
+  headers: (ctx: ResourceParamsContext) => GetPublicReportHeaders,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Report, unknown>,
+): HttpResourceRef<Report | undefined>;
 export function getPublicReportResource(
   headers: (ctx: ResourceParamsContext) => GetPublicReportHeaders,
   accept: GetPublicReportAccept = 'application/json',

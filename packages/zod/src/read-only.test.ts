@@ -166,6 +166,36 @@ describe('readOnly properties in request bodies', () => {
     expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
   });
 
+  it('keeps the other requirements of an allOf member whose properties are all readOnly', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        {
+          type: 'object',
+          required: ['name'],
+          properties: { id: { type: 'string', readOnly: true } },
+        },
+        { type: 'object', properties: { name: { type: 'string' } } },
+      ],
+    });
+    const [body] = validators(implementation);
+
+    expect(body.safeParse({}).success).toBe(false);
+    expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
+  });
+
+  it('keeps rejecting null when an allOf member whose properties are all readOnly is dropped', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        allReadOnly,
+        { type: ['object', 'null'], properties: { name: { type: 'string' } } },
+      ],
+    });
+    const [body] = validators(implementation);
+
+    expect(body.safeParse(null).success).toBe(false);
+    expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
+  });
+
   it('keeps an anyOf branch whose properties are all readOnly closed', async () => {
     const { implementation } = await generate(
       {
@@ -242,5 +272,95 @@ describe('readOnly properties in request bodies', () => {
       expect(body.safeParse({}).success).toBe(true);
       expect(body.safeParse({ extra: 1 }).success).toBe(false);
     });
+  });
+});
+
+const account: OpenApiSchemaObject = {
+  type: 'object',
+  required: ['name', 'password'],
+  properties: {
+    name: { type: 'string' },
+    password: { type: 'string', writeOnly: true },
+  },
+};
+
+describe('writeOnly properties in responses', () => {
+  it('omits writeOnly properties from responses but keeps them in request bodies', async () => {
+    const { implementation } = await generate(account);
+    const [body, response] = validators(implementation);
+
+    expect(response.safeParse({ name: 'Ann' }).success).toBe(true);
+    expect(body.safeParse({ name: 'Ann' }).success).toBe(false);
+    expect(body.safeParse({ name: 'Ann', password: 's3cret' }).success).toBe(
+      true,
+    );
+  });
+
+  it('omits writeOnly properties of allOf members', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        account,
+        {
+          type: 'object',
+          required: ['role'],
+          properties: { role: { type: 'string' } },
+        },
+      ],
+    });
+    const [body, response] = validators(implementation);
+
+    expect(response.safeParse({ name: 'Ann', role: 'admin' }).success).toBe(
+      true,
+    );
+    expect(body.safeParse({ name: 'Ann', role: 'admin' }).success).toBe(false);
+  });
+
+  it('keeps the other requirements of an allOf member whose properties are all writeOnly', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        {
+          type: 'object',
+          required: ['name'],
+          properties: { password: { type: 'string', writeOnly: true } },
+        },
+        { type: 'object', properties: { name: { type: 'string' } } },
+      ],
+    });
+    const [, response] = validators(implementation);
+
+    expect(response.safeParse({}).success).toBe(false);
+    expect(response.safeParse({ name: 'Ann' }).success).toBe(true);
+  });
+
+  it('keeps rejecting null when an allOf member whose properties are all writeOnly is dropped', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        {
+          type: 'object',
+          properties: { password: { type: 'string', writeOnly: true } },
+        },
+        { type: ['object', 'null'], properties: { name: { type: 'string' } } },
+      ],
+    });
+    const [, response] = validators(implementation);
+
+    expect(response.safeParse(null).success).toBe(false);
+    expect(response.safeParse({ name: 'Ann' }).success).toBe(true);
+  });
+
+  it('omits writeOnly properties of nested objects and array items', async () => {
+    const { implementation } = await generate({
+      type: 'object',
+      required: ['owner', 'members'],
+      properties: {
+        owner: account,
+        members: { type: 'array', items: account },
+      },
+    });
+    const [body, response] = validators(implementation);
+    const team = { owner: { name: 'Ann' }, members: [{ name: 'Bob' }] };
+
+    expect(response.safeParse(team).success).toBe(true);
+    expect(body.safeParse(team).success).toBe(false);
   });
 });

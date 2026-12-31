@@ -24,6 +24,44 @@ import type {
   User,
 } from './http-schemas';
 
+const getHeaders = (
+  ...sources: (
+    | RequestInit['headers']
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit['headers'],
+    Record<string, unknown>
+  >;
+};
+
 export type HTTPStatusCode1xx = 100 | 101 | 102 | 103;
 export type HTTPStatusCode2xx = 200 | 201 | 202 | 203 | 204 | 205 | 206 | 207;
 export type HTTPStatusCode3xx = 300 | 301 | 302 | 303 | 304 | 305 | 307 | 308;
@@ -129,6 +167,7 @@ export const findPetsByStatus = async (
   const res = await fetch(getFindPetsByStatusUrl(params), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -217,6 +256,7 @@ export const findPetsByTags = async (
   const res = await fetch(getFindPetsByTagsUrl(params), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -294,6 +334,7 @@ export const getPetById = async (
   const res = await fetch(getGetPetByIdUrl(petId), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -381,6 +422,7 @@ export const updatePetWithForm = async (
   const res = await fetch(getUpdatePetWithFormUrl(petId, params), {
     ...options,
     method: 'POST',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -561,6 +603,7 @@ export const getOrderById = async (
   const res = await fetch(getGetOrderByIdUrl(orderId), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -706,6 +749,7 @@ export const loginUser = async (
   const res = await fetch(getLoginUserUrl(params), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -830,6 +874,7 @@ export const getUserByName = async (
   const res = await fetch(getGetUserByNameUrl(username), {
     ...options,
     method: 'GET',
+    headers: getHeaders({ Accept: `application/json` }, options?.headers),
   });
 
   const contentType = (res.headers.get('content-type') ?? '').toLowerCase();

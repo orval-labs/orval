@@ -270,6 +270,14 @@ export function confirmReservationResource(
 ): HttpResourceRef<string | undefined>;
 export function confirmReservationResource(
   token: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  confirmReservationBody?: (
+    ctx: ResourceParamsContext,
+  ) => ConfirmReservationBody | undefined,
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function confirmReservationResource(
+  token: (ctx: ResourceParamsContext) => string | undefined,
   accept: ConfirmReservationAccept = 'application/json',
   confirmReservationBody?: (
     ctx: ResourceParamsContext,
@@ -325,6 +333,11 @@ export function listItemsResource(
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
+export function listItemsResource(
+  params: (ctx: ResourceParamsContext) => ListItemsParams | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Items, unknown>,
+): HttpResourceRef<Items | undefined>;
 export function listItemsResource(
   params: (ctx: ResourceParamsContext) => ListItemsParams | undefined,
   accept: ListItemsAccept = 'application/json',

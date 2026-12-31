@@ -232,7 +232,28 @@ paths:
                 $ref: '#/components/schemas/Item'
         '204':
           description: No item yet
+  /items/{id}/summary:
+    get:
+      summary: Get an item summary as JSON or as plain text
+      operationId: getItemSummary
+      tags:
+        - items
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          $ref: '#/components/responses/ItemSummary'
 components:
+  responses:
+    ItemSummary:
+      description: Item as JSON, or a plain-text summary
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Item'
+        text/plain:
+          schema:
+            type: string
   parameters:
     Id:
       name: id

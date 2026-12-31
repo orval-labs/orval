@@ -27,21 +27,19 @@ import {
 } from '@orval/core';
 
 /**
- * Whether a response media type is an ndjson stream, in any letter case.
+ * Whether a response media type is an ndjson or sequential JSON stream, in any letter case.
  */
 export const isContentTypeNdJson = (contentType: string) =>
-  [
-    'application/x-ndjson',
-    'application/ndjson',
-    'application/nd-json',
-  ].includes(normalizeMediaType(contentType));
+  /^(application\/(x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+\/[^/;\s]+\+json-seq)$/.test(
+    normalizeMediaType(contentType),
+  );
 
 /**
  * Emitted regular expression matching the same `content-type` values as
  * `isContentTypeNdJson`, so a parameter naming ndjson doesn't count.
  */
 export const NDJSON_CONTENT_TYPE_REGEX =
-  '/^application[/](x-ndjson|nd-?json)\\s*(;|$)/i';
+  '/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\\s]+[/][^/;\\s]+\\+json-seq)\\s*(;|$)/i';
 
 /**
  * Whether a response media type is a Server-Sent Events stream, in any letter
@@ -278,6 +276,30 @@ export const formatSseDataParseMode = (
             `${/^\d+$/.test(status) ? status : `'${status}'`}: '${statusMode}'`,
         )
         .join(', ')} }`;
+
+/**
+ * The type an SSE stream yields for an event with `dataType` as its data: the
+ * data alone, or with `sseEvent: 'full'` the whole event. An empty `data` is no
+ * JSON value, so there it is `undefined`. Without a `status` the type covers
+ * the events of every success status.
+ */
+export const getSseYieldType = (
+  dataType: string,
+  { response, override }: Pick<GeneratorVerbOptions, 'response' | 'override'>,
+  context: ContextSpec,
+  status?: string,
+): string => {
+  if (override.fetch.sseEvent !== 'full') return dataType;
+  const parseMode = getSseDataParseMode(response, context);
+  const isJson =
+    typeof parseMode === 'string'
+      ? parseMode === 'json'
+      : status
+        ? parseMode[status.toUpperCase()] === 'json'
+        : Object.values(parseMode).includes('json');
+  const readonly = override.useReadonly ? 'readonly ' : '';
+  return `{ ${readonly}event: string; ${readonly}data: ${dataType}${isJson ? ' | undefined' : ''}; ${readonly}id?: string }`;
+};
 
 const isBodylessNoContentEntry = ({
   key,
@@ -1139,7 +1161,8 @@ export const getResponseDateDeserializer = (
   // ndjson skips date deserialization: its media type contains `json`, but
   // the body is a stream of values. An SSE stream converts each event instead
   // of the whole body, and so does an ndjson one whose lines are validated,
-  // since the schema expects a `Date`.
+  // since the schema expects a `Date`. A JSON body declared beside ndjson is
+  // still converted.
   const isEventStream = isEventStreamResponse(response, context, override);
   const isValidatedNdJson =
     !isEventStream &&
@@ -1148,7 +1171,7 @@ export const getResponseDateDeserializer = (
   const isNdJson =
     !isEventStream &&
     !isValidatedNdJson &&
-    getNdJsonMode(response) !== undefined;
+    getNdJsonMode(response) === 'stream';
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps
@@ -1184,6 +1207,35 @@ export const getSuccessBodyCondition = (
   return [...keys]
     .map((key) => getResponseStatusCondition({ key, declaredKeys, accessor }))
     .join(' || ');
+};
+
+/**
+ * The condition under which a mutator's response envelope `res` holds a body
+ * to convert. An ndjson response declared beside JSON has a `stream` instead of
+ * `data`.
+ */
+export const getEnvelopeDataCondition = (response: GetterResponse) => {
+  const condition = getSuccessBodyCondition(response, 'res.status');
+  return getNdJsonMode(response) === 'mixed'
+    ? `'data' in res && (${condition})`
+    : condition;
+};
+
+/**
+ * Converts what a mutator without a response envelope resolves to. For JSON
+ * declared beside ndjson that can be the unread `Response` of the stream, whose
+ * properties must not be converted.
+ */
+export const getBareMutatorDateTransform = (
+  response: GetterResponse,
+  { name }: GeneratedDateDeserializer,
+  isHook = false,
+) => {
+  const converted = `${name}(value as ${response.definition.success})`;
+  if (getNdJsonMode(response) === 'mixed') {
+    return `.then((value) => value instanceof globalThis.Response ? value : ${converted})`;
+  }
+  return isHook ? `.then((value) => ${converted})` : `.then(${name})`;
 };
 
 /**

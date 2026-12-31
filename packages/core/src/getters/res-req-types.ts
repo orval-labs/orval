@@ -1317,7 +1317,7 @@ const isMediaTypeList = (contentType: string): boolean => {
  * without parameters. A list of types is not a single type to label a part
  * with.
  */
-const isJsonMediaType = (contentType: string): boolean =>
+export const isJsonMediaType = (contentType: string): boolean =>
   !isMediaTypeList(contentType) &&
   /^(?:application\/json|[\w.-]+\/[\w.-]+\+json)\s*(?:;|$)/i.test(
     contentType.trim(),
@@ -1334,7 +1334,7 @@ const isJsonMediaType = (contentType: string): boolean =>
  * that contains itself stops the walk while one that two sibling branches
  * share (`anyOf: [$ref Tags, $ref Tags]`) is checked in each.
  */
-const isJsonContainerSchema = (
+export const isJsonContainerSchema = (
   schema: OpenApiSchemaObject,
   context: ContextSpec,
   ancestors: ReadonlySet<OpenApiSchemaObject> = new Set(),
@@ -1387,7 +1387,7 @@ const appendJsonPart = (
  * Array counterpart of {@link isEffectivelyObjectSchema}: `type: array`
  * either on the schema itself or behind its `allOf` members.
  */
-function isEffectivelyArraySchema(
+export function isEffectivelyArraySchema(
   schema: OpenApiSchemaObject,
   context: ContextSpec,
   seen: Set<OpenApiSchemaObject> = new Set(),
@@ -1420,7 +1420,7 @@ function isEffectivelyArraySchema(
  * `nullable: true` next to a `$ref` or `allOf` arrives after the upgrade.
  * A schema that is typed or object-shaped on its own is returned as is.
  */
-function unwrapNullableSchema(
+export function unwrapNullableSchema(
   schema: OpenApiSchemaObject,
   context: ContextSpec,
 ): OpenApiSchemaObject {

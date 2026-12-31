@@ -32,6 +32,7 @@ import {
   type NormalizedMcpSkillsOptions,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
+  OutputHttpClient,
   getKey,
   getPropertyAccessor,
   pascal,
@@ -48,6 +49,8 @@ import {
 } from '@orval/fetch';
 import {
   generateZodSections,
+  getDecodeAllOfHelper,
+  getMixedResponseMediaType,
   getZodImportSource,
   hasResponseSchema,
   isObjectResponseSchema,
@@ -179,6 +182,53 @@ const hasOutputSchema = (
   hasResponseSchema(verbOption, context);
 
 /**
+ * `outputSchema` describes one media type, so a success response that declares
+ * others needs an `Accept` header, or the server may answer with one of those.
+ * As a header of `override.requestOptions` it is the default that the header
+ * parameters and the options of the caller replace. A custom handler of an
+ * operation that can stream chooses the media type itself.
+ */
+const withAcceptHeader = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+): GeneratorVerbOptions => {
+  const { override } = verbOption;
+  const mediaType =
+    hasOutputSchema(verbOption, context) &&
+    !canStreamSuccess(verbOption, context)
+      ? getMixedResponseMediaType(verbOption, context)
+      : undefined;
+  const requestOptions = isObject(override.requestOptions)
+    ? override.requestOptions
+    : {};
+  const headers = isObject(requestOptions.headers)
+    ? requestOptions.headers
+    : {};
+  if (
+    !mediaType ||
+    Object.keys(headers).some((name) => name.toLowerCase() === 'accept')
+  ) {
+    return verbOption;
+  }
+
+  // The client writes these values into a template literal.
+  const accept = jsStringLiteralEscape(mediaType).replaceAll(
+    /`|\$\{/g,
+    String.raw`\$&`,
+  );
+  return {
+    ...verbOption,
+    override: {
+      ...override,
+      requestOptions: {
+        ...requestOptions,
+        headers: { Accept: accept, ...headers },
+      },
+    },
+  };
+};
+
+/**
  * How a handler calls the client and reads the response `res`: the text of a
  * failed one, and the `data` of any other. A tool result cannot stream, so a
  * stream is read to its end and its items are collected.
@@ -190,6 +240,7 @@ const getResponseReader = (
   const format = getStreamFormat(verbOption, context);
   if (!format) {
     return {
+      isEventStream: false,
       errorText: 'JSON.stringify(res.data ?? null)',
       readData: '',
       data: 'res.data',
@@ -211,6 +262,7 @@ const getResponseReader = (
           collectItems('res.stream as AsyncIterable<unknown>');
 
   return {
+    isEventStream: format === 'sse',
     // The client reads a failed event stream itself, and returns its `data`.
     errorText:
       format === 'sse'
@@ -274,7 +326,19 @@ export const getMcpHeader: ClientHeaderBuilder = (params) => {
   const { verbOptions, output } = params;
   // The client functions are in the same module, so it needs their helpers
   // rather than an import of them.
-  if (output.override.mcp.singleModule) return generateFetchHeader(params);
+  if (output.override.mcp.singleModule) {
+    const fetchHeader = generateFetchHeader(params);
+    const decodeHelper = getDecodeAllOfHelper(
+      params.clientImplementation,
+      output.override.zod.variant,
+    );
+    return isString(fetchHeader)
+      ? decodeHelper + fetchHeader
+      : {
+          ...fetchHeader,
+          implementation: decodeHelper + fetchHeader.implementation,
+        };
+  }
 
   const targetInfo = getFileInfo(output.target);
   const schemasPath = (
@@ -463,16 +527,86 @@ ${handlerArgsTypes.join('\n')}
   const fetchArgs = fetchParams.length > 0 ? `${fetchParams.join(', ')}, ` : '';
 
   const { record } = getGlobalTypeNames(options.context);
-  const { errorText, readData, data, requestOptions } = getResponseReader(
-    verbOptions,
-    options.context,
-  );
+  const { isEventStream, errorText, readData, data, requestOptions } =
+    getResponseReader(verbOptions, options.context);
 
   const customHandler = options.override.mcp.handler;
+  // Use the operation's merged override, matching `packages/fetch`.
+  if (verbOptions.override.requestOptions === false) {
+    throw new Error(
+      `[orval/mcp] \`override.requestOptions: false\` is not supported for \`${verbOptions.operationName}\`: the generated MCP handler passes request options to the client function. Remove \`override.requestOptions: false\` or set \`override.requestOptions: true\`.`,
+    );
+  }
+  // Only a mutator with an inferred return type can add the envelope itself.
+  if (
+    !customHandler &&
+    !verbOptions.mutator?.inferred &&
+    !verbOptions.override.fetch.includeHttpResponseReturnType
+  ) {
+    throw new Error(
+      `[orval/mcp] \`override.fetch.includeHttpResponseReturnType: false\` is not supported for \`${verbOptions.operationName}\` without a custom handler: the default MCP handler reads \`status\` and \`data\` from the response envelope. Set \`override.fetch.includeHttpResponseReturnType: true\` or configure \`override.mcp.handler\`.`,
+    );
+  }
+
+  const usesKy =
+    options.context.output.httpClient === OutputHttpClient.KY &&
+    !verbOptions.mutator;
+  // `packages/fetch` throws `{ status, info }` for non-ky built-in calls and
+  // non-hook SSE mutators; other mutators and ky own error handling.
+  const clientThrowsOnError =
+    verbOptions.override.fetch.forceSuccessResponse &&
+    !usesKy &&
+    (!verbOptions.mutator || (isEventStream && !verbOptions.mutator.isHook));
+
+  const callAndHandleError = clientThrowsOnError
+    ? `let res;
+  try {
+    res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
+  } catch (error) {
+    if (
+      error instanceof globalThis.Error &&
+      'status' in error &&
+      typeof error.status === 'number' &&
+      'info' in error
+    ) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(error.info ?? null),
+          },
+        ],
+        isError: true,
+      };
+    }
+    throw error;
+  }`
+    : `const res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
+
+  if (res.status >= 400) {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: ${errorText},
+        },
+      ],
+      isError: true,
+    };
+  }`;
+
+  // The client takes `reconnect` out before it calls a mutator, whose own type
+  // for the options may forbid it, so that type must not see it.
+  const reconnectDefault = isEventStream
+    ? verbOptions.mutator
+      ? '\n    ...({ reconnect: false } as object),'
+      : '\n    reconnect: false,'
+    : '';
+
   const handlerImplementation = customHandler
     ? `
 export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, ctx: ServerContext, toStructuredContent: (data: unknown) => { success: true; data: ${record}<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
-  const fetcher = (overrides?: RequestInit) => ${verbOptions.operationName}(${fetchArgs}{
+  const fetcher = (overrides?: RequestInit) => ${verbOptions.operationName}(${fetchArgs}{${reconnectDefault}
     ...options,
     ...overrides,
     headers: {
@@ -485,19 +619,7 @@ export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit
 };`
     : `
 export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, toStructuredContent: (data: unknown) => { success: true; data: ${record}<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
-  const res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
-
-  if (res.status >= 400) {
-    return {
-      content: [
-        {
-          type: 'text' as const,
-          text: ${errorText},
-        },
-      ],
-      isError: true,
-    };
-  }
+  ${callAndHandleError}
 ${readData}
   const text = JSON.stringify(${data} ?? null);
   const result = toStructuredContent(${data});
@@ -588,7 +710,12 @@ const generateSingleModuleOperation: ClientBuilder = async (
   const { context, override } = options;
   const { output } = context;
   const [client, schemas] = await Promise.all([
-    generateFetchClient(verbOptions, options, outputClient, output),
+    generateFetchClient(
+      withAcceptHeader(verbOptions, context),
+      options,
+      outputClient,
+      output,
+    ),
     generateToolSchemas(verbOptions, output, context),
   ]);
 
@@ -1034,7 +1161,12 @@ const generateZodFiles = async (
     ? `${getOrvalGeneratedTypes(output.override.useReadonlyArrays)}\n`
     : '';
 
-  const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${modelsImport}${mutatorsImports}${formatTypeImports ? `${formatTypeImports}\n` : ''}\n${helperTypes}${implementation}\n`;
+  const decodeHelper = getDecodeAllOfHelper(
+    implementation,
+    output.override.zod.variant,
+  );
+
+  const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${modelsImport}${mutatorsImports}${formatTypeImports ? `${formatTypeImports}\n` : ''}\n${helperTypes}${decodeHelper}${implementation}\n`;
 
   return [
     {
@@ -1075,7 +1207,12 @@ const generateHttpClientFiles = async (
         output: output.target,
       };
 
-      return generateFetchClient(verbOption, options, output.client, output);
+      return generateFetchClient(
+        withAcceptHeader(verbOption, context),
+        options,
+        output.client,
+        output,
+      );
     }),
   );
 

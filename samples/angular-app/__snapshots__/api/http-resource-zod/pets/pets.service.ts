@@ -329,6 +329,12 @@ export function listPetsResource(
   options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
 export function listPetsResource(
+  accept?: 'application/json',
+  params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
+  options?: OrvalHttpResourceOptions<PetsOutput, unknown, true>,
+): HttpResourceRef<PetsOutput | undefined>;
+export function listPetsResource(
   accept: ListPetsAccept = 'application/json',
   params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   version?: (ctx: ResourceParamsContext) => number,
@@ -387,6 +393,12 @@ export function showPetByIdResource(
 export function showPetByIdResource(
   petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
+  version?: (ctx: ResourceParamsContext) => number,
+  options?: OrvalHttpResourceOptions<PetOutput, unknown, true>,
+): HttpResourceRef<PetOutput | undefined>;
+export function showPetByIdResource(
+  petId: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
   version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<PetOutput, unknown, true>,
 ): HttpResourceRef<PetOutput | undefined>;

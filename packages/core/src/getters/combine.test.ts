@@ -78,6 +78,282 @@ const createCombineContext = ({
 const context = createCombineContext();
 
 describe('combineSchemas (allOf required handling)', () => {
+  const combineCamelCase = (
+    schema: OpenApiSchemaObject,
+    schemas: Record<string, OpenApiSchemaObject>,
+  ) =>
+    combineSchemas({
+      schema,
+      name: 'Request',
+      separator: 'allOf',
+      context: createCombineContext({
+        schemas,
+        override: { namingConvention: { properties: 'camelCase' } },
+      }),
+      nullable: '',
+    }).value;
+
+  const snakeBase = {
+    type: 'object',
+    properties: { pet_name: { type: 'string' } },
+  } satisfies OpenApiSchemaObject;
+
+  it('treats a type array with a nullable anyOf member as a union', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Clash' },
+          {
+            type: ['string', 'object'],
+            anyOf: [{ type: 'null' }, snakeBase],
+          },
+        ],
+        required: ['pet_name'],
+      },
+      {
+        Clash: {
+          type: 'object',
+          properties: {
+            pet_name: { type: 'string' },
+            'pet-name': { type: 'string' },
+          },
+        },
+      },
+    );
+
+    expect(value).toContain("'pet_name'");
+    expect(value).not.toContain("'petName'");
+  });
+
+  it('keeps a required key of a nullable object member that has an enum', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Other' },
+          { anyOf: [{ type: 'null' }, { ...snakeBase, enum: ['a'] }] },
+        ],
+        required: ['pet_name'],
+      },
+      { Other: { type: 'object', properties: { z: { type: 'string' } } } },
+    );
+
+    expect(value).toContain("'petName'");
+    expect(value).not.toContain("'pet_name'");
+  });
+
+  it('picks renamed keys under namingConvention.properties', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [{ $ref: '#/components/schemas/Snake' }],
+        required: ['pet_name'],
+      },
+      { Snake: snakeBase },
+    );
+
+    expect(value).toBe("Snake & Required<Pick<Snake, 'petName'>>");
+  });
+
+  it('renames a key required inside an inline allOf member', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Snake' },
+          { type: 'object', required: ['pet_name'] },
+        ],
+      },
+      { Snake: snakeBase },
+    );
+
+    expect(value).toContain("'petName'");
+    expect(value).not.toContain("'pet_name'");
+  });
+
+  it('renames a key declared behind a nested composition', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [{ $ref: '#/components/schemas/Outer' }],
+        required: ['pet_name'],
+      },
+      {
+        Snake: snakeBase,
+        Outer: {
+          oneOf: [{ allOf: [{ $ref: '#/components/schemas/Snake' }] }],
+        },
+      },
+    );
+
+    expect(value).toContain("'petName'");
+    expect(value).not.toContain("'pet_name'");
+  });
+
+  it('keeps a key whose converted name would collide', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [{ $ref: '#/components/schemas/Clash' }],
+        required: ['pet_name'],
+      },
+      {
+        Clash: {
+          type: 'object',
+          properties: {
+            pet_name: { type: 'string' },
+            petName: { type: 'number' },
+          },
+        },
+      },
+    );
+
+    expect(value).toBe("Clash & Required<Pick<Clash, 'pet_name'>>");
+  });
+
+  it('takes names from the merged allOf shape the model has', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [{ $ref: '#/components/schemas/Merged' }],
+        required: ['pet_name'],
+      },
+      {
+        Id: { type: 'object', properties: { id: { type: 'string' } } },
+        Merged: {
+          allOf: [
+            { $ref: '#/components/schemas/Id' },
+            { type: 'object', properties: { pet_name: { type: 'string' } } },
+            { type: 'object', properties: { petName: { type: 'number' } } },
+          ],
+        },
+      },
+    );
+
+    expect(value).toBe("Merged & Required<Pick<Merged, 'pet_name'>>");
+  });
+
+  it('does not take a second name from a union branch', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Clash' },
+          { $ref: '#/components/schemas/Choice' },
+        ],
+        required: ['pet_name'],
+      },
+      {
+        Clash: {
+          type: 'object',
+          properties: {
+            pet_name: { type: 'string' },
+            'pet-name': { type: 'string' },
+          },
+        },
+        Snake: snakeBase,
+        Other: { type: 'object', properties: { z: { type: 'string' } } },
+        Choice: {
+          oneOf: [
+            { $ref: '#/components/schemas/Snake' },
+            { $ref: '#/components/schemas/Other' },
+          ],
+        },
+      },
+    );
+
+    expect(value).toBe(
+      "Clash & Choice & Required<Pick<Clash & Choice, 'pet_name'>>",
+    );
+  });
+
+  const clash = {
+    type: 'object',
+    properties: {
+      pet_name: { type: 'string' },
+      'pet-name': { type: 'string' },
+    },
+  } satisfies OpenApiSchemaObject;
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a scalar', { type: 'string' }],
+    ['a nullable scalar', { type: ['string', 'null'] }],
+    ['an enum', { type: 'string', enum: ['a'] }],
+    ['an untyped enum', { enum: ['a'] }],
+  ])('takes no name from the properties of %s', (_, scalar) => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Clash' },
+          { $ref: '#/components/schemas/Scalar' },
+        ],
+        required: ['pet_name'],
+      },
+      {
+        Clash: clash,
+        Scalar: { ...scalar, properties: snakeBase.properties },
+      },
+    );
+
+    expect(value).not.toContain("'petName'");
+  });
+
+  it('does not take a second name from a multi-type member', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Clash' },
+          { $ref: '#/components/schemas/Multi' },
+        ],
+        required: ['pet_name'],
+      },
+      {
+        Clash: clash,
+        Multi: {
+          type: ['string', 'object'],
+          properties: snakeBase.properties,
+        },
+      },
+    );
+
+    expect(value).not.toContain("'petName'");
+  });
+
+  it.each(['oneOf', 'anyOf'] as const)(
+    'takes names from the object a nullable %s emits',
+    (composition) => {
+      // The resolver caches by ref, so each case needs its own schema name.
+      const ref = composition === 'oneOf' ? 'NullableOne' : 'NullableAny';
+      const value = combineCamelCase(
+        {
+          allOf: [
+            { $ref: `#/components/schemas/${ref}` },
+            { $ref: '#/components/schemas/Snake' },
+          ],
+          required: ['pet_name'],
+        },
+        {
+          Snake: snakeBase,
+          [ref]: {
+            // Not emitted: only the object member and `null` are.
+            properties: clash.properties,
+            [composition]: [snakeBase, { type: 'null' }],
+          },
+        },
+      );
+
+      const type = composition === 'oneOf' ? ref : `(${ref} | null)`;
+      expect(value).toBe(
+        `${type} & Snake & Required<Pick<${type} & Snake, 'petName'>>`,
+      );
+    },
+  );
+
+  it('keeps a required key that no schema declares', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [{ $ref: '#/components/schemas/Snake' }, true],
+        required: ['not_there'],
+      },
+      { Snake: snakeBase },
+    );
+
+    expect(value).toContain("'not_there'");
+  });
+
   it('does not add Required<Pick> when required properties are defined on parent', () => {
     const schema: OpenApiSchemaObject = {
       type: 'object',

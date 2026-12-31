@@ -4,6 +4,7 @@ import {
   dedupeUnionType,
   escape,
   escapeRegExp,
+  getPatternSource,
   jsStringEscape,
   jsStringLiteralEscape,
   stringify,
@@ -501,5 +502,27 @@ describe('toJsLiteral __proto__ handling', () => {
     expect(toJsLiteral({ a: Number.NaN, b: [Number.POSITIVE_INFINITY] })).toBe(
       '{"a":null,"b":[null]}',
     );
+  });
+});
+
+describe('getPatternSource', () => {
+  it.each([
+    ['^https?://', '^https?://'],
+    [String.raw`^https:\/\/`, String.raw`^https:\/\/`],
+    ['^/', '^/'],
+    ['/v1', '/v1'],
+    ['/', '/'],
+    ['//', '//'],
+    [String.raw`/a\/`, String.raw`/a\/`],
+  ])('keeps the slashes of %s', (pattern, expected) => {
+    expect(getPatternSource(pattern)).toBe(expected);
+  });
+
+  it.each([
+    ['/^[a-z]+$/', '^[a-z]+$'],
+    ['/^https?:///', '^https?://'],
+    [String.raw`/a\\/`, String.raw`a\\`],
+  ])('strips the delimiters of %s', (pattern, expected) => {
+    expect(getPatternSource(pattern)).toBe(expected);
   });
 });

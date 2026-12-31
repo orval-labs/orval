@@ -6,7 +6,6 @@ import {
   type ContextSpec,
   emitResponseValidation,
   type ErrorResponseSchema,
-  encodeRouteParameters,
   generateFormDataAndUrlEncodedFunction,
   generateRequestDateSerializer,
   generateVerbImports,
@@ -60,6 +59,7 @@ import {
   isFetchFactoryMode,
   markFactoryOperation,
 } from './http-client-injection-factory';
+import { encodeFetchRouteParameters } from './path-parameters';
 import {
   getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
@@ -70,9 +70,12 @@ import {
   formatSseDataParseMode,
   getSseDataParseMode,
   getSseNoContentMatch,
+  getSseYieldType,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getBareMutatorDateTransform,
   getEnvelopeContentTypeArgument,
+  getEnvelopeDataCondition,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
   getStreamEventValidation,
@@ -97,6 +100,7 @@ import {
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
 import { clientConfigTemplate, RUNTIME_TEMPLATE } from './runtime';
+import { getRequestParameters } from './single-argument';
 
 /**
  * Whether the request functions use the shared runtime: the fetch client, and
@@ -359,9 +363,12 @@ const getResponseTypes = (
   outputTypeRef: string | undefined,
   errorSchemas: readonly ErrorResponseSchema[] = [],
   isEventStream = false,
-  mutator?: GeneratorVerbOptions['mutator'],
-  recordTypeName = 'Record',
+  mutator: GeneratorVerbOptions['mutator'],
+  context: ContextSpec,
 ) => {
+  const recordTypeName = getGlobalTypeNames(context).record;
+  const getYieldType = (dataType: string, status?: string) =>
+    getSseYieldType(dataType, { response, override }, context, status);
   const ndJsonEntryType = getNdJsonEntryType({ response, mutator });
   const validatedError = new Map(
     errorSchemas.map(({ status, name }) => [String(status), name]),
@@ -385,13 +392,13 @@ const getResponseTypes = (
       ];
       const parts = [
         ...(streamItemTypes.length > 0
-          ? [`AsyncIterable<${streamItemTypes.join(' | ')}>`]
+          ? [`AsyncIterable<${getYieldType(streamItemTypes.join(' | '))}>`]
           : []),
         ...nonStreamTypes,
       ];
       return parts.length > 0
         ? parts.join(' | ')
-        : `AsyncIterable<${response.definition.success || 'unknown'}>`;
+        : `AsyncIterable<${getYieldType(response.definition.success || 'unknown')}>`;
     })();
     return {
       declarations: '',
@@ -431,7 +438,7 @@ const getResponseTypes = (
         : isEventStream &&
             isSuccessEntry &&
             isContentTypeEventStream(contentType)
-          ? `EventStream<${value || 'unknown'}>`
+          ? `EventStream<${getYieldType(value || 'unknown', key)}>`
           : isValidated
             ? outputTypeRef
             : isValidatedError
@@ -580,11 +587,7 @@ export const generateSharedRequestFunction = (
   } = verbOptions;
   const { context, pathRoute } = options;
 
-  const route = encodeRouteParameters(
-    options.route,
-    params,
-    context.output.urlEncodeParameters,
-  );
+  const route = encodeFetchRouteParameters(options.route, params, context);
 
   const getUrlFnName = camel(`get-${operationName}-url`);
   const urlProps = props.filter(
@@ -717,7 +720,7 @@ export const generateSharedRequestFunction = (
     validation?.errorSchemas,
     isEventStream,
     effectiveMutator,
-    getGlobalTypeNames(options.context).record,
+    context,
   );
   const successType = response.definition.success;
 
@@ -906,6 +909,9 @@ export const generateSharedRequestFunction = (
           ...(sseDataParseMode !== 'json'
             ? [`sseDataParseMode: ${formatSseDataParseMode(sseDataParseMode)}`]
             : []),
+          ...(isEventStream && override.fetch.sseEvent === 'full'
+            ? ['isFullSseEvent: true']
+            : []),
           ...(bodylessTextCondition
             ? [`isBodylessTextResponse: (status) => ${bodylessTextCondition}`]
             : []),
@@ -945,19 +951,24 @@ export const generateSharedRequestFunction = (
     hasClientMutator && !isEventStream && dateDeserializer
       ? includeHttpResponseReturnType
         ? `.then((res) => {
-    if (${getSuccessBodyCondition(response, 'res.status')}) {
+    if (${getEnvelopeDataCondition(response)}) {
       ${getEnvelopeDataTarget(response)} = ${dateDeserializer.name}(res.data as ${successType}${getEnvelopeContentTypeArgument(dateDeserializer, override)});
     }
     return res;
   })`
-        : `.then(${dateDeserializer.name})`
+        : getBareMutatorDateTransform(response, dateDeserializer)
       : '';
 
   // An inferred mutator is specialized per operation through the adapter's
   // fetcher argument instead of `execute`'s type argument.
   const inferredMutator = hasClientMutator && !!mutator?.inferred;
   const optionsType = isEventStream ? 'SseCallOptions' : 'CallOptions';
-  const fetchImplementation = `${isFactoryMode ? 'const' : 'export const'} ${operationName} = ${inferredMutator && override.fetch.asyncInferredMutator ? 'async ' : ''}(${toObjectString(props, 'implementation')} options?: ${optionsType}) =>
+  const requestParameters = getRequestParameters(
+    verbOptions,
+    { specProps: props, props, params },
+    context,
+  );
+  const fetchImplementation = `${isFactoryMode ? 'const' : 'export const'} ${operationName} = ${inferredMutator && override.fetch.asyncInferredMutator ? 'async ' : ''}(${requestParameters.implementation} options?: ${optionsType}) =>
   execute${inferredMutator ? '' : `<${resultType}>`}({
     ${executeArgs.join(',\n    ')},
   }${inferredMutator ? `, ${getSharedMutatorAlias(context.output)}<${resultType}>` : ''})${mutatorDateTransform};
@@ -972,7 +983,7 @@ export const generateSharedRequestFunction = (
     ? markFactoryOperation(`${doc}${fetchImplementation}`)
     : `${doc}${fetchImplementation}`;
 
-  return `${declarations}\n${getUrlFnImplementation}\n${encodeBodyImplementation}${operationImplementation}\n${dateTransformImplementations}`;
+  return `${declarations}${requestParameters.declaration}\n${getUrlFnImplementation}\n${encodeBodyImplementation}${operationImplementation}\n${dateTransformImplementations}`;
 };
 
 export const generateSharedClient = (

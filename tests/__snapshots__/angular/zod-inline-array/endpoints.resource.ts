@@ -243,6 +243,10 @@ export function listMultiContentResource(
   options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
 export function listMultiContentResource(
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<ItemOutput[], unknown, true>,
+): HttpResourceRef<ItemOutput[] | undefined>;
+export function listMultiContentResource(
   accept: ListMultiContentAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemOutput[], unknown, true>

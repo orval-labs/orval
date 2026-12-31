@@ -2797,7 +2797,7 @@ Behavior:
 - Operation files import the named exports — pure-`$ref` body/response wrappers (e.g. `PetCreateBody`) are skipped so consumers import the component schema directly.
 - `$ref` siblings: `nullable`, `default`, `description` chain onto the named ref (e.g. `Pet.nullable().describe(...)`). `properties`, `example`, and other non-chainable siblings fall back to inlining at that one site.
 - The `namingConvention` must produce valid JavaScript identifiers (`camelCase`, `PascalCase`, or `snake_case`). `kebab-case` is rejected with a clear error because it would emit dashed exports.
-- **Trade-off — `readOnly` on shared component schemas:** without this flag, request bodies generated from `$ref` schemas strip `readOnly: true` properties so they don't appear in input validators. With this flag on, request and response endpoints share the same exported schema, so `readOnly` properties remain in body validators too. Either avoid `readOnly` on component schemas you share between requests and responses, or split into separate request/response schemas in the OpenAPI source.
+- **Trade-off — `readOnly` and `writeOnly` on shared component schemas:** without this flag, request bodies generated from `$ref` schemas strip `readOnly: true` properties and responses strip `writeOnly: true` properties. With this flag on, request and response endpoints share the same exported schema, so `readOnly` properties remain in body validators and required `writeOnly` properties stay required in response validators. Either avoid `readOnly` and `writeOnly` on component schemas you share between requests and responses, or split into separate request/response schemas in the OpenAPI source.
 
 ### generateMeta
 
@@ -4103,6 +4103,21 @@ Limits:
 - Inline array responses use `zod.array`, `valibot.array` with `schemas: { type: 'valibot' }`, or `S.Array` with `schemas: { type: 'effect' }`, so that library stays a runtime dependency there.
 - Angular `requestBodies` encodes a body with [`formatType`](#formattype) codecs back through `zod.encode`.
 
+### sseEvent
+
+**Type:** `'data' | 'full'`
+**Default:** `'data'`
+
+What the stream of a `text/event-stream` operation yields for each event. `'data'` yields only its decoded `data`. `'full'` yields `{ event, data, id }`, so named events can be told apart. See [Event name and ID](/docs/guides/stream-sse#event-name-and-id).
+
+```ts
+override: {
+  fetch: {
+    sseEvent: 'full',
+  },
+}
+```
+
 ### arrayFormat
 
 **Type:** `'repeat' | 'brackets' | 'comma'`
@@ -4131,6 +4146,42 @@ export default defineConfig({
 ```
 
 For full control over serialization (including custom encoding, nested objects, etc.) use [`override.paramsSerializer`](#paramsserializer) instead.
+
+### useSingleArgument
+
+**Type:** `Boolean`
+**Default:** `false`
+
+Only for `client: 'fetch'`; the other clients ignore it. The generated functions take the path parameters, the body as `data`, the query as `params` and the headers as `headers` in one object, followed by `options`.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'fetch',
+      override: {
+        fetch: {
+          useSingleArgument: true,
+        },
+      },
+    },
+  },
+});
+```
+
+```ts
+// Default
+await updatePet('1', { name: 'Rex' }, { notify: true });
+
+// useSingleArgument: true
+await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } });
+```
+
+- The type of the object is exported, here as `UpdatePetVariables`.
+- The object can be left out when everything in it is optional.
+- A path parameter has the key of its separate argument, which is `_params` for one called `params`. One called `data` becomes `data_` when the operation has a body.
+- [`useNamedParameters`](#usenamedparameters) groups the path parameters under `pathParams`, where `data` keeps its name.
+- The `get<Op>Url` helpers keep separate arguments.
 
 ### useRuntimeFetcher
 

@@ -5,7 +5,6 @@ import {
   type ClientGeneratorsBuilder,
   type ClientHeaderBuilder,
   emitResponseValidation,
-  encodeRouteParameters,
   generateBodyOptions,
   generateFormDataAndUrlEncodedFunction,
   generateRequestDateSerializer,
@@ -35,6 +34,7 @@ import {
   isFormDataContentType,
   getSchemaOutputTypeRef,
   getErrorResponseSchemas,
+  getFormatTypeConfig,
   getSchemaValueRef,
   resolveErrorSchemaAlias,
   getStatusCodeType,
@@ -56,6 +56,7 @@ import {
   GetterPropType,
   isObject,
   isDateTimeParam,
+  isSchemaParameter,
   needsHttpStatusCodeTypes,
   type NormalizedOverrideOutput,
   type OpenApiParameterObject,
@@ -83,6 +84,7 @@ import {
 } from './http-client-injection-factory';
 import { renameFetchLocals } from './local-names';
 import { createMarker } from './markers';
+import { encodeFetchRouteParameters, getDateFormats } from './path-parameters';
 import {
   getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
@@ -93,9 +95,12 @@ import {
   formatSseDataParseMode,
   getSseDataParseMode,
   getSseNoContentMatch,
+  getSseYieldType,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getBareMutatorDateTransform,
   getEnvelopeContentTypeArgument,
+  getEnvelopeDataCondition,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
   getStreamEventValidation,
@@ -135,6 +140,7 @@ import {
   getRequestBodyEncoding,
   isSharedRuntimeStyle,
 } from './shared-runtime-style';
+import { getRequestParameters } from './single-argument';
 
 const FETCH_HEADERS_REFERENCE = `${createMarker('fetch-headers')} getHeaders(`;
 const FETCH_SSE_REFERENCE = `${createMarker('fetch-sse')} createEventStream`;
@@ -336,11 +342,7 @@ const generateRequestFunctionParts = (
   } = mutator && !isEventStream
     ? { ...specNames, route: specRoute }
     : renameFetchLocals(specNames, specRoute, usesKy);
-  const route = encodeRouteParameters(
-    renamedRoute,
-    params,
-    context.output.urlEncodeParameters,
-  );
+  const route = encodeFetchRouteParameters(renamedRoute, params, context);
 
   const isRequestOptions = override.requestOptions !== false;
   const isSignalOnlyOptions = !isRequestOptions && signalOnlyOptions;
@@ -403,13 +405,51 @@ const generateRequestFunctionParts = (
   const paramsHoldDates =
     !!context.output.override.useDates &&
     !getStandardSchemaLibrary(context.output);
+  // A `date` with its own `encode` is left to `getQueryParamsEncoding`.
+  const paramsHoldDays =
+    paramsHoldDates &&
+    !getFormatTypeConfig('date', context.output.override)?.encode;
   const hasDateTimeParams = (group: OpenApiParameterObject[]) =>
     paramsHoldDates &&
     group.some((parameter) => isDateTimeParam(parameter, context));
 
+  // Whether every date format the schema can hold is `date`.
+  const isDateOnly = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject,
+    items = false,
+  ) => {
+    const formats = getDateFormats(schema, context, { items });
+    return formats.size === 1 && formats.has('date');
+  };
+  const dateOnlyParameterNames = paramsHoldDays
+    ? parameterObjects
+        .filter(
+          (parameter) =>
+            parameter.in === 'query' &&
+            isSchemaParameter(parameter) &&
+            isDateOnly(parameter.schema, true),
+        )
+        .map((parameter) => parameter.name)
+    : [];
+
+  // The generated expression that stringifies one value that may be a `Date`.
+  // `isDay` is the generated condition for sending it as `YYYY-MM-DD`, given
+  // when some of the values are sent that way.
+  const stringifyDate = (name: string, hasDates: boolean, isDay?: string) =>
+    // An invalid `Date` throws from `toISOString()`, day or date-time.
+    isDay
+      ? `${name} instanceof Date ? (${isDay} ? ${name}.toISOString().slice(0, 10) : ${name}.toISOString()) : String(${name})`
+      : `${hasDates ? `${name} instanceof Date ? ${name}.toISOString() : ` : ''}String(${name})`;
+
   // The generated expression that stringifies one query value or array item.
-  const stringifyItem = (name: string, hasDates: boolean) =>
-    `${name} === null ? 'null' : ${hasDates ? `${name} instanceof Date ? ${name}.toISOString() : ` : ''}String(${name})`;
+  const stringifyItem = (name: string, group: OpenApiParameterObject[]) =>
+    `${name} === null ? 'null' : ${stringifyDate(
+      name,
+      hasDateTimeParams(group),
+      group.some((parameter) => dateOnlyParameterNames.includes(parameter.name))
+        ? `${JSON.stringify(dateOnlyParameterNames)}.includes(key)`
+        : undefined,
+    )}`;
 
   // `pipeDelimited` / `spaceDelimited` arrays join their percent-encoded items
   // with `%7C` / `%20`. They bypass `URLSearchParams`, which would write the
@@ -423,14 +463,11 @@ const generateRequestFunctionParts = (
   const delimitedArrayImplementation =
     delimitedParameters.length > 0
       ? `if (Array.isArray(value) && delimitedParameters.has(key)) {
-      delimitedEntries.push(encodeURIComponent(key) + '=' + value.map((v) => encodeURIComponent(${stringifyItem('v', hasDateTimeParams(delimitedParameters))})).join(delimitedParameters.get(key)));
+      delimitedEntries.push(encodeURIComponent(key) + '=' + value.map((v) => encodeURIComponent(${stringifyItem('v', delimitedParameters)})).join(delimitedParameters.get(key)));
       return;
     }
       `
       : '';
-
-  const hasExplodedDateParams = hasDateTimeParams(explodeParameters);
-  const hasArrayFormatDateParams = hasDateTimeParams(arrayFormatParameters);
 
   const explodeArrayImplementation =
     explodeParameters.length > 0
@@ -438,7 +475,7 @@ const generateRequestFunctionParts = (
 
     if (Array.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {
-        normalizedParams.append(key, ${stringifyItem('v', hasExplodedDateParams)});
+        normalizedParams.append(key, ${stringifyItem('v', explodeParameters)});
       });
       return;
     }
@@ -452,10 +489,10 @@ const generateRequestFunctionParts = (
     if (Array.isArray(value) && arrayFormatParameters.includes(key)) {
       ${
         arrayFormat === 'repeat'
-          ? `value.forEach((v) => { normalizedParams.append(key, ${stringifyItem('v', hasArrayFormatDateParams)}); });`
+          ? `value.forEach((v) => { normalizedParams.append(key, ${stringifyItem('v', arrayFormatParameters)}); });`
           : arrayFormat === 'brackets'
-            ? `value.forEach((v) => { normalizedParams.append(key + '[]', ${stringifyItem('v', hasArrayFormatDateParams)}); });`
-            : `normalizedParams.append(key, value.map((v) => ${stringifyItem('v', hasArrayFormatDateParams)}).join(','));`
+            ? `value.forEach((v) => { normalizedParams.append(key + '[]', ${stringifyItem('v', arrayFormatParameters)}); });`
+            : `normalizedParams.append(key, value.map((v) => ${stringifyItem('v', arrayFormatParameters)}).join(','));`
       }
       return;
     }
@@ -466,29 +503,49 @@ const generateRequestFunctionParts = (
     (parameter) => parameter.name,
   );
 
-  const hasDeepObjectDateParams =
-    paramsHoldDates &&
-    deepObjectParameters.some((parameter) => {
-      const { schema } = resolveSchemaRef(parameter.schema, context);
-
-      if (!schema.properties) {
-        return false;
-      }
-
-      return Object.values(schema.properties).some((prop) => {
-        const { schema: propSchema } = resolveSchemaRef(prop, context);
-        return propSchema.format === 'date-time';
-      });
-    });
+  const deepObjectProperties = paramsHoldDates
+    ? deepObjectParameters.map((parameter) => {
+        const { schema } = resolveSchemaRef(parameter.schema, context);
+        return {
+          name: parameter.name,
+          properties: Object.entries(schema.properties ?? {}),
+        };
+      })
+    : [];
+  const hasDeepObjectDateParams = deepObjectProperties.some(({ properties }) =>
+    properties.some(
+      ([, property]) =>
+        resolveSchemaRef(property, context).schema.format === 'date-time',
+    ),
+  );
+  const dateOnlyProperties = paramsHoldDays
+    ? deepObjectProperties.flatMap(({ name, properties }) => {
+        const dateOnly = properties
+          .filter(([, property]) => isDateOnly(property))
+          .map(([property]) => property);
+        return dateOnly.length > 0 ? [[name, dateOnly]] : [];
+      })
+    : [];
+  const dateOnlyPropertiesDeclaration =
+    dateOnlyProperties.length > 0
+      ? `    const dateOnlyProperties = new Map<string, string[]>(${JSON.stringify(dateOnlyProperties)});\n`
+      : '';
+  const deepObjectValue = stringifyDate(
+    'subValue',
+    hasDeepObjectDateParams,
+    dateOnlyProperties.length > 0
+      ? 'dateOnlyProperties.get(key)?.includes(subKey)'
+      : undefined,
+  );
 
   const deepObjectImplementation =
     deepObjectParameters.length > 0
       ? `const deepObjectParameters = ${JSON.stringify(deepObjectParameterNames)};
-
+${dateOnlyPropertiesDeclaration}
     if (typeof value === 'object' && value !== null && !Array.isArray(value) && deepObjectParameters.includes(key)) {
       Object.entries(value).forEach(([subKey, subValue]) => {
         if (subValue !== undefined) {
-          deepObjectEntries.push(encodeURIComponent(key) + '[' + encodeURIComponent(subKey) + ']=' + (subValue === null ? 'null' : encodeURIComponent(${hasDeepObjectDateParams ? 'subValue instanceof Date ? subValue.toISOString() : ' : ''}String(subValue))));
+          deepObjectEntries.push(encodeURIComponent(key) + '[' + encodeURIComponent(subKey) + ']=' + (subValue === null ? 'null' : encodeURIComponent(${deepObjectValue})));
         }
       });
       return;
@@ -532,7 +589,7 @@ const generateRequestFunctionParts = (
     : getQueryParamsEncoding(queryParams, 'params');
 
   const normalParamsImplementation = `if (value !== undefined) {
-      normalizedParams.append(key, ${stringifyItem('value', hasDateTimeParams(parameterObjects))})
+      normalizedParams.append(key, ${stringifyItem('value', parameterObjects)})
     }`;
 
   const encodedEntries = [
@@ -659,6 +716,8 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const hasMixedErrorContentTypes = errorHasJson && errorHasNonJson;
   const errorAlwaysJson =
     errorContentTypes.length === 0 || (errorHasJson && !errorHasNonJson);
+  const getYieldType = (dataType: string, status?: string) =>
+    getSseYieldType(dataType, { response, override }, context, status);
   const sseBareResultType = (() => {
     if (!isEventStream) return '';
     const streamItemTypes = [
@@ -677,13 +736,13 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     ];
     const parts = [
       ...(streamItemTypes.length > 0
-        ? [`AsyncIterable<${streamItemTypes.join(' | ')}>`]
+        ? [`AsyncIterable<${getYieldType(streamItemTypes.join(' | '))}>`]
         : []),
       ...nonStreamTypes,
     ];
     return parts.length > 0
       ? parts.join(' | ')
-      : `AsyncIterable<${response.definition.success || 'unknown'}>`;
+      : `AsyncIterable<${getYieldType(response.definition.success || 'unknown')}>`;
   })();
   const responseTypeName = fetchResponseTypeName(
     override.fetch.includeHttpResponseReturnType,
@@ -819,7 +878,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
       : isEventStream &&
           isSuccessEntry &&
           isContentTypeEventStream(r.contentType)
-        ? `stream: AsyncIterable<${dataType}>`
+        ? `stream: AsyncIterable<${getYieldType(dataType, r.key)}>`
         : `data: ${!isEventStream && isContentTypeNdJson(r.contentType) ? 'string' : dataType}`
   }
   ${readonly}status: ${statusType}
@@ -898,7 +957,12 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
       : '';
-  const args = `${toObjectString(props, 'implementation')} ${optionsParam}${fetchFnParam}`;
+  const requestParameters = getRequestParameters(
+    { override, typeName },
+    { specProps, props, params },
+    context,
+  );
+  const args = `${requestParameters.implementation} ${optionsParam}${fetchFnParam}`;
   const innerType = returnsOnlySuccess({ response, override })
     ? successName
     : useValidatedOutputType && !override.fetch.includeHttpResponseReturnType
@@ -1359,9 +1423,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : 'return data'
   }
 `;
-  // Each yielded SSE value is the decoded `data:` payload, so the event schema
-  // (`schema` or `itemSchema`) is read as the payload type, not as the
-  // `{ data, event, id, retry }` envelope.
+  // The event schema (`schema` or `itemSchema`) is read as the type of the
+  // decoded `data:` payload, not as the `{ data, event, id, retry }` envelope.
   const sseEventTypes = [
     ...new Set(
       response.types.success
@@ -1469,6 +1532,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         ),
       })}`
     : undefined;
+  const isFullSseEvent = override.fetch.sseEvent === 'full';
   // Positional arguments after the SSE options; trailing defaults are dropped.
   const sseExtraArgs = [
     fetchReviver ? fetchReviver.name : 'undefined',
@@ -1479,6 +1543,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     // `useDatesTransform` / `formatType` decode each event's data.
     validateStreamEvent ??
       (isEventStream && dateDeserializer ? dateDeserializer.name : 'undefined'),
+    isFullSseEvent ? 'true' : 'undefined',
   ];
   while (sseExtraArgs.at(-1) === 'undefined') sseExtraArgs.pop();
   const sseExtraArgsStr =
@@ -1511,7 +1576,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const sseFetchCall = mutator ? sseFetchName : fetchFnCall;
   const sseFetchResponseImplementation = `${sseMutatorFetchDeclaration}const ${sseUrlName} = ${getUrlFnName}(${getUrlFnProperties});
   ${sseRequestInitDecl}const res = await ${isRequestOptions ? `${sseCall}.connect(${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${sseRetryOptionsName})` : `${sseFetchCall}(${sseUrlName}, ${sseTransportInitName})`};
-  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${isRequestOptions ? sseRetryOptionsName : 'undefined'}${sseExtraArgsStr});
+  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}${isFullSseEvent ? `, ${getYieldType(sseEventType)}` : ''}>(res, ${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${isRequestOptions ? sseRetryOptionsName : 'undefined'}${sseExtraArgsStr});
   ${
     override.fetch.includeHttpResponseReturnType
       ? `return { status: res.status, stream: ${sseStreamName}, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`
@@ -1640,16 +1705,14 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const mutatorResponseTransform = (isHook: boolean) => {
     if (!dateDeserializer) return '';
     if (!override.fetch.includeHttpResponseReturnType) {
-      return isHook
-        ? `.then((value) => ${dateDeserializer.name}(value as ${response.definition.success}))`
-        : `.then(${dateDeserializer.name})`;
+      return getBareMutatorDateTransform(response, dateDeserializer, isHook);
     }
     const head = isHook
       ? `.then((value) => {\n    const res = value as ${fetchResponseType};`
       : '.then((res) => {';
     const dataTarget = getEnvelopeDataTarget(response, override.useReadonly);
     return `${head}
-    if (${successStatusCondition}) {
+    if (${getEnvelopeDataCondition(response)}) {
       ${dataTarget} = ${dateDeserializer.name}(res.data as ${response.definition.success}${getEnvelopeContentTypeArgument(dateDeserializer, override)});
     }
     return res;
@@ -1704,7 +1767,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   ${inlineHeadersHelper}${inlineSseHelper}${inlineNdJsonHelper}${sseOptionsDeclaration}${requestInitImplementation}${fetchImplementationBody}}
   `;
   if (mutator?.isHook) {
-    fetchImplementation = `${exportKeyword} use${pascal(operationName)}Hook = ${mutator.inferred ? '() => {' : `(): (${args}) => ${returnType} => {`}
+    fetchImplementation = `${exportKeyword} use${pascal(operationName)}Hook = ${mutator.inferred ? '() => {' : `(): (${requestParameters.definition} ${optionsParam}${fetchFnParam}) => ${returnType} => {`}
     ${inlineHeadersHelper}${fetchImplementationBody}}
   `;
   }
@@ -1715,7 +1778,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     .join('');
 
   return {
-    responseTypes: responseTypeImplementation,
+    responseTypes: `${responseTypeImplementation}${requestParameters.declaration}`,
     implementation:
       `${getUrlFnImplementation}\n` +
       `${doc}${fetchImplementation}\n` +

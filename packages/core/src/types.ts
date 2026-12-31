@@ -2359,6 +2359,9 @@ export interface NormalizedFetchOptions {
   serializeResponseHeaders: boolean;
   jsonReviver?: Mutator;
   runtimeValidation: NormalizedRuntimeValidation;
+  /** Set only when configured, so default normalized values are unchanged. */
+  sseEvent?: FetchSseEvent;
+  useSingleArgument?: boolean;
   useRuntimeFetcher: boolean;
   httpClientInjection?: 'factory';
   /**
@@ -2376,6 +2379,8 @@ export interface NormalizedFetchOptions {
 }
 
 export type FetchRuntimeImplementationStyle = 'inline' | 'shared';
+
+export type FetchSseEvent = 'data' | 'full';
 
 export interface FetchOptions {
   /** Make inferred Promise-returning mutator operations async. @default false */
@@ -2411,6 +2416,21 @@ export interface FetchOptions {
   serializeResponseHeaders?: boolean;
   jsonReviver?: Mutator;
   runtimeValidation?: RuntimeValidation;
+  /**
+   * What a `text/event-stream` response yields for each event: its decoded
+   * `data`, or with `'full'` an `{ event, data, id }` object.
+   *
+   * @default 'data'
+   */
+  sseEvent?: FetchSseEvent;
+  /**
+   * Request functions take the path parameters, `data`, `params` and `headers`
+   * as one object before `options`: `updatePet({ petId, data }, options)`.
+   * Applies to `client: 'fetch'` only.
+   *
+   * @default false
+   */
+  useSingleArgument?: boolean;
   useRuntimeFetcher?: boolean;
   /**
    * When `'factory'`, wraps all generated functions inside a factory closure
@@ -2540,6 +2560,38 @@ export interface ImportOpenApi {
   projectName?: string;
 }
 
+/** How the client sends a component, see `ContextSpec.jsonInput`. */
+export type JsonInputContext = Pick<
+  ContextSpec,
+  'jsonInput' | 'explodedRefs' | 'formEncoding'
+>;
+
+/**
+ * The form of a schema that `@orval/zod` renders for an `allOf` that decodes a
+ * value, see `ContextSpec.jsonInput`:
+ *
+ * - `wire` checks the value and decodes nothing.
+ * - `open` decodes, and with the `strict` option drops the undeclared keys of
+ *   an object, as another part can declare them.
+ * - `openWire` is the `wire` form of `open`.
+ * - `part` decodes, and records the base64 of each `Blob`, as `open` does.
+ */
+export type DecodeStep = 'wire' | 'open' | 'openWire' | 'part';
+
+/** A reference to a component that is part of a cycle. */
+export interface CircularRefTarget {
+  readonly ref: string;
+  readonly siblings: Readonly<Record<string, unknown>>;
+  readonly hasSiblings: boolean;
+  readonly key: string;
+  /** Set when the target is the value of a property, not the component. */
+  readonly property?: {
+    /** Left out for the additional properties. */
+    readonly name?: string;
+    readonly schema: OpenApiNonBooleanSchemaObject;
+  };
+}
+
 export interface ContextSpec {
   /** Position of an inline native enum in its source component, shared with its request variants. */
   requestEnums?: {
@@ -2581,6 +2633,8 @@ export interface ContextSpec {
   circularRefs?: {
     /** The schemas belong to a request body, without readOnly properties. */
     isBody?: boolean;
+    /** The schemas belong to a response, without writeOnly properties. */
+    isResponse?: boolean;
     /** The members of a composition around the current schema are inlined. */
     isInlined?: boolean;
     /**
@@ -2588,21 +2642,40 @@ export interface ContextSpec {
      * the ref and the keys that an `allOf` around it requires.
      */
     render?: (
-      target: {
-        readonly ref: string;
-        readonly siblings: Readonly<Record<string, unknown>>;
-        readonly hasSiblings: boolean;
-        readonly key: string;
-        /** Set when the target is the value of a property, not the component. */
-        readonly property?: {
-          /** Left out for the additional properties. */
-          readonly name?: string;
-          readonly schema: OpenApiNonBooleanSchemaObject;
-        };
-      },
+      target: CircularRefTarget,
       required: readonly string[],
+      input?: JsonInputContext,
+      step?: DecodeStep,
     ) => string;
+    /**
+     * The component in the input of an MCP tool, see `jsonInput`. Undefined for
+     * a step that decodes nothing.
+     */
+    getDefinition?: (
+      target: CircularRefTarget,
+      input?: JsonInputContext,
+      step?: DecodeStep,
+    ) => { functions: [string, unknown][]; consts: string[] } | undefined;
   };
+  /**
+   * Set by `@orval/zod` for the input of an MCP tool, which is always JSON: the
+   * schemas decode a `Date` or `Blob` from a string. The value says how the
+   * client sends the current schema: as JSON, as a multipart form or as one of
+   * its parts. Only a part can be a `Blob`.
+   *
+   * Zod throws when one part of an `allOf` decodes a value and another passes
+   * the string on. So the parts become one object, if that object does the same.
+   * Otherwise the intersection first checks the value as it is on the wire. Then
+   * each part parses that value, and a generated helper merges the results.
+   */
+  jsonInput?: 'json' | 'form' | 'part';
+  /**
+   * The components around the current schema that the client splits into parts,
+   * with `formData.arrayHandling: 'explode'`. See `jsonInput`.
+   */
+  explodedRefs?: readonly string[];
+  /** The `encoding` of a multipart form, by property. See `jsonInput`. */
+  formEncoding?: Readonly<Record<string, { contentType?: string }>>;
   /**
    * Set by `@orval/mock` while generating per-operation mock output so
    * file-scoped helpers (e.g. array-item factory dedup) can distinguish
@@ -3240,6 +3313,12 @@ export interface GetterResponse {
    * integer, gets its declared type from the parse.
    */
   hasOnlyRawText?: boolean;
+  /**
+   * Every success body is a plain text string, and no declared error needs a
+   * JSON parse. Axios can then request text without changing an error body.
+   * Streams and XML do not count, because axios never parses those.
+   */
+  hasNoParsedBody?: boolean;
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;
@@ -3372,6 +3451,8 @@ export interface GetterQueryParam {
     key: string;
     strategy: 'flatten' | 'comma' | 'deepObject';
   }[];
+  /** Raw delimiters for Angular array query parameters, keyed by parameter name. */
+  arrayQueryParamDelimiters?: [string, string][];
   /**
    * Names of query parameters declared with `content`. Used by Angular
    * generators to send their objects and arrays as JSON, when no
@@ -3480,7 +3561,8 @@ export type ResReqTypesValue = ScalarValue & {
   }[];
   /**
    * The type of each media type that the alias of a referenced response joins.
-   * Set only with `useDatesTransform`, which converts the JSON ones.
+   * Set for the Angular client and with `useDatesTransform`, which
+   * converts the JSON ones.
    */
   representations?: ResReqTypesValue[];
 };

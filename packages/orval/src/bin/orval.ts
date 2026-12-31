@@ -4,12 +4,15 @@ import path from 'node:path';
 import { Option, program } from '@commander-js/extra-typings';
 import {
   collectOutdatedGeneratedFiles,
+  type Config,
   consoleReporter,
   createGeneratedFileCheck,
   getWarningCount,
   isString,
   LOG_LEVELS,
   type LogLevel,
+  type NormalizedOptions,
+  type OptionsExport,
   OutputClient,
   OutputMode,
   resetWarnings,
@@ -225,20 +228,21 @@ cli
           );
           logger.info(orvalMessage);
 
-          const normalizedOptions = await normalizeOptions({
-            input: options.input,
-            output: {
-              target: options.output,
-              clean: options.clean,
-              formatter: options.formatter,
-              mock: options.mock,
-              client: options.client,
-              mode: options.mode,
-              tsconfig: options.tsconfig,
-            },
-          });
-
+          let normalizedOptions: NormalizedOptions;
           try {
+            normalizedOptions = await normalizeOptions({
+              input: options.input,
+              output: {
+                target: options.output,
+                clean: options.clean,
+                formatter: options.formatter,
+                mock: options.mock,
+                client: options.client,
+                mode: options.mode,
+                tsconfig: options.tsconfig,
+              },
+            });
+
             await generateSpec(process.cwd(), normalizedOptions);
           } catch (error) {
             logger.error(error);
@@ -267,10 +271,26 @@ cli
             );
           }
         } else {
-          const configFilePath = findConfigFile(options.config);
+          setLogLevel(
+            resolveLogLevel({
+              verbose: options.verbose,
+              quiet: options.quiet,
+              logLevel: options.logLevel,
+            }),
+          );
+
+          let configFilePath: string;
+          let configFile: Config;
+          let projects: Record<string, OptionsExport>;
+          try {
+            configFilePath = findConfigFile(options.config);
+            configFile = await loadConfigFile(configFilePath);
+            projects = Object.fromEntries(getConfigProjects(configFile));
+          } catch (error) {
+            logger.error(error);
+            process.exit(1);
+          }
           const workspace = path.dirname(configFilePath);
-          const configFile = await loadConfigFile(configFilePath);
-          const projects = Object.fromEntries(getConfigProjects(configFile));
 
           setLogLevel(
             resolveLogLevel({
@@ -303,22 +323,24 @@ cli
           let hasErrors = false;
           for (const [projectName, config] of configs) {
             setProjectName(projectName);
-            const normalizedOptions = await normalizeOptions(
-              config,
-              workspace,
-              options,
-            );
+            let normalizedOptions: NormalizedOptions | undefined;
 
             try {
+              normalizedOptions = await normalizeOptions(
+                config,
+                workspace,
+                options,
+              );
               await generateSpec(workspace, normalizedOptions, projectName);
             } catch (error) {
               hasErrors = true;
               logger.error(error);
             }
 
-            if (options.watch !== undefined) {
-              const fileToWatch = isString(normalizedOptions.input.target)
-                ? normalizedOptions.input.target
+            if (options.watch !== undefined && normalizedOptions) {
+              const watchedOptions = normalizedOptions;
+              const fileToWatch = isString(watchedOptions.input.target)
+                ? watchedOptions.input.target
                 : undefined;
 
               await startWatcher(
@@ -326,11 +348,7 @@ cli
                 async () => {
                   resetWarnings();
                   try {
-                    await generateSpec(
-                      workspace,
-                      normalizedOptions,
-                      projectName,
-                    );
+                    await generateSpec(workspace, watchedOptions, projectName);
                   } catch (error) {
                     logger.error(error);
                   }

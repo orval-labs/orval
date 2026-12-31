@@ -767,5 +767,68 @@ describe('getResponse', () => {
         'Pet',
       ]);
     });
+
+    // A `default`-only response is read as the success one, so its date
+    // deserializer needs the same representations (#5053).
+    it('resolves the representations of a default response', () => {
+      const resolved = getResponse({
+        responses: {
+          default: { $ref: '#/components/responses/PetResponse' },
+        },
+        operationName: 'getPet',
+        context: refContext,
+        resolveRepresentations: true,
+      });
+
+      expect(resolved.types.errors[0].representations).toMatchObject([
+        { contentType: 'application/json', value: 'Pet' },
+        { contentType: 'application/xml', value: 'Pet' },
+      ]);
+    });
+  });
+
+  it('stops on allOf cycles through a bound generic alias for text responses', () => {
+    const cycleContext: ContextSpec = {
+      ...context,
+      spec: {
+        ...context.spec,
+        components: {
+          ...context.spec.components,
+          schemas: {
+            ...context.spec.components?.schemas,
+            Template: {
+              $defs: { item: { $dynamicAnchor: 'item', not: {} } },
+              allOf: [{ $ref: '#/components/schemas/Alias' }],
+            },
+            Alias: {
+              $ref: '#/components/schemas/Template',
+              $defs: {
+                item: {
+                  $dynamicAnchor: 'item',
+                  $ref: '#/components/schemas/Pet',
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const result = getResponse({
+      responses: {
+        '200': {
+          description: 'Text',
+          content: {
+            'text/plain': {
+              schema: { $ref: '#/components/schemas/Template' },
+            },
+          },
+        },
+      },
+      operationName: 'getCycleText',
+      context: cycleContext,
+    });
+
+    expect(result.isBlob).toBe(false);
   });
 });

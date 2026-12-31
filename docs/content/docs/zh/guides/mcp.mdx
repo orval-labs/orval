@@ -130,7 +130,7 @@ process.on('SIGTERM', () => shutdown.abort());
 
 ## 流式响应
 
-工具结果无法流式返回。当操作的所有成功响应都是 `text/event-stream`，或成功响应为 `application/x-ndjson` 时，生成的 handler 会把流读取到结束，并返回一个 JSON 数组，其中包含所有行，或每个事件的数据（不含事件名称和 id）。这类工具不声明 `outputSchema`。
+工具结果无法流式返回。当操作的所有成功响应都是 `text/event-stream`，或成功响应为 `application/x-ndjson` 时，生成的 handler 会把流读取到结束，并返回一个 JSON 数组，其中包含所有行，或每个事件的数据（不含事件名称和 id；设置 [`sseEvent: 'full'`](/docs/reference/configuration/output#sseevent) 时为完整事件）。这类工具不声明 `outputSchema`。
 
 handler 会把整个流保存在内存中。如果服务端一直不关闭流，读取会持续到 MCP 客户端取消该工具调用，此时不会返回任何内容。对于很大或不会结束的流，请使用[自定义 handler](#custom-handler自定义-handler) 读取 `res.stream`，并在数据足够时停止。
 

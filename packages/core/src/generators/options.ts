@@ -6,6 +6,7 @@ import {
 import {
   type GeneratorMutator,
   type GeneratorSchema,
+  type GeneratorVerbOptions,
   type GetterBody,
   type GetterProps,
   type GetterQueryParam,
@@ -33,6 +34,7 @@ import {
  * {@link GetterQueryParam.objectQueryParams}. See issue #3705.
  */
 export type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
+type AngularArrayDelimiters = readonly (readonly [string, string])[];
 
 const getRequiredNullCondition = (requiredNullableKeys: string[]) =>
   requiredNullableKeys.length > 0
@@ -99,7 +101,9 @@ export const getAngularFilteredParamsExpression = (
   > = {},
   useBigInt = false,
   recordTypeName = 'Record',
+  arrayDelimiters: AngularArrayDelimiters = [],
 ): string => {
+  const hasArrayDelimiters = arrayDelimiters.length > 0;
   const bigIntCheck = (name: string) =>
     useBigInt ? `typeof ${name} === 'bigint' || ` : '';
   // The values have the params' own types here. One without a `bigint` narrows
@@ -240,8 +244,12 @@ export const getAngularFilteredParamsExpression = (
     ? `  const objectParamStrategies: Readonly<${recordTypeName}<string, 'flatten' | 'comma' | 'deepObject'>> = ${JSON.stringify(objectParamStrategies)};\n`
     : '';
 
+  const arrayDelimitersDecl = hasArrayDelimiters
+    ? `  const arrayDelimiters = new Map<string, string>(${JSON.stringify(arrayDelimiters)});\n`
+    : '';
+
   return `(() => {
-${passthroughDecl}${objectStrategiesDecl}  ${requiredNullableParamKeysBranch}
+${arrayDelimitersDecl}${passthroughDecl}${objectStrategiesDecl}  ${requiredNullableParamKeysBranch}
   const filteredParams: ${recordTypeName}<string, ${filteredParamValueType}> = {};
   for (const [key, value] of Object.entries(${paramsExpression})) {
 ${passthroughBranch}${objectStrategyBranch}    if (Array.isArray(value)) {
@@ -261,7 +269,11 @@ ${passthroughBranch}${objectStrategyBranch}    if (Array.isArray(value)) {
             : ${bigIntToString('item')}item,
         ) as Array<string | number | boolean>;
       if (filtered.length) {
-        filteredParams[key] = filtered;
+        filteredParams[key] = ${
+          hasArrayDelimiters
+            ? `arrayDelimiters.has(key) ? filtered.join(arrayDelimiters.get(key)) : filtered`
+            : 'filtered'
+        };
       }
 ${preserveNullableBranch}${scalarBranch}  }
   return filteredParams;
@@ -290,13 +302,34 @@ ${preserveNullableBranch}${scalarBranch}  }
  */
 export const getAngularFilteredParamsHelperBody = ({
   hasObjectParams = false,
+  hasArrayDelimiters = false,
   useBigInt = false,
   name = 'filterParams',
 }: {
   hasObjectParams?: boolean;
+  hasArrayDelimiters?: boolean;
   useBigInt?: boolean;
   name?: string;
 } = {}): string => {
+  const arrayDelimiterOverload = hasArrayDelimiters
+    ? `function ${name}(
+  params: object,
+  requiredNullableKeys: ReadonlySet<string> | undefined,
+  preserveRequiredNullables: false,
+  passthroughKeys: ReadonlySet<string> | undefined,
+  objectParamStrategies: Readonly<Record<string, 'flatten' | 'comma' | 'deepObject'>> | undefined,
+  arrayDelimiters: ReadonlyArray<readonly [string, string]>,
+): Record<string, AngularHttpParamValue>;
+`
+    : '';
+  const arrayDelimiterParam = hasArrayDelimiters
+    ? '  arrayDelimiters: ReadonlyArray<readonly [string, string]> = [],\n'
+    : '';
+  const filteredArrayValue = hasArrayDelimiters
+    ? `const delimiter = arrayDelimiters.find(([name]) => name === key)?.[1];
+        filteredParams[key] =
+          delimiter === undefined ? filtered : filtered.join(delimiter);`
+    : 'filteredParams[key] = filtered;';
   const bigIntCheck = (name: string) =>
     useBigInt ? `typeof ${name} === 'bigint' || ` : '';
   const bigIntToString = (name: string) =>
@@ -323,12 +356,12 @@ function ${name}(
   preserveRequiredNullables: boolean | undefined,
   passthroughKeys: ReadonlySet<string>,
 ): Record<string, unknown>;
-function ${name}(
+${arrayDelimiterOverload}function ${name}(
   params: object,
   requiredNullableKeys: ReadonlySet<string> = new Set(),
   preserveRequiredNullables = false,
   passthroughKeys: ReadonlySet<string> = new Set(),
-): Record<string, unknown> {
+${hasArrayDelimiters ? '  _objectParamStrategies?: unknown,\n' : ''}${arrayDelimiterParam}): Record<string, unknown> {
   const filteredParams: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
     if (passthroughKeys.has(key)) {
@@ -351,7 +384,7 @@ function ${name}(
           item instanceof Date ? item.toISOString() : ${bigIntToString('item')}item,
         ) as Array<string | number | boolean>;
       if (filtered.length) {
-        filteredParams[key] = filtered;
+        ${filteredArrayValue}
       }
     } else if (value === null && requiredNullableKeys.has(key)) {
       // With a paramsSerializer (preserveRequiredNullables) the literal null
@@ -405,13 +438,13 @@ function ${name}(
   passthroughKeys: ReadonlySet<string> | undefined,
   objectParamStrategies: Readonly<Record<string, AngularObjectParamStrategy>>,
 ): Record<string, AngularHttpParamValue>;
-function ${name}(
+${arrayDelimiterOverload}function ${name}(
   params: object,
   requiredNullableKeys: ReadonlySet<string> = new Set(),
   preserveRequiredNullables = false,
   passthroughKeys: ReadonlySet<string> = new Set(),
   objectParamStrategies: Readonly<Record<string, AngularObjectParamStrategy>> = {},
-): Record<string, unknown> {
+${arrayDelimiterParam}): Record<string, unknown> {
   const filteredParams: Record<string, unknown> = {};
   const filterPrimitiveArray = (
     value: unknown[],
@@ -497,7 +530,7 @@ function ${name}(
     if (Array.isArray(value)) {
       const filtered = filterPrimitiveArray(value);
       if (filtered.length) {
-        filteredParams[key] = filtered;
+        ${filteredArrayValue}
       }
     } else if (value === null && requiredNullableKeys.has(key)) {
       // With a paramsSerializer (preserveRequiredNullables) the literal null
@@ -534,9 +567,20 @@ export const getAngularFilteredParamsCallExpression = (
     Record<string, AngularObjectParamStrategy>
   > = {},
   helperName = 'filterParams',
+  arrayDelimiters: AngularArrayDelimiters = [],
 ): string => {
   const baseArgs = `${paramsExpression}, new Set<string>(${JSON.stringify(requiredNullableParamKeys)})`;
   const hasObjectStrategies = Object.keys(objectParamStrategies).length > 0;
+  if (arrayDelimiters.length > 0) {
+    const passthrough =
+      nonPrimitiveKeys.length > 0
+        ? `new Set<string>(${JSON.stringify(nonPrimitiveKeys)})`
+        : 'undefined';
+    const objects = hasObjectStrategies
+      ? `${JSON.stringify(objectParamStrategies)} as const`
+      : 'undefined';
+    return `${helperName}(${baseArgs}, ${preserveRequiredNullables}, ${passthrough}, ${objects}, ${JSON.stringify(arrayDelimiters)})`;
+  }
   if (hasObjectStrategies) {
     return `${helperName}(${baseArgs}, ${preserveRequiredNullables}, new Set<string>(${JSON.stringify(nonPrimitiveKeys)}), ${JSON.stringify(objectParamStrategies)} as const)`;
   }
@@ -570,6 +614,7 @@ export const buildAngularParamsFilterExpression = ({
   objectParamStrategies = {},
   paramsFilter,
   useSharedHelper,
+  arrayDelimiters = [],
   useBigInt,
   recordTypeName,
   filterParamsName = 'filterParams',
@@ -581,6 +626,7 @@ export const buildAngularParamsFilterExpression = ({
   objectParamStrategies?: Readonly<Record<string, AngularObjectParamStrategy>>;
   paramsFilter?: GeneratorMutator;
   useSharedHelper: boolean;
+  arrayDelimiters?: AngularArrayDelimiters;
   /** For the inline filter. The shared helper is emitted once per file. */
   useBigInt?: boolean;
   /** For the inline filter, see `getGlobalTypeNames`. */
@@ -603,6 +649,7 @@ export const buildAngularParamsFilterExpression = ({
       nonPrimitiveKeys,
       objectParamStrategies,
       filterParamsName,
+      arrayDelimiters,
     );
   }
   return getAngularFilteredParamsExpression(
@@ -613,6 +660,7 @@ export const buildAngularParamsFilterExpression = ({
     objectParamStrategies,
     useBigInt,
     recordTypeName,
+    arrayDelimiters,
   );
 };
 
@@ -651,6 +699,30 @@ export const getAngularObjectParamStrategies = ({
     queryParams.objectQueryParams.map(({ key, strategy }) => [key, strategy]),
   );
 };
+
+/**
+ * Delimiters for Angular array query params. Custom filters and serializers
+ * keep receiving the arrays as before.
+ */
+export const getAngularArrayQueryParamDelimiters = ({
+  queryParams,
+  paramsSerializer,
+  paramsFilter,
+}: {
+  queryParams?: GetterQueryParam;
+  paramsSerializer?: GeneratorMutator;
+  paramsFilter?: GeneratorMutator;
+}): AngularArrayDelimiters =>
+  paramsSerializer || paramsFilter
+    ? []
+    : (queryParams?.arrayQueryParamDelimiters ?? []);
+
+/** Whether a generated file's shared filter needs array delimiter support. */
+export const hasAngularArrayQueryParamDelimiters = (
+  verbOption: GeneratorVerbOptions,
+): boolean =>
+  !verbOption.mutator &&
+  getAngularArrayQueryParamDelimiters(verbOption).length > 0;
 
 /**
  * Wraps a query params expression so the objects and arrays of parameters
@@ -849,6 +921,7 @@ interface GenerateAxiosOptions {
   objectQueryParamStrategies?: Readonly<
     Record<string, AngularObjectParamStrategy>
   >;
+  arrayQueryParamDelimiters?: AngularArrayDelimiters;
   queryParams?: GeneratorSchema;
   headers?: GeneratorSchema;
   requiredNullableHeaderKeys?: string[];
@@ -936,6 +1009,7 @@ export function generateAxiosOptions({
   angularParamsRef,
   requiredNullableQueryParamKeys,
   objectQueryParamStrategies,
+  arrayQueryParamDelimiters,
   queryParams,
   headers,
   requiredNullableHeaderKeys,
@@ -996,9 +1070,9 @@ export function generateAxiosOptions({
     response.definition.success === 'string' ||
     isStringNextToBodyless(response) ||
     // Angular fails when it parses text as JSON. Axios then returns the text,
-    // and `responseType: 'text'` would also stop it from parsing JSON errors.
-    (isAngular &&
-      !!response.hasOnlyRawText &&
+    // but turns the text `123` into a number. `responseType: 'text'` also stops
+    // axios from parsing JSON errors, so it needs a response without those.
+    (!!(isAngular ? response.hasOnlyRawText : response.hasNoParsedBody) &&
       getSuccessResponseType(response) === 'text');
 
   if (
@@ -1046,6 +1120,7 @@ export function generateAxiosOptions({
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
           preserveRequiredNullables: !!paramsSerializer,
           objectParamStrategies: angularObjectParamStrategies,
+          arrayDelimiters: arrayQueryParamDelimiters,
           paramsFilter,
           useSharedHelper: false,
           recordTypeName,
@@ -1139,6 +1214,7 @@ export function generateAxiosOptions({
           paramsExpression: '{...params, ...options?.params}',
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
           objectParamStrategies: angularObjectParamStrategies,
+          arrayDelimiters: arrayQueryParamDelimiters,
           paramsFilter,
           useSharedHelper: true,
           filterParamsName,
@@ -1339,6 +1415,13 @@ export function generateOptions({
     angularParamsRef,
     requiredNullableQueryParamKeys: queryParams?.requiredNullableKeys,
     objectQueryParamStrategies,
+    arrayQueryParamDelimiters: isAngular
+      ? getAngularArrayQueryParamDelimiters({
+          queryParams,
+          paramsSerializer,
+          paramsFilter,
+        })
+      : undefined,
     queryParams: queryParams?.schema,
     headers: angularDispatch ? undefined : headers?.schema,
     requiredNullableHeaderKeys: headers?.requiredNullableKeys,

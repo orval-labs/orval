@@ -38,7 +38,9 @@ import {
   getAngularContentTypeMember,
   getAngularJsonBody,
   getAngularJsonParamsExpression,
+  getAngularArrayQueryParamDelimiters,
   getAngularObjectParamStrategies,
+  hasAngularArrayQueryParamDelimiters,
   getQueryParamsEncoding,
   getFileInfo,
   getBaseUrlRuntimeImports,
@@ -110,7 +112,10 @@ import {
 import { logger } from './logger';
 import {
   getHttpClientResponseSchemas,
+  aliasAddsType,
+  getJsonSuccessValues,
   getOutputImports,
+  getSuccessTypes,
   resolveValidatableSchema,
   withDefaultSuccess,
 } from './response';
@@ -681,7 +686,7 @@ const getJsonDeserializerGroups = (
 ) => {
   if (!hasSeveralContentTypes(verbOption)) return [];
 
-  const { success } = verbOption.response.types;
+  const success = getSuccessTypes(verbOption.response);
   const { deserializer } = getDateHelperNames(verbOption.operationName);
   const takenNames = getReservedNames(verbOption, route);
   const groups = new Map<
@@ -727,7 +732,8 @@ const getResourceDateHelpers = (
 
   const { operationName, response } = verbOption;
   const jsonDeserializers = new Map<string, { name: string }>();
-  let { implementation } = dateHelpers;
+  const { implementation } = dateHelpers;
+  const groupImplementations: string[] = [];
   for (const { name, contentTypes, successTypes } of getJsonDeserializerGroups(
     verbOption,
     route,
@@ -751,12 +757,25 @@ const getResourceDateHelpers = (
     });
     if (!deserializer) continue;
 
-    implementation += `\n${deserializer.implementation}`;
+    groupImplementations.push(`\n${deserializer.implementation}`);
     for (const contentType of contentTypes) {
       jsonDeserializers.set(contentType, { name });
     }
   }
-  return { ...dateHelpers, jsonDeserializers, implementation };
+  if (!groupImplementations.length) {
+    return { ...dateHelpers, jsonDeserializers, implementation };
+  }
+  // Each JSON branch converts with its own deserializer, which takes the
+  // name the operation-wide one would have declared.
+  return {
+    ...dateHelpers,
+    deserializer: undefined,
+    jsonDeserializers,
+    implementation:
+      (dateHelpers.serializer
+        ? `\n${dateHelpers.serializer.implementation}`
+        : '') + groupImplementations.join(''),
+  };
 };
 
 interface HeaderHelperNames {
@@ -1166,6 +1185,11 @@ const buildResourceRequest = (
         requiredNullableParamKeys: queryParams?.requiredNullableKeys ?? [],
         preserveRequiredNullables: !!paramsSerializer,
         objectParamStrategies,
+        arrayDelimiters: getAngularArrayQueryParamDelimiters({
+          queryParams,
+          paramsSerializer,
+          paramsFilter,
+        }),
         paramsFilter,
         useSharedHelper: true,
         filterParamsName,
@@ -1215,18 +1239,21 @@ const getHttpResourceResponseImports = (
   const successDefinition = response.definition.success;
   if (!successDefinition) return [];
 
+  // A referenced response names its branch schemas only in the media types
+  // it expands to, not in the alias the definition spells (#5053).
+  const referenced = [
+    successDefinition,
+    ...getSuccessTypes(response).map(({ value }) => value),
+  ].join(' | ');
   return response.imports.filter((imp) => {
     const name = imp.alias ?? imp.name;
     const pattern = new RegExp(String.raw`\b${escapeRegExp(name)}\b`, 'g');
-    return pattern.test(successDefinition);
+    return pattern.test(referenced);
   });
 };
 
 const resolveParseSchema = (
-  response: {
-    readonly imports: readonly { name: string }[];
-    readonly definition: { readonly success?: string };
-  },
+  response: GeneratorVerbOptions['response'],
   factory: HttpResourceFactoryName,
   output: NormalizedOutputOptions,
   responseTypeOverride?: string,
@@ -1241,11 +1268,29 @@ const resolveParseSchema = (
   ) {
     return undefined;
   }
-  return resolveValidatableSchema(
-    response.imports,
-    responseType,
-    output,
-    (name) => (name === 'Error' ? errorAlias : name),
+  const toValueRef = (name: string) => (name === 'Error' ? errorAlias : name);
+  return (
+    resolveValidatableSchema(
+      response.imports,
+      responseType,
+      output,
+      toValueRef,
+    ) ??
+    // A referenced response spells its JSON branch inline, so only the
+    // alias schema can parse it. With two JSON schemas the alias union
+    // would strip the other branch's fields (#5053).
+    (responseTypeOverride &&
+    getJsonSuccessValues(response).length === 1 &&
+    !aliasAddsType(response) &&
+    response.definition.success &&
+    response.definition.success !== responseType
+      ? resolveValidatableSchema(
+          response.imports,
+          response.definition.success,
+          output,
+          toValueRef,
+        )
+      : undefined)
   );
 };
 
@@ -1281,7 +1326,7 @@ const getResourceValueTypes = (
 
   // A referenced response without content has no Accept overload and cannot
   // serve as the fallback for a declared media type.
-  const branches = response.types.success.filter((type) => type.contentType);
+  const branches = getSuccessTypes(response).filter((type) => type.contentType);
   const responseSchemaImports = getHttpResourceResponseImports(response);
   const overall = [
     ...new Set(
@@ -1326,14 +1371,14 @@ const getHttpResourceVerbImports = (
   const resource = isRetrieval
     ? getResourceValueTypes(response, output)
     : undefined;
-  const { imports, parsed } = resource
-    ? { imports: response.imports, parsed: undefined }
+  const { imports, parsedSchemas } = resource
+    ? { imports: response.imports, parsedSchemas: [] }
     : getHttpClientResponseSchemas(
         { ...verbOptions, response },
         output,
         getUniqueContentTypes(response).length > 1,
       );
-  const schemas = resource?.schemas ?? (parsed ? [parsed] : []);
+  const schemas = resource?.schemas ?? parsedSchemas;
   const parsedNames = new Set(schemas.flatMap((schema) => schema.importNames));
   // The writer cannot drop an unused `Error` type, because a comment in the
   // file names it. A parsed response only needs its input type for date conversion.
@@ -1372,10 +1417,7 @@ const getHttpResourceVerbImports = (
 };
 
 const getParseExpression = (
-  response: {
-    readonly imports: readonly { name: string }[];
-    readonly definition: { readonly success?: string };
-  },
+  response: GeneratorVerbOptions['response'],
   factory: HttpResourceFactoryName,
   output: NormalizedOutputOptions,
   operationName: string,
@@ -1811,6 +1853,23 @@ const buildHttpResourceFunction = (
         return `export function ${resourceName}(${overloadArgs}): HttpResourceRef<${returnType} | undefined>;`;
       })
       .join('\n');
+    // The implementation defaults `accept`, so the default branch also
+    // gets an overload that omits it, with that branch's options type. A
+    // union overload would let a literal call fall through to it with
+    // another branch's options.
+    const defaultBranch =
+      branches.find((type) => type.contentType === defaultContentType) ??
+      branches[0];
+    const defaultOverloadArgs = [
+      requiredPart,
+      `${acceptName}?: '${jsStringLiteralEscape(defaultContentType)}'`,
+      optionalPart,
+      `options?: ${getBranchOptionsType(defaultBranch)}`,
+    ]
+      .filter(Boolean)
+      .join(',\n    ');
+    const branchOverloadsWithDefault = `${branchOverloads}
+export function ${resourceName}(${defaultOverloadArgs}): HttpResourceRef<${getBranchReturnType(defaultBranch)} | undefined>;`;
     const implementationArgsWithDefault = [
       requiredPart,
       `${acceptName}: ${acceptTypeName} = '${jsStringLiteralEscape(
@@ -1906,7 +1965,7 @@ const buildHttpResourceFunction = (
       new Set(jsonReturns.map(({ branchReturn }) => branchReturn)).size <= 1;
     const jsonBranches = sharesJsonBranch
       ? `if (${buildAcceptJsonCondition(uniqueContentTypes, acceptName)}) {
-    ${jsonReturns.at(0)?.branchReturn ?? `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`}
+    ${jsonReturns.at(0)?.branchReturn ?? `return httpResource<${overallReturnType}>(${buildRequestName}, ${getBranchOptions()});`}
   }`
       : jsonReturns
           .map(
@@ -1920,7 +1979,7 @@ const buildHttpResourceFunction = (
           .join('\n\n  ');
 
     return {
-      implementation: `${branchOverloads}
+      implementation: `${branchOverloadsWithDefault}
 export function ${resourceName}(
     ${implementationArgsWithDefault}
 ): HttpResourceRef<${overallReturnType} | undefined> {
@@ -2285,8 +2344,17 @@ const getDeclaredDateHelpers = (
     verbOption.operationName,
     verbOption.props,
   );
-  const declared = (name: string) =>
-    clientImplementation.includes(`const ${name} = `) ? { name } : undefined;
+  const declared = (name: string) => {
+    const declaration = clientImplementation
+      .split('\n')
+      .find((line) => line.startsWith(`const ${name} = `));
+    return declaration
+      ? {
+          name,
+          takesContentType: declaration.includes(', contentType?: unknown)'),
+        }
+      : undefined;
+  };
   return {
     deserializer: declared(deserializer),
     serializer: declared(serializer),
@@ -2405,6 +2473,9 @@ export const generateHttpResourceHeader = ({
     ? `\n${qualifyTemplate(
         getAngularFilteredParamsHelperBody({
           hasObjectParams,
+          hasArrayDelimiters: [...retrievals, ...mutations].some(
+            hasAngularArrayQueryParamDelimiters,
+          ),
           useBigInt: output.override.useBigInt,
           name: headerHelperNames.filterParams,
         }),
@@ -2462,6 +2533,7 @@ ${buildServiceClassOpen({
     ? `private readonly baseUrl = inject(${getBaseUrlTokenName(baseUrlOption.apiId)});`
     : undefined,
   hasObjectParams: mutations.some(hasGatedObjectQueryParamStrategies),
+  hasArrayDelimiters: mutations.some(hasAngularArrayQueryParamDelimiters),
   useBigInt: output.override.useBigInt,
   filterParamsName: headerHelperNames.filterParams,
   paramsToObjectName: headerHelperNames.paramsToObject,
@@ -2657,6 +2729,9 @@ const buildHttpResourceFile = (
     ? `\n${qualifyTemplate(
         getAngularFilteredParamsHelperBody({
           hasObjectParams,
+          hasArrayDelimiters: retrievals.some(
+            hasAngularArrayQueryParamDelimiters,
+          ),
           useBigInt: output.override.useBigInt,
           name: headerHelperNames.filterParams,
         }),

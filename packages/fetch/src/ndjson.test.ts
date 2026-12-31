@@ -253,6 +253,13 @@ describe('NDJSON_CONTENT_TYPE_REGEX', () => {
     'application/ndjson; charset=utf-8',
     'Application/ND-JSON ;charset=utf-8',
     'application/x-ndjson\t;charset=utf-8',
+    'application/jsonl',
+    'application/json-seq',
+    'application/vnd.example+json-seq; charset=utf-8',
+    'text/vnd.example+json-seq; charset=utf-8',
+    'text/json-seq',
+    'text/plain; profile=a/b+json-seq',
+    'application/+json-seq',
     'application/json; profile="https://example.test/ndjson"',
     'application/vnd.ndjson+json',
     'application/x-ndjson-seq',
@@ -267,9 +274,94 @@ describe('ndjson response detection', () => {
     ['application/x-ndjson', true],
     ['application/ndjson', true],
     ['Application/ND-JSON; charset=utf-8', true],
+    ['application/jsonl', true],
+    ['application/json-seq', true],
+    ['application/vnd.example+json-seq', true],
+    ['text/vnd.example+json-seq', true],
+    ['text/json-seq', false],
+    ['application/+json-seq', false],
     ['application/json', false],
   ])('%s -> %s', (contentType, expected) => {
     expect(isContentTypeNdJson(contentType)).toBe(expected);
+  });
+
+  it('streams RFC 7464 record-separator-delimited json-seq records (#5081)', async () => {
+    const withNewlines = new TextEncoder().encode(
+      '\x1e{"at":"1"}\n\x1e{"at":"2"}\n',
+    );
+    const rsOnly = new TextEncoder().encode('\x1e{"at":"1"}\x1e{"at":"2"}');
+
+    await expect(
+      collect(
+        toNdJsonStream(
+          new Response(
+            streamOf([...withNewlines].map((b) => Uint8Array.of(b))),
+          ),
+        ),
+      ),
+    ).resolves.toEqual([{ at: '1' }, { at: '2' }]);
+
+    await expect(
+      collect(toNdJsonStream(new Response(streamOf([rsOnly])))),
+    ).resolves.toEqual([{ at: '1' }, { at: '2' }]);
+  });
+
+  it('keeps newlines inside json-seq records (#5081)', async () => {
+    const bytes = new TextEncoder().encode(
+      '\x1e{\n"at":"1"\n}\n\x1e{\r\n  "at": "2"\r\n}\n',
+    );
+
+    for (const chunks of [[bytes], [...bytes].map((b) => Uint8Array.of(b))]) {
+      await expect(
+        collect(toNdJsonStream(new Response(streamOf(chunks)))),
+      ).resolves.toEqual([{ at: '1' }, { at: '2' }]);
+    }
+  });
+
+  it.each([
+    ['a compact record', ['\x1e{"at":"1"}\n']],
+    ['a record with newlines', ['\x1e{\n"at":"1"\n}\n']],
+    ['a record split across chunks', ['\x1e{\n', '"at":"1"', '\n}', '\n']],
+  ])('yields %s while the json-seq stream stays open', async (_, chunks) => {
+    const cancel = vi.fn();
+    const entries: unknown[] = [];
+    for await (const entry of toNdJsonStream(
+      new Response(
+        streamOf(
+          chunks.map((chunk) => new TextEncoder().encode(chunk)),
+          cancel,
+        ),
+      ),
+    )) {
+      entries.push(entry);
+      break;
+    }
+
+    expect(entries).toEqual([{ at: '1' }]);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('parses a multiline json-seq record once', async () => {
+    const record = [
+      { at: 'a "quoted" ] } \\', nested: [{ b: [1, {}] }, []] },
+      { at: '[{' },
+    ];
+    const lines = `\x1e${JSON.stringify(record, null, 2)}\n`.split(/(?<=\n)/);
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      const entries = await collect(
+        toNdJsonStream(
+          new Response(
+            streamOf(lines.map((line) => new TextEncoder().encode(line))),
+          ),
+        ),
+      );
+
+      expect(entries).toEqual([record]);
+      expect(parse).toHaveBeenCalledOnce();
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it('is iterable only without a mutator and other success types', () => {

@@ -13,28 +13,15 @@ import type { Pet } from './model';
 
 export const getGetMixedContentResponseMock = (
   overrideResponse: Partial<Extract<string | Pet, object>> = {},
-): string | Pet =>
-  faker.helpers.arrayElement([
-    faker.word.sample(),
-    {
-      id: faker.number.int(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      tag: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        undefined,
-      ]),
-      ...overrideResponse,
-    },
-    {
-      id: faker.number.int(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      tag: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        undefined,
-      ]),
-      ...overrideResponse,
-    },
-  ]);
+): string | Pet => ({
+  id: faker.number.int(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  tag: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
 
 export const getGetMixedContentMockHandler = (
   overrideResponse?:

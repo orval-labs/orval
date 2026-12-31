@@ -4,7 +4,7 @@
  * Swagger Petstore
  * OpenAPI spec version: 1.0.0
  */
-import { action, cache, query, revalidate } from '@solidjs/router';
+import { action, query } from '@solidjs/router';
 
 import type { CreatePetsBody, ListPetsParams, Pet, Pets } from '../model';
 

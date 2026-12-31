@@ -202,6 +202,11 @@ export function getItemResource(
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getItemResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function getItemResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
@@ -271,6 +276,10 @@ export function getNotesResource(
   accept: 'text/plain; charset=UTF-8',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
+export function getNotesResource(
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Item[], unknown>,
+): HttpResourceRef<Item[] | undefined>;
 export function getNotesResource(
   accept: GetNotesAccept = 'application/json',
   options?:

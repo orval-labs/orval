@@ -153,10 +153,12 @@ export const getGetBlobMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getGetBlobResponseMock();
-      return new HttpResponse(binaryBody, {
-        status: 200,
-        headers: { 'Content-Type': 'application/octet-stream' },
-      });
+      return binaryBody instanceof globalThis.Blob
+        ? new HttpResponse(binaryBody, {
+            status: 200,
+            headers: { 'Content-Type': 'application/octet-stream' },
+          })
+        : HttpResponse.json(binaryBody, { status: 200 });
     },
     options,
   );

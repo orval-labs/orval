@@ -1,3 +1,4 @@
+import { stripComments } from '../schema-graph/inline-module';
 import {
   type GeneratorImport,
   type GeneratorMutator,
@@ -483,7 +484,9 @@ export function generateDependencyImports(
     return '';
   }
 
-  const referencedIdentifiers = getReferencedIdentifiers(implementation);
+  const referencedIdentifiers = getReferencedIdentifiers(
+    stripComments(implementation, { keepTemplateExpressions: true }),
+  );
   const dependencies = mergeDependenciesByModule(imports)
     .map((dep) =>
       addDependencyFromIdentifiers({
