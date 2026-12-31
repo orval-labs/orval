@@ -1960,6 +1960,50 @@ describe('generateRequestFunction — getHeaders helper (#4034)', () => {
     });
   });
 
+  it.each([
+    [
+      'tuples',
+      [
+        ['Accept', 'application/json'],
+        ['Accept', 'text/plain;q=0.1'],
+        ['X-Trace', 'first'],
+        ['X-Trace', 'second'],
+        ['Cookie', 'a=1'],
+        ['Cookie', 'b=2'],
+      ],
+    ],
+    [
+      'Headers',
+      new Headers([
+        ['Accept', 'application/json'],
+        ['Accept', 'text/plain;q=0.1'],
+        ['X-Trace', 'first'],
+        ['X-Trace', 'second'],
+        ['Cookie', 'a=1'],
+        ['Cookie', 'b=2'],
+      ]),
+    ],
+    [
+      'record',
+      {
+        Accept: 'application/json, text/plain;q=0.1',
+        'X-Trace': 'first, second',
+        Cookie: 'a=1; b=2',
+      },
+    ],
+  ])(
+    'combines repeated names in %s and replaces earlier sources',
+    async (_shape, headers) => {
+      const { request, fetch } = createRequest();
+      await request('body', { 'x-trace': 'operation' }, { headers });
+
+      const sent = new Headers(fetch.mock.calls[0]?.[1].headers);
+      expect(sent.get('accept')).toBe('application/json, text/plain;q=0.1');
+      expect(sent.get('x-trace')).toBe('first, second');
+      expect(sent.get('cookie')).toBe('a=1; b=2');
+    },
+  );
+
   it('sends number, boolean and bigint header parameters as strings', async () => {
     const { request, fetch } = createRequest();
     await request('body', {
