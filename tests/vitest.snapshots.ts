@@ -37,6 +37,7 @@ export default defineConfig({
             'valibot-model-type-checks.spec.ts',
             'zod-model-type-checks.spec.ts',
             'content-query-params-and-raw-bodies.spec.ts',
+            'wire-contract.spec.ts',
           ],
         },
       },
