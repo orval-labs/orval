@@ -6160,19 +6160,36 @@ ${Object.entries(objectArgs)
           getObjectFunctionName(true, (strict || explicitlyClosed) && closed),
         );
       }
-      rendered = renameMiniKeys(
-        rendered,
-        mergePropertyRenames(parts, Object.keys(mergedProperties)),
-      );
-      const splitParts = parts.map((part) =>
-        splitFunctionsAtNullable(part.functions),
-      );
-      for (const { before } of splitParts) {
+      const splitParts = parts.map((part) => {
+        const { before, after } = splitFunctionsAtNullable(part.functions);
+        const renameIdx = before.findIndex(([fn]) => fn === 'renameKeys');
+        return {
+          beforeRename: renameIdx === -1 ? [] : before.slice(0, renameIdx),
+          afterRename: renameIdx === -1 ? before : before.slice(renameIdx + 1),
+          after,
+        };
+      });
+      for (const { beforeRename } of splitParts) {
         rendered = {
           ...rendered,
           expr: appendZodRefinements(
             rendered.expr,
-            before,
+            beforeRename,
+            variant,
+            isZodV4 ? 4 : 3,
+          ),
+        };
+      }
+      rendered = renameMiniKeys(
+        rendered,
+        mergePropertyRenames(parts, Object.keys(mergedProperties)),
+      );
+      for (const { afterRename } of splitParts) {
+        rendered = {
+          ...rendered,
+          expr: appendZodRefinements(
+            rendered.expr,
+            afterRename,
             variant,
             isZodV4 ? 4 : 3,
           ),
@@ -6282,12 +6299,15 @@ ${Object.entries(objectArgs)
       if (fn === 'allOf') {
         const allOfArgs = args as ZodValidationSchemaDefinition[];
         const flatParts = flattenAllOf(allOfArgs);
-        const hasExplicitClosure = flatParts.some((part) =>
-          explicitlyClosedDefinitions.has(part),
+        const hasOpenPart = flatParts.some(
+          (part) =>
+            isAbsorbedOpenPart(part) ||
+            part.functions[0]?.[0] === 'looseObject' ||
+            part.functions.some(([name]) => name === 'passthrough'),
         );
         const renameMerge =
           hasRenamedKeys(flatParts) &&
-          (strict || !lossyAllOfMerge(flatParts, hasExplicitClosure, true));
+          (strict || (hasOpenPart && !lossyAllOfMerge(flatParts, false, true)));
         const merged =
           strict || renameMerge
             ? mergeAllOfObjectsMini(allOfArgs, undefined, renameMerge)
@@ -6708,12 +6728,26 @@ ${Object.entries(objectArgs)
               isZodV4,
               (strict || explicitlyClosed) && closed,
             );
+    const coerceArrays =
+      Array.isArray(coerceTypes) &&
+      coerceTypes.includes('array' as ZodCoerceType);
     const mergedObjectString = `zod.${objectType}({
 ${Object.entries(mergedProperties)
   .map(([key, schema]) => {
     const value = parsePropertyChain(schema.functions, [...fieldPath, key]);
     appendConsts(schema.consts);
-    return `  ${JSON.stringify(key)}: ${value.startsWith('.') ? 'zod' : ''}${value}`;
+    let fieldZod = `${value.startsWith('.') ? 'zod' : ''}${value}`;
+    if (coerceArrays && schema.functions.some(([fn]) => fn === 'array')) {
+      fieldZod = `zod.preprocess((value) => value === undefined || Array.isArray(value) ? value : [value], ${fieldZod})`;
+    }
+    if (schema.decodeJson) {
+      const decoded = `zod.preprocess(${DECODE_JSON}, ${fieldZod})`;
+      fieldZod =
+        schema.decodeJson === 'fallback'
+          ? `zod.union([${fieldZod}, ${decoded}])`
+          : decoded;
+    }
+    return `  ${JSON.stringify(key)}: ${fieldZod}`;
   })
   .join(',\n')}
 })`;
@@ -6728,17 +6762,31 @@ ${Object.entries(mergedProperties)
     } else if ((strict || explicitlyClosed) && !isZodV4) {
       objectString += '.strict()';
     }
+    const splitParts = parts.map((part) => {
+      const { before, after } = splitFunctionsAtNullable(part.functions);
+      const renameIdx = before.findIndex(([fn]) => fn === 'renameKeys');
+      return {
+        beforeRename: renameIdx === -1 ? [] : before.slice(0, renameIdx),
+        afterRename: renameIdx === -1 ? before : before.slice(renameIdx + 1),
+        after,
+      };
+    });
+    for (const { beforeRename } of splitParts) {
+      objectString = appendZodRefinements(
+        objectString,
+        beforeRename,
+        variant,
+        isZodV4 ? 4 : 3,
+      );
+    }
     const renames = mergePropertyRenames(parts, Object.keys(mergedProperties));
     if (renames.length > 0) {
       objectString += `.transform(${renderRenameTransform(renames)})`;
     }
-    const splitParts = parts.map((part) =>
-      splitFunctionsAtNullable(part.functions),
-    );
-    for (const { before } of splitParts) {
+    for (const { afterRename } of splitParts) {
       objectString = appendZodRefinements(
         objectString,
-        before,
+        afterRename,
         variant,
         isZodV4 ? 4 : 3,
       );
@@ -6843,9 +6891,15 @@ ${Object.entries(mergedProperties)
     if (fn === 'allOf') {
       const allOfArgs = args as ZodValidationSchemaDefinition[];
       const flatParts = flattenAllOf(allOfArgs);
+      const hasOpenPart = flatParts.some(
+        (part) =>
+          isAbsorbedOpenPart(part) ||
+          part.functions[0]?.[0] === 'looseObject' ||
+          part.functions.some(([name]) => name === 'passthrough'),
+      );
       const renameMerge =
         hasRenamedKeys(flatParts) &&
-        (strict || !lossyAllOfMerge(flatParts, false, true));
+        (strict || (hasOpenPart && !lossyAllOfMerge(flatParts, false, true)));
       // In strict mode (or when renaming keys across a non-lossy `allOf`), merge
       // object parts into one object so strict checks and key renames apply once.
       if (strict || renameMerge) {

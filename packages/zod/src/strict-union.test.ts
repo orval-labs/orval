@@ -35,6 +35,20 @@ interface Options {
   required?: boolean;
   schemaExtension?: SchemaExtension;
   namingConvention?: { properties?: NamingConvention };
+  coerce?: {
+    param?: ('string' | 'number' | 'boolean' | 'bigint' | 'date' | 'array')[];
+    query?: ('string' | 'number' | 'boolean' | 'bigint' | 'date' | 'array')[];
+    header?: ('string' | 'number' | 'boolean' | 'bigint' | 'date' | 'array')[];
+    body?: ('string' | 'number' | 'boolean' | 'bigint' | 'date' | 'array')[];
+    response?: (
+      | 'string'
+      | 'number'
+      | 'boolean'
+      | 'bigint'
+      | 'date'
+      | 'array'
+    )[];
+  };
   zodOptions?: {
     unsupported?: 'error';
     generateDiscriminatedUnion?: boolean;
@@ -53,6 +67,7 @@ const build = (
     required = true,
     schemaExtension,
     namingConvention,
+    coerce,
     zodOptions,
   }: Options = {},
 ) => {
@@ -66,6 +81,9 @@ const build = (
   });
   context.output.override.zod = {
     ...context.output.override.zod,
+    ...(coerce && {
+      coerce: { ...context.output.override.zod.coerce, ...coerce },
+    }),
     ...zodOptions,
   };
 
@@ -84,7 +102,7 @@ const build = (
         },
       ),
       context,
-      false,
+      coerce?.response ?? false,
       strict,
       isZodV4,
       undefined,
@@ -1274,6 +1292,95 @@ describe.each(targets)('review regression coverage (%s)', (target) => {
     );
     expect(parse({ pet_name: 'a' }).success).toBe(false);
     expect(parse({ pet_name: 'abcdef' }).success).toBe(true);
+  });
+
+  it('renames keys when a closed member merges with an open member with properties (strict: false)', () => {
+    const { parse } = build(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: { pet_name: { type: 'string' } },
+            additionalProperties: false,
+          },
+          {
+            type: 'object',
+            properties: { owner_id: { type: 'string' } },
+            additionalProperties: true,
+          },
+        ],
+      },
+      {
+        target,
+        strict: false,
+        namingConvention: { properties: 'camelCase' },
+      },
+    );
+    const parsed = parse({ pet_name: 'a', owner_id: 'o1', extra: 'x' });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual({
+        petName: 'a',
+        ownerId: 'o1',
+        extra: 'x',
+      });
+    }
+  });
+
+  it('checks dependentRequired on wire keys before renaming in merged allOf', () => {
+    const { parse } = build(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: {
+              pet_name: { type: 'string' },
+              tag: { type: 'string' },
+            },
+            dependentRequired: { pet_name: ['tag'] },
+          } as OpenApiSchemaObject,
+          { type: 'object', additionalProperties: {} },
+        ],
+      },
+      {
+        target,
+        strict: false,
+        namingConvention: { properties: 'camelCase' },
+      },
+    );
+    expect(parse({ pet_name: 'a' }).success).toBe(false);
+    const ok = parse({ pet_name: 'a', tag: 't1' });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data).toEqual({ petName: 'a', tag: 't1' });
+    }
+  });
+
+  it('preserves array coercion when merging renamed allOf with an open part', () => {
+    const { parse } = build(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: {
+              pet_names: { type: 'array', items: { type: 'string' } },
+            },
+          },
+          { type: 'object', additionalProperties: {} },
+        ],
+      },
+      {
+        target,
+        strict: false,
+        namingConvention: { properties: 'camelCase' },
+        coerce: { response: ['array'] },
+      },
+    );
+    const parsed = parse({ pet_names: 'Milo' });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual({ petNames: ['Milo'] });
+    }
   });
 
   it('keeps non-strict output un-distributed', () => {
