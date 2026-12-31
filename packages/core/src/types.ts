@@ -2134,6 +2134,7 @@ export interface NormalizedQueryOptions {
    */
   mutationBodyAsData?: boolean;
   useOperationIdAsQueryKey?: boolean;
+  queryKeyHeaders?: string[];
   signal?: boolean;
   version?: 3 | 4 | 5;
   mutationInvalidates?: MutationInvalidatesOption;
@@ -2202,6 +2203,8 @@ export interface QueryOptions {
    */
   mutationBodyAsData?: boolean;
   useOperationIdAsQueryKey?: boolean;
+  /** Header parameters to include in the generated query keys, matched case-insensitively. Requires `output.headers`. */
+  queryKeyHeaders?: string[];
   signal?: boolean;
   version?: 3 | 4 | 5;
   mutationInvalidates?: MutationInvalidatesOption;

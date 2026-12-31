@@ -346,14 +346,18 @@ export const builder =
           queryOptions,
           options.context.workspace,
         );
-        verbOptions.override.query = mergeDeep(
-          normalizedQueryOptions,
-          verbOptions.override.query,
-        );
-        options.override.query = mergeDeep(
-          normalizedQueryOptions,
-          verbOptions.override.query,
-        );
+        // `mergeDeep` concatenates arrays, but a more specific allowlist replaces the builder's.
+        const queryKeyHeaders =
+          verbOptions.override.query.queryKeyHeaders ??
+          normalizedQueryOptions.queryKeyHeaders;
+        verbOptions.override.query = {
+          ...mergeDeep(normalizedQueryOptions, verbOptions.override.query),
+          queryKeyHeaders,
+        };
+        options.override.query = {
+          ...mergeDeep(normalizedQueryOptions, verbOptions.override.query),
+          queryKeyHeaders,
+        };
       }
       return generateQuery(verbOptions, options, outputClient, output);
     };

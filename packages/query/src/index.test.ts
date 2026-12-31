@@ -1422,3 +1422,65 @@ export const twoArgs = <T>(options: T, props: unknown) => options;
     },
   );
 });
+
+describe('builder — queryKeyHeaders', () => {
+  it.each([
+    { level: undefined, expected: ['X-Tenant'] },
+    { level: ['X-Locale'], expected: ['X-Locale'] },
+    { level: [], expected: [] },
+  ])(
+    'keys by $expected when a more specific list is $level',
+    async ({ level, expected }) => {
+      const { implementation } = await builder({
+        type: 'react-query',
+        options: { queryKeyHeaders: ['X-Tenant'] },
+      })().client(
+        createTestGeneratorVerbOptions({
+          verb: 'get',
+          route: '/pets',
+          pathRoute: '/pets',
+          operationName: 'listPets',
+          headers: {
+            schema: { name: 'ListPetsHeaders', model: '', imports: [] },
+            deps: [],
+            isOptional: true,
+            paramNames: ['X-Tenant', 'X-Locale'],
+          },
+          props: [
+            {
+              name: 'headers',
+              definition: 'headers?: ListPetsHeaders',
+              implementation: 'headers?: ListPetsHeaders',
+              default: undefined,
+              required: false,
+              type: GetterPropType.HEADER,
+            },
+          ],
+          override: {
+            query: {
+              useQuery: true,
+              shouldExportKeys: true,
+              ...(level ? { queryKeyHeaders: level } : {}),
+            },
+          },
+        }),
+        createTestGeneratorOptions({
+          route: '/pets',
+          pathRoute: '/pets',
+          context: {
+            output: {
+              client: OutputClient.REACT_QUERY,
+              httpClient: OutputHttpClient.FETCH,
+            },
+          },
+        }),
+        'react-query',
+      );
+
+      const keyed = [
+        ...implementation.matchAll(/\{ \['([^']+)'\]: headers/g),
+      ].map(([, name]) => name);
+      expect(keyed).toEqual(expected);
+    },
+  );
+});

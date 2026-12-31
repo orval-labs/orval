@@ -14,6 +14,7 @@ export default defineConfig({
             'api-generation.spec.ts',
             'handler-preservation.spec.ts',
             'query-key-mutator.spec.ts',
+            'query-key-headers.spec.ts',
             'serialize-response-headers.spec.ts',
             'ky-runtime.spec.ts',
             'msw-query-handler-runtime.spec.ts',

@@ -399,6 +399,15 @@ export interface FrameworkAdapter {
     body: { implementation: string },
   ): string;
 
+  /** Render the query key element holding the query params, for keys with allowlisted headers. */
+  getQueryKeyParamsElement(paramsName: string): string;
+
+  /** Render the query key element holding the body, for keys with allowlisted headers. */
+  getQueryKeyBodyElement(bodyName: string): string;
+
+  /** Render the query key element holding the allowlisted headers. */
+  getQueryKeyHeadersElement(headerNames: readonly string[]): string;
+
   // --- Prefetch Generation ---
   /**
    * Generate the prefetch function for a query.
@@ -460,6 +469,9 @@ type DefaultableFields =
   | 'getQueryKeyRouteString'
   | 'generateEnabledOption'
   | 'getQueryPropertyForProp'
+  | 'getQueryKeyParamsElement'
+  | 'getQueryKeyBodyElement'
+  | 'getQueryKeyHeadersElement'
   | 'getInfiniteQueryHttpProps'
   | 'generateQueryInit'
   | 'generateQueryInvocationArgs'
