@@ -204,9 +204,10 @@ export const getClientOverride = (
 /**
  * Resolves the effective `httpResource` option override for an operation.
  *
- * Operation-level configuration takes precedence over the global
- * `override.angular.httpResource` block while still inheriting unspecified
- * values from the global configuration.
+ * Operation-level configuration takes precedence over the configuration of the
+ * operation's tags, which takes precedence over the global
+ * `override.angular.httpResource` block. Unspecified values are inherited from
+ * the less specific level.
  *
  * @returns The merged resource options for the operation, or `undefined` when no override exists.
  */
@@ -214,11 +215,17 @@ const getHttpResourceOverride = (
   verbOption: GeneratorVerbOptions,
   output: NormalizedOutputOptions,
 ): AngularHttpResourceOptionsConfig | undefined => {
-  const operationAngular =
-    verbOption.override.operations[verbOption.operationId]?.angular;
-  const operationOverride = isAngularOperationOverride(operationAngular)
-    ? operationAngular.httpResource
-    : undefined;
+  const { operations, tags } = verbOption.override;
+  const specificOverrides = [
+    ...Object.entries(tags)
+      .filter(([tag]) => verbOption.tags.includes(tag))
+      .map(([, tagOverride]) => tagOverride),
+    operations[verbOption.operationId],
+  ]
+    .map((level) => level?.angular)
+    .map((angular) =>
+      isAngularOperationOverride(angular) ? angular.httpResource : undefined,
+    );
   const angularOverride = output.override.angular as unknown;
   const globalOverride =
     isObject(angularOverride) &&
@@ -227,13 +234,15 @@ const getHttpResourceOverride = (
       ? angularOverride.httpResource
       : undefined;
 
-  if (globalOverride === undefined) return operationOverride;
-  if (operationOverride === undefined) return globalOverride;
+  const levels = [globalOverride, ...specificOverrides].filter(
+    (level) => level !== undefined,
+  );
 
-  return {
-    ...globalOverride,
-    ...operationOverride,
-  };
+  if (levels.length === 0) return undefined;
+
+  let merged: AngularHttpResourceOptionsConfig = {};
+  for (const level of levels) merged = { ...merged, ...level };
+  return merged;
 };
 
 /** @internal Exported for testing only */
