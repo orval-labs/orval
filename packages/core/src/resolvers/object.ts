@@ -197,7 +197,6 @@ function resolveObjectOriginal({
   return resolvedValue;
 }
 
-const defaultCacheKey = {};
 const resolveObjectCaches = new WeakMap<object, Map<string, ResolverValue>>();
 
 export function resolveObject({
@@ -207,8 +206,9 @@ export function resolveObject({
   context,
   formDataContext,
 }: ResolveOptions): ResolverValue {
-  // Native enum names belong to one projection. Other resolutions share the default cache.
-  const cacheKey = context.requestEnums?.declarations ?? defaultCacheKey;
+  // A `$ref` resolves against the spec, so results are only reused within one
+  // spec. Native enum names belong to one projection, which has its own cache.
+  const cacheKey = context.requestEnums?.declarations ?? context.spec;
   let resolveObjectCacheMap = resolveObjectCaches.get(cacheKey);
   if (!resolveObjectCacheMap) {
     resolveObjectCacheMap = new Map();
@@ -230,7 +230,7 @@ export function resolveObject({
     formDataContext,
     dynamicScope: context.dynamicScope,
     optionalAcceptsUndefined: context.optionalAcceptsUndefined,
-    // The components of the spec decide these, and the key has no spec.
+    // The component prefixes and suffixes of the output decide these too.
     globalTypeNames: getGlobalTypeNames(context),
   });
 
