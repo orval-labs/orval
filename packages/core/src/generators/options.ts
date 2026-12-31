@@ -28,6 +28,10 @@ import {
   logger,
   stringify,
 } from '../utils';
+import {
+  getAxiosParamsMembers,
+  getAxiosParamsProperty,
+} from './date-query-params';
 
 /**
  * Per-parameter Angular query-object serialization strategy, mirroring
@@ -936,6 +940,7 @@ interface GenerateAxiosOptions {
   >;
   arrayQueryParamDelimiters?: AngularArrayDelimiters;
   queryParams?: GeneratorSchema;
+  dateOnlyParams?: GetterQueryParam['dateOnlyParams'];
   headers?: GeneratorSchema;
   requiredNullableHeaderKeys?: string[];
   booleanHeaderKeys?: string[];
@@ -968,6 +973,7 @@ interface GenerateAxiosUrlOptions {
   route: string;
   axiosRef: string;
   hasQueryParams: boolean;
+  dateOnlyParams?: GetterQueryParam['dateOnlyParams'];
   beforeReturn?: string;
   paramsSerializer?: string;
   paramsSerializerOptions?: ParamsSerializerOptions;
@@ -989,6 +995,7 @@ export function generateAxiosUrl({
   route,
   axiosRef,
   hasQueryParams,
+  dateOnlyParams,
   beforeReturn,
   paramsSerializer,
   paramsSerializerOptions,
@@ -1007,7 +1014,7 @@ export function generateAxiosUrl({
   }).getUri({
     url: \`${route}\`,
     baseURL: '',
-    ${hasQueryParams ? 'params,' : ''}
+    ${hasQueryParams ? `${getAxiosParamsProperty(dateOnlyParams)},` : ''}
     ${serializer}
   });
 }
@@ -1025,6 +1032,7 @@ export function generateAxiosOptions({
   objectQueryParamStrategies,
   arrayQueryParamDelimiters,
   queryParams,
+  dateOnlyParams,
   headers,
   requiredNullableHeaderKeys,
   booleanHeaderKeys,
@@ -1146,7 +1154,7 @@ export function generateAxiosOptions({
           ? `\n        params: ${paramsSerializer.localAlias ?? paramsSerializer.name}(${iifeExpr}),`
           : `\n        params: ${iifeExpr},`;
       } else {
-        value += '\n        params,';
+        value += `\n        ${getAxiosParamsProperty(dateOnlyParams)},`;
       }
     }
 
@@ -1243,7 +1251,7 @@ export function generateAxiosOptions({
         const defaults = isObject(staticOptions.params)
           ? `...${stringify(staticOptions.params)}, `
           : '';
-        value += `\n        params: {${defaults}...params, ...options?.params},`;
+        value += `\n        params: {${defaults}${getAxiosParamsMembers(dateOnlyParams)}, ...options?.params},`;
       }
     }
 
@@ -1442,6 +1450,7 @@ export function generateOptions({
         })
       : undefined,
     queryParams: queryParams?.schema,
+    dateOnlyParams: queryParams?.dateOnlyParams,
     headers: angularDispatch ? undefined : headers?.schema,
     requiredNullableHeaderKeys: headers?.requiredNullableKeys,
     booleanHeaderKeys: headers?.booleanKeys,
@@ -1631,7 +1640,7 @@ export function generateQueryParamsAxiosConfig(
       });
       value += `,\n        params: ${paramsExpr}`;
     } else {
-      value += ',\n        params';
+      value += `,\n        ${getAxiosParamsProperty(queryParams.dateOnlyParams)}`;
     }
   }
 

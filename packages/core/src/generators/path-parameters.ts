@@ -1,16 +1,19 @@
 import {
   callFormatTypeFunction,
-  type ContextSpec,
   encodeRouteParameters,
   getFormatTypeConfig,
-  getStandardSchemaLibrary,
-  type GetterParam,
   isDateFormatType,
-  isInlineSchema,
-  type OpenApiReferenceObject,
-  type OpenApiSchemaObject,
-  resolveRef,
-} from '@orval/core';
+} from '../getters';
+import { resolveRef } from '../resolvers/ref';
+import type {
+  ContextSpec,
+  GetterParam,
+  GlobalTypeContext,
+  OpenApiReferenceObject,
+  OpenApiSchemaObject,
+} from '../types';
+import { isInlineSchema } from '../utils';
+import { getStandardSchemaLibrary } from './runtime-validation';
 
 // getParams carries the resolved schema alongside the generated declaration.
 type PathParameter = GetterParam & { originalSchema?: OpenApiSchemaObject };
@@ -21,18 +24,26 @@ type PathParameter = GetterParam & { originalSchema?: OpenApiSchemaObject };
  */
 export function getDateFormats(
   root: OpenApiSchemaObject | OpenApiReferenceObject,
-  context: ContextSpec,
+  context: GlobalTypeContext,
   { items = false } = {},
 ): Set<string> {
   const { override } = context.output;
   const formats = new Set<string>();
-  const seen = new Set<OpenApiSchemaObject>();
+  // References too: `resolveRef` can return a new object each time.
+  const seen = new Set<OpenApiSchemaObject | OpenApiReferenceObject>();
   function visit(member: OpenApiSchemaObject | OpenApiReferenceObject) {
+    if (seen.has(member)) return;
+    seen.add(member);
+    // The context of a file header has a spec, but its type leaves it optional.
+    if (!isInlineSchema(member) && !context.spec) return;
     const schema = isInlineSchema(member)
       ? member
-      : resolveRef<OpenApiSchemaObject>(member, context).schema;
-    if (typeof schema === 'boolean' || seen.has(schema)) return;
-    seen.add(schema);
+      : resolveRef<OpenApiSchemaObject>(member, context as ContextSpec).schema;
+    if (typeof schema === 'boolean') return;
+    if (schema !== member) {
+      if (seen.has(schema)) return;
+      seen.add(schema);
+    }
 
     const { format, type } = schema;
     if (
@@ -65,7 +76,7 @@ export function getDateFormats(
 
 function encodeDatePathParameter(
   param: PathParameter,
-  context: ContextSpec,
+  context: GlobalTypeContext,
 ): GetterParam {
   if (param.formatTypeEncoding || param.originalSchema === undefined) {
     return param;
@@ -94,15 +105,16 @@ function encodeDatePathParameter(
   return {
     ...param,
     formatTypeEncoding: {
-      encode: `(${name}: unknown) => ${name} instanceof globalThis.Date && !globalThis.Number.isNaN(${name}.getTime()) ? ${encoded} : String(${name})`,
+      encode: `(${name}: unknown) => ${name} instanceof globalThis.Date && !globalThis.Number.isNaN(${name}.getTime()) ? ${encoded} : globalThis.String(${name})`,
     },
   };
 }
 
-export function encodeFetchRouteParameters(
+/** `encodeRouteParameters` that also sends `Date` values in ISO format. */
+export function encodeDateRouteParameters(
   route: string,
   params: PathParameter[],
-  context: ContextSpec,
+  context: GlobalTypeContext,
 ): string {
   const { urlEncodeParameters } = context.output;
   if (getStandardSchemaLibrary(context.output)) {

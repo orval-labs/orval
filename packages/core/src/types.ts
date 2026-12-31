@@ -3427,6 +3427,11 @@ export interface GetterQueryParam {
    * through `String()`. Read it through `getQueryParamsEncoding`.
    */
   formatTypeEncoding?: { statements: string[]; warnings?: string[] };
+  /**
+   * Query parameters typed `Date` or `Date[]` that are sent as `YYYY-MM-DD`.
+   * Read by the Axios clients, see `getAxiosParamsMembers`.
+   */
+  dateOnlyParams?: { name: string; isDate: boolean; isArray: boolean }[];
   paramNames?: string[];
   originalSchema?: OpenApiSchemaObject;
   requiredNullableKeys?: string[];

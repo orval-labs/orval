@@ -5,6 +5,7 @@ import {
   type ClientFileBuilder,
   type ContextSpec,
   emitResponseValidation,
+  encodeDateRouteParameters,
   type ErrorResponseSchema,
   generateFormDataAndUrlEncodedFunction,
   generateRequestDateSerializer,
@@ -59,7 +60,6 @@ import {
   isFetchFactoryMode,
   markFactoryOperation,
 } from './http-client-injection-factory';
-import { encodeFetchRouteParameters } from './path-parameters';
 import {
   getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
@@ -587,7 +587,7 @@ export const generateSharedRequestFunction = (
   } = verbOptions;
   const { context, pathRoute } = options;
 
-  const route = encodeFetchRouteParameters(options.route, params, context);
+  const route = encodeDateRouteParameters(options.route, params, context);
 
   const getUrlFnName = camel(`get-${operationName}-url`);
   const urlProps = props.filter(

@@ -50,6 +50,7 @@ import {
   sanitize,
   warnOncePerOutput,
 } from '../utils';
+import { getDateOnlyQueryParams } from './date-query-params';
 import { getQueryParamsFormatTypeEncoding } from './date-transform';
 import { getReferencedIdentifiers } from './imports';
 import { filteredVerbs } from './input-filters';
@@ -239,10 +240,12 @@ async function buildVerbOption({
     operationName: typeName,
     context,
   });
-  const queryParams =
-    queryParamsTypes && formatTypeEncoding
-      ? { ...queryParamsTypes, formatTypeEncoding }
-      : queryParamsTypes;
+  const dateOnlyParams = getDateOnlyQueryParams(parameters.query, context);
+  const queryParams = queryParamsTypes && {
+    ...queryParamsTypes,
+    ...(formatTypeEncoding ? { formatTypeEncoding } : {}),
+    ...(dateOnlyParams.length > 0 ? { dateOnlyParams } : {}),
+  };
 
   const headers = output.headers
     ? getQueryParams({

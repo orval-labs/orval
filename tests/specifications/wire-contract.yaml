@@ -13,6 +13,26 @@ paths:
           schema: { type: string }
       responses:
         '204': { description: No content }
+  /days/{day}:
+    get:
+      operationId: getDay
+      parameters:
+        - name: day
+          in: path
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '204': { description: No content }
+  /events/{at}:
+    get:
+      operationId: getEvent
+      parameters:
+        - name: at
+          in: path
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        '204': { description: No content }
   /scalars:
     get:
       operationId: getScalars
@@ -108,6 +128,20 @@ paths:
             properties:
               min: { type: integer }
               max: { type: integer }
+      responses:
+        '204': { description: No content }
+  /days:
+    get:
+      operationId: getDays
+      parameters:
+        - name: since
+          in: query
+          schema: { type: string, format: date }
+        - name: days
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, format: date } }
       responses:
         '204': { description: No content }
   /instants:

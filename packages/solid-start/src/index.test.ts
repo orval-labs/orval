@@ -565,6 +565,26 @@ describe('generateSolidStart — urlEncodeParameters', () => {
     );
   };
 
+  it('sends a date-only path parameter as YYYY-MM-DD', async () => {
+    const day = {
+      name: 'day',
+      definition: 'day: Date',
+      implementation: 'day: Date',
+      default: undefined,
+      required: true,
+      imports: [],
+      originalSchema: { type: 'string', format: 'date' },
+    };
+    const route = '/days/${day}';
+
+    expect(
+      await generateImplementation(
+        makeVerbOptions({ route, params: [day] }),
+        makeOptions(makeContext([], true), { route, pathRoute: '/days/{day}' }),
+      ),
+    ).toMatch(/`\/days\/\$\{.*\.toISOString\(\)\.slice\(0, 10\).*\(day\)\}`/);
+  });
+
   it('encodes path parameters when urlEncodeParameters is true', async () => {
     expect(await generateGetPet({ urlEncodeParameters: true })).toContain(
       'const url = `/pets/${encodeURIComponent(String(petId))}`',

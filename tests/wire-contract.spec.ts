@@ -25,6 +25,8 @@ const TEST_TIMEOUT = 5000;
 /** The operations of `specifications/wire-contract.yaml`, in both clients. */
 interface Api {
   getItem: (id: string) => Promise<unknown>;
+  getDay: (day: Date) => Promise<unknown>;
+  getEvent: (at: Date) => Promise<unknown>;
   getScalars: (params?: {
     q?: string | null;
     flag?: boolean;
@@ -44,6 +46,7 @@ interface Api {
     sort?: { by?: string; dir?: string };
     range?: { min?: number; max?: number };
   }) => Promise<unknown>;
+  getDays: (params: { since?: Date; days?: Date[] }) => Promise<unknown>;
   getInstants: (params: { at?: Date; times?: Date[] }) => Promise<unknown>;
   createDocument: (body: DocumentBody) => Promise<unknown>;
   replaceDocument: (body: DocumentBody) => Promise<unknown>;
@@ -121,6 +124,11 @@ const commonPathCases: WireCase[] = [
     call: (api) => api.getItem('é世'),
     expected: '/items/%C3%A9%E4%B8%96',
   },
+  {
+    name: 'path: date-only',
+    call: (api) => api.getDay(instant),
+    expected: '/days/2024-05-06',
+  },
 ];
 
 // `urlEncodeParameters` is off by default. A path value then goes into the URL
@@ -141,6 +149,11 @@ const pathCases: WireCase[] = [
     name: 'path: pre-encoded space',
     call: (api) => api.getItem('hello%20world'),
     expected: '/items/hello%20world',
+  },
+  {
+    name: 'path: date-time',
+    call: (api) => api.getEvent(instant),
+    expected: '/events/2024-05-06T07:08:09.000Z',
   },
 ];
 
@@ -171,10 +184,14 @@ const escapedPathCases: WireCase[] = [
     call: (api) => api.getItem('a%2Fb'),
     expected: '/items/a%252Fb',
   },
+  {
+    name: 'path: date-time',
+    call: (api) => api.getEvent(instant),
+    expected: '/events/2024-05-06T07%3A08%3A09.000Z',
+  },
 ];
 
-// Left out until the clients agree with the specification: `Date` path
-// parameters and date-only query values (#5177), and empty arrays with
+// Left out until the clients agree with the specification: empty arrays with
 // `explode: false` (#5178).
 //
 // The targets are what the clients send on master. The axios client leaves
@@ -325,6 +342,19 @@ const queryCases: WireCase[] = [
     expected: {
       fetch: '/form-object?range=min%2C1%2Cmax%2C5',
       axios: '/form-object?range%5Bmin%5D=1&range%5Bmax%5D=5',
+    },
+  },
+  {
+    name: 'query: date-only (#5177)',
+    call: (api) => api.getDays({ since: instant }),
+    expected: '/days?since=2024-05-06',
+  },
+  {
+    name: 'query: date-only array (#5177)',
+    call: (api) => api.getDays({ days: [instant, nextInstant] }),
+    expected: {
+      fetch: '/days?days=2024-05-06&days=2024-05-07',
+      axios: '/days?days%5B%5D=2024-05-06&days%5B%5D=2024-05-07',
     },
   },
   {
@@ -583,7 +613,7 @@ beforeAll(async () => {
           headers: true,
           urlEncodeParameters:
             'urlEncodeParameters' in variant && variant.urlEncodeParameters,
-          // Types the date-time parameters as `Date`.
+          // Types the date and date-time parameters as `Date`.
           override: { useDates: true },
         },
       },

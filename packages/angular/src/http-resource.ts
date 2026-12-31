@@ -14,7 +14,7 @@ import {
   dedupeUnionType,
   emitResponseValidation,
   composesArraySchema,
-  encodeRouteParameters,
+  encodeDateRouteParameters,
   getGlobalTypeNames,
   getSchemaLibrary,
   getSchemaNamespaceImport,
@@ -1643,11 +1643,12 @@ export function ${resourceName}(${implementationArgs}): HttpResourceRef<${valueT
 const buildHttpResourceFunction = (
   verbOption: GeneratorVerbOptions,
   route: string,
-  output: NormalizedOutputOptions,
+  context: GlobalTypeContext,
   headerHelperNames: HeaderHelperNames,
   dateHelpers: ResourceDateHelperNames = {},
   errorAlias = getSchemaValueRef('Error'),
 ): { implementation: string; resourceAlias: string } => {
+  const { output } = context;
   const { typeName, response, props, params, mutator } = verbOption;
 
   const configuredName = getHttpResourceOverride(verbOption, output)?.debugName;
@@ -1730,11 +1731,7 @@ const buildHttpResourceFunction = (
   // to rewrite it to its signal form (e.g. `${param()}`), so encoding first
   // would stop the substitution from matching. Wrapping the already-rewritten
   // form yields `${encodeURIComponent(String(param()))}`, which is correct.
-  let encodedRoute = encodeRouteParameters(
-    signalRoute,
-    params,
-    output.urlEncodeParameters,
-  );
+  let encodedRoute = encodeDateRouteParameters(signalRoute, params, context);
   // MUST run after the urlEncodeParameters/makeRouteSafe step above (see the
   // comment on `encodedRoute` for why): prefixing before it would wrap
   // `baseUrl` in `encodeURIComponent(String(...))`.
@@ -2438,7 +2435,7 @@ export const generateHttpResourceHeader = ({
     return buildHttpResourceFunction(
       withExportedHelperMutatorAliases(verbOption, output.override, route),
       route,
-      output,
+      context,
       headerHelperNames,
       getDeclaredDateHelpers(verbOption, clientImplementation, route),
       getHttpResourceErrorAlias(
@@ -2755,7 +2752,7 @@ const buildHttpResourceFile = (
       ...buildHttpResourceFunction(
         withExportedHelperMutatorAliases(verbOption, output.override, route),
         route,
-        output,
+        context,
         headerHelperNames,
         dateHelpers,
         errorAlias,

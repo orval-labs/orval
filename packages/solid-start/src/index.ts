@@ -5,7 +5,7 @@ import {
   type ClientGeneratorsBuilder,
   type ClientHeaderBuilder,
   type ClientTitleBuilder,
-  encodeRouteParameters,
+  encodeDateRouteParameters,
   generateBodyOptions,
   generateFormDataAndUrlEncodedFunction,
   generateVerbImports,
@@ -169,11 +169,7 @@ const generateImplementation = (
   }: GeneratorVerbOptions,
   { route: _route, context, pathRoute }: GeneratorOptions,
 ) => {
-  const route = encodeRouteParameters(
-    _route,
-    params,
-    context.output.urlEncodeParameters,
-  );
+  const route = encodeDateRouteParameters(_route, params, context);
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
   const bodyForm = generateFormDataAndUrlEncodedFunction({

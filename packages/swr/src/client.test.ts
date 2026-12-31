@@ -261,3 +261,30 @@ describe('swr ky http client', () => {
     expect(implementation).not.toMatch(/\bfetch\(|axios/);
   });
 });
+
+describe('generateSwrRequestFunction with a Date path parameter', () => {
+  it('sends a date-only value as YYYY-MM-DD', () => {
+    const day = {
+      name: 'day',
+      definition: 'day: Date',
+      implementation: 'day: Date',
+      default: undefined,
+      required: true,
+      imports: [],
+      originalSchema: { type: 'string', format: 'date' },
+    };
+    const implementation = generateSwrRequestFunction(
+      createTestGeneratorVerbOptions({ verb: 'get', params: [day] }),
+      createTestGeneratorOptions({
+        route: '/days/${day}',
+        pathRoute: '/days/{day}',
+        context: {
+          output: { httpClient: 'axios' },
+          override: { useDates: true },
+        },
+      }),
+    );
+
+    expect(implementation).toContain('.toISOString().slice(0, 10)');
+  });
+});
