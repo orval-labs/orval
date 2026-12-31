@@ -3339,6 +3339,49 @@ describe('generateZodValidationSchemaDefinition`', () => {
       ]);
     });
 
+    it.each([
+      ['omits a property with a default', {}, 'prefault'],
+      [
+        'sets every property with a default',
+        { name: 'a', tags: [{ on: true }] },
+        'default',
+      ],
+      ['omits one in an array item', { name: 'a', tags: [{}] }, 'prefault'],
+    ])(
+      'reads an object default as input when it %s',
+      (_name, value, expected) => {
+        const schema: OpenApiSchemaObject = {
+          type: 'object',
+          properties: {
+            name: { type: 'string', default: 'n' },
+            tags: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { on: { type: 'boolean', default: true } },
+              },
+              default: [],
+            },
+            note: { type: 'string' },
+          },
+          default: value,
+        };
+        const getFunctions = (isZodV4: boolean) =>
+          generateZodValidationSchemaDefinition(
+            schema,
+            context,
+            'nested',
+            false,
+            isZodV4,
+            { required: false },
+          ).functions.map(([fn]) => fn);
+
+        expect(getFunctions(true)).toContain(expected);
+        // Zod 3 reads every default as input.
+        expect(getFunctions(false)).toContain('default');
+      },
+    );
+
     it('keeps tuple (prefixItems) defaults inline for contextual tuple typing (#3984)', () => {
       const result = generateZodValidationSchemaDefinition(
         {
@@ -17715,6 +17758,12 @@ describe('schema type is not a code-injection sink (GHSA-v263-cp2v-vrrx)', () =>
     });
 
     expect(zod).toContain('zod.tuple(');
+  });
+
+  it('builds an array from an empty prefixItems', () => {
+    expect(render({ type: 'array', prefixItems: [], default: [] })).toMatch(
+      /^zod\.array\(zod\.unknown\(\)\)\.default\(/,
+    );
   });
 
   // Defence in depth: even if a spec-derived string reached the emitter through
