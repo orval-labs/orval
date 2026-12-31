@@ -5128,5 +5128,191 @@ describe.each([
         ['metadata', '{"b":"B"}'],
       ]);
     });
+
+    it('keeps typed object array items serialization when an earlier allOf declaration has untyped items', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            rows: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { b: { type: 'string' } },
+              },
+            },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: {
+              rows: { type: 'array', items: {} },
+            },
+          },
+        },
+      );
+
+      expect(getFields(code, { rows: [{ b: 'B' }] })).toEqual([
+        ['rows', '{"b":"B"}'],
+      ]);
+    });
+
+    it('merges distinct object array item fields and deduplicates overlaps in explode mode', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            rows: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  a: { type: 'string' },
+                  b: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: {
+              rows: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: { a: { type: 'string' } },
+                },
+              },
+            },
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(getFields(code, { rows: [{ a: 'A', b: 'B' }] })).toEqual([
+        ['rows[0].a', 'A'],
+        ['rows[0].b', 'B'],
+      ]);
+    });
+
+    it('expands a sibling allOf member referenced from a property instead of treating it as recursive', () => {
+      const code = generate(
+        {
+          allOf: [
+            { $ref: '#/components/schemas/Base' },
+            { $ref: '#/components/schemas/Extra' },
+          ],
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: {
+              child: { $ref: '#/components/schemas/Extra' },
+            },
+          },
+          Extra: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+            },
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(
+        getFields(code, { child: { name: 'nested' }, name: 'root' }),
+      ).toEqual([
+        ['child.name', 'nested'],
+        ['name', 'root'],
+      ]);
+    });
+
+    it('expands array items referencing a sibling allOf member instead of treating them as recursive', () => {
+      const code = generate(
+        {
+          allOf: [
+            { $ref: '#/components/schemas/Base' },
+            { $ref: '#/components/schemas/Extra' },
+          ],
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: {
+              children: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/Extra' },
+              },
+            },
+          },
+          Extra: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+            },
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(
+        getFields(code, { children: [{ name: 'nested' }], name: 'root' }),
+      ).toEqual([
+        ['children[0].name', 'nested'],
+        ['name', 'root'],
+      ]);
+    });
+
+    it('preserves a recursive source via JSON fallback when another source can still expand', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            metadata: {
+              type: 'object',
+              properties: {
+                next: {
+                  type: 'object',
+                  properties: { tag: { type: 'string' } },
+                },
+              },
+            },
+          },
+        },
+        {
+          Node: {
+            type: 'object',
+            properties: {
+              value: { type: 'string' },
+              next: { $ref: '#/components/schemas/Node' },
+            },
+          },
+          Base: {
+            type: 'object',
+            properties: {
+              metadata: { $ref: '#/components/schemas/Node' },
+            },
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(
+        getFields(code, {
+          metadata: { value: 'root', next: { value: 'child', tag: 'T' } },
+        }),
+      ).toEqual([
+        ['metadata.value', 'root'],
+        ['metadata.next', '{"value":"child","tag":"T"}'],
+        ['metadata.next.tag', 'T'],
+      ]);
+    });
   },
 );

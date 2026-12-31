@@ -1324,21 +1324,26 @@ function getSchemaFormDataAndUrlEncoded({
           sources.push({
             schema: combinedSchema,
             fromComponentSchema: isRefSchema || !isInlineSchema(subSchema),
+            ...(combinedSchema !== schema
+              ? { ancestors: new Set([schema]) }
+              : {}),
           });
         }
       }
     }
 
     if (getSchemaProperties(schema)) {
+      const ownSourceSchema =
+        splitAllOf && !isBooleanJsonSchema(schema)
+          ? {
+              ...schema,
+              allOf: schema.allOf?.filter((member) => isInlineSchema(member)),
+            }
+          : schema;
       sources.push({
-        schema:
-          splitAllOf && !isBooleanJsonSchema(schema)
-            ? {
-                ...schema,
-                allOf: schema.allOf?.filter((member) => isInlineSchema(member)),
-              }
-            : schema,
+        schema: ownSourceSchema,
         fromComponentSchema: isRefSchema,
+        ...(ownSourceSchema !== schema ? { ancestors: new Set([schema]) } : {}),
       });
     }
 
@@ -2080,9 +2085,52 @@ export function collectRequiredThroughAllOf(
   return [...inherited, ...ownRequired];
 }
 
+interface CollectedFormPropertyEntry {
+  key: string;
+  value: OpenApiSchemaObject | OpenApiReferenceObject;
+  ancestors: Set<OpenApiSchemaObject>;
+}
+
+/**
+ * Like {@link collectPropertiesThroughAllOf}, but keeps the ancestor chain
+ * along each property's own traversal path so sibling `allOf` members are
+ * never treated as recursive ancestors of one another.
+ */
+function collectFormPropertyEntriesThroughAllOf(
+  schema: OpenApiSchemaObject,
+  context: ContextSpec,
+  ancestors: ReadonlySet<OpenApiSchemaObject> = new Set(),
+  result: Map<string, CollectedFormPropertyEntry> = new Map(),
+): Map<string, CollectedFormPropertyEntry> {
+  if (isBooleanJsonSchema(schema) || ancestors.has(schema)) {
+    return result;
+  }
+  const nextAncestors = new Set(ancestors).add(schema);
+  const schemaAllOf = schema.allOf;
+  if (Array.isArray(schemaAllOf)) {
+    for (const member of schemaAllOf) {
+      const { schema: resolved } = resolveSchemaRef(member, context);
+      collectFormPropertyEntriesThroughAllOf(
+        resolved,
+        context,
+        nextAncestors,
+        result,
+      );
+    }
+  }
+  const ownProps = getSchemaProperties(schema);
+  if (ownProps) {
+    for (const [key, value] of Object.entries(ownProps)) {
+      result.set(key, { key, value, ancestors: nextAncestors });
+    }
+  }
+  return result;
+}
+
 interface FormPropertySource {
   schema: OpenApiSchemaObject;
   fromComponentSchema: boolean;
+  ancestors?: ReadonlySet<OpenApiSchemaObject>;
 }
 
 interface MergedFormProperty {
@@ -2092,13 +2140,17 @@ interface MergedFormProperty {
   fromComponentSchema: boolean;
   required: boolean;
   collision: boolean;
+  ancestors: ReadonlySet<OpenApiSchemaObject>;
   mergedObjectSources?: FormPropertySource[];
+  mergedArrayItemSources?: FormPropertySource[];
+  mergedArrayItemNullable?: boolean;
 }
 
 function collectMergedFormProperties(
   sources: FormPropertySource[],
   context: ContextSpec,
   isUrlEncoded: boolean,
+  ancestors: ReadonlySet<OpenApiSchemaObject>,
 ): MergedFormProperty[] {
   const isExplode =
     context.output.override.formData.arrayHandling ===
@@ -2113,14 +2165,22 @@ function collectMergedFormProperties(
   const byKey = new Map<string, MergedFormProperty>();
 
   for (const source of sources) {
-    const schemaProps = collectPropertiesThroughAllOf(source.schema, context);
+    const propertyEntries = collectFormPropertyEntriesThroughAllOf(
+      source.schema,
+      context,
+      source.ancestors ?? ancestors,
+    );
     const sourceRequired = collectRequiredThroughAllOf(source.schema, context);
     const collisionKeys = getPropertyNameCollisionKeys(
-      Object.keys(schemaProps),
+      [...propertyEntries.keys()],
       converter,
     );
 
-    for (const [key, value] of Object.entries(schemaProps)) {
+    for (const {
+      key,
+      value,
+      ancestors: entryAncestors,
+    } of propertyEntries.values()) {
       const { schema: resolvedProperty } = resolveSchemaRef(value, context);
       // `true` allows any value, like `{}`.
       const property =
@@ -2136,6 +2196,7 @@ function collectMergedFormProperties(
         fromComponentSchema: source.fromComponentSchema,
         required: sourceRequired.includes(key),
         collision: collisionKeys.has(key),
+        ancestors: entryAncestors,
       };
 
       const existing = byKey.get(key);
@@ -2183,6 +2244,7 @@ function collectMergedFormProperties(
                 existing.fromComponentSchema ||
                 isUrlEncoded ||
                 !isInlineSchema(existing.value),
+              ancestors: existing.ancestors,
             },
           ];
         }
@@ -2192,8 +2254,86 @@ function collectMergedFormProperties(
             incoming.fromComponentSchema ||
             isUrlEncoded ||
             !isInlineSchema(incoming.value),
+          ancestors: incoming.ancestors,
         });
         continue;
+      }
+
+      if (
+        getNonNullTypes(existingValueSchema).includes('array') &&
+        getNonNullTypes(incomingValueSchema).includes('array')
+      ) {
+        const existingItems = getSchemaItems(existingValueSchema);
+        const incomingItems = getSchemaItems(incomingValueSchema);
+        const resolvedExistingItem = existingItems
+          ? resolveSchemaRef(existingItems, context).schema
+          : undefined;
+        const resolvedIncomingItem = incomingItems
+          ? resolveSchemaRef(incomingItems, context).schema
+          : undefined;
+        const existingItemUntyped =
+          !resolvedExistingItem ||
+          isUntypedSchema(resolvedExistingItem, context);
+        const incomingItemUntyped =
+          !resolvedIncomingItem ||
+          isUntypedSchema(resolvedIncomingItem, context);
+
+        if (existingItemUntyped && !incomingItemUntyped) {
+          byKey.set(key, { ...incoming, required, collision });
+          continue;
+        }
+
+        if (!existingItemUntyped && incomingItemUntyped) {
+          existing.required = required;
+          existing.collision = collision;
+          continue;
+        }
+
+        if (
+          isExplode &&
+          existingItems &&
+          incomingItems &&
+          resolvedExistingItem !== undefined &&
+          resolvedIncomingItem !== undefined
+        ) {
+          const existingItemSchema = unwrapNullableSchema(
+            resolvedExistingItem,
+            context,
+          );
+          const incomingItemSchema = unwrapNullableSchema(
+            resolvedIncomingItem,
+            context,
+          );
+          if (
+            isEffectivelyObjectSchema(existingItemSchema, context) &&
+            isEffectivelyObjectSchema(incomingItemSchema, context)
+          ) {
+            existing.required = required;
+            existing.collision = collision;
+            if (!existing.mergedArrayItemSources) {
+              existing.mergedArrayItemSources = [
+                {
+                  schema: existingItemSchema,
+                  fromComponentSchema:
+                    existing.fromComponentSchema ||
+                    !isInlineSchema(existingItems),
+                  ancestors: existing.ancestors,
+                },
+              ];
+              existing.mergedArrayItemNullable =
+                isSchemaNullable(resolvedExistingItem);
+            }
+            existing.mergedArrayItemSources.push({
+              schema: incomingItemSchema,
+              fromComponentSchema:
+                incoming.fromComponentSchema || !isInlineSchema(incomingItems),
+              ancestors: incoming.ancestors,
+            });
+            existing.mergedArrayItemNullable ||=
+              isSchemaNullable(resolvedIncomingItem);
+            continue;
+          }
+        }
       }
 
       existing.required = required;
@@ -2215,7 +2355,7 @@ interface ResolveSchemaPropertiesToFormDataOptions {
   depth?: number;
   encoding?: Record<string, OpenApiEncodingObject>;
   // Schemas already being exploded further up, to stop on recursive models.
-  ancestors?: Set<OpenApiSchemaObject>;
+  ancestors?: ReadonlySet<OpenApiSchemaObject>;
   formatTypeIssues: FormatTypeIssues;
   // True when properties come from a shared component schema (where binary
   // fields stay typed as Blob rather than being narrowed to string).
@@ -2239,10 +2379,6 @@ function resolveSchemaPropertiesToFormData({
   let formDataValues = '';
   const { array, blob } = getGlobalTypeNames(context);
   const effectiveSources = sources ?? [{ schema, fromComponentSchema }];
-  const nestedAncestors = new Set(ancestors);
-  for (const source of effectiveSources) {
-    nestedAncestors.add(source.schema);
-  }
   // url-encoded bodies use URLSearchParams (string values only), so file/binary
   // fields are appended as plain strings rather than wrapped in a Blob (#1624).
   const isUrlEncoded = variableName === 'formUrlEncoded';
@@ -2251,6 +2387,7 @@ function resolveSchemaPropertiesToFormData({
     effectiveSources,
     context,
     isUrlEncoded,
+    ancestors,
   );
   for (const entry of entries) {
     const {
@@ -2260,7 +2397,10 @@ function resolveSchemaPropertiesToFormData({
       fromComponentSchema: entryFromComponentSchema,
       required: isEntryRequired,
       collision,
+      ancestors: entryAncestors,
       mergedObjectSources,
+      mergedArrayItemSources,
+      mergedArrayItemNullable,
     } = entry;
     const escapedKey = key
       .replace(/\\/g, '\\\\')
@@ -2523,42 +2663,49 @@ function resolveSchemaPropertiesToFormData({
         });\n`;
         formDataValue = inner;
       } else {
-        const nestedSources = mergedObjectSources
-          ? mergedObjectSources.filter(
-              (nested) => !nestedAncestors.has(nested.schema),
-            )
-          : !nestedAncestors.has(valueSchema)
-            ? [
-                {
-                  schema: valueSchema,
-                  fromComponentSchema:
-                    entryFromComponentSchema ||
-                    isUrlEncoded ||
-                    !isInlineSchema(value),
-                },
-              ]
-            : [];
-        formDataValue =
+        const sourceList = mergedObjectSources ?? [
+          {
+            schema: valueSchema,
+            fromComponentSchema:
+              entryFromComponentSchema ||
+              isUrlEncoded ||
+              !isInlineSchema(value),
+            ancestors: entryAncestors,
+          },
+        ];
+        const expandableSources = sourceList.filter(
+          (nested) => !(nested.ancestors ?? entryAncestors).has(nested.schema),
+        );
+        const hasRecursiveSource = expandableSources.length < sourceList.length;
+        if (
           context.output.override.formData.arrayHandling ===
-            FormDataArrayHandling.EXPLODE && nestedSources.length > 0
-            ? resolveSchemaPropertiesToFormData({
-                schema: valueSchema,
-                sources: nestedSources,
-                variableName,
-                propName: nonOptionalValueKey,
-                context,
-                isRequestBodyOptional,
-                keyPrefix: `${keyPrefix}${escapedKey}.`,
-                depth: depth + 1,
-                encoding,
-                ancestors: nestedAncestors,
-                formatTypeIssues,
-                fromComponentSchema:
-                  entryFromComponentSchema ||
-                  isUrlEncoded ||
-                  !isInlineSchema(value),
-              })
-            : `${variableName}.append(\`${keyPrefix}${escapedKey}\`, JSON.stringify(${nonOptionalValueKey}));\n`;
+            FormDataArrayHandling.EXPLODE &&
+          expandableSources.length > 0
+        ) {
+          const jsonFallback = hasRecursiveSource
+            ? `${variableName}.append(\`${keyPrefix}${escapedKey}\`, JSON.stringify(${nonOptionalValueKey}));\n`
+            : '';
+          const expanded = resolveSchemaPropertiesToFormData({
+            schema: valueSchema,
+            sources: expandableSources,
+            variableName,
+            propName: nonOptionalValueKey,
+            context,
+            isRequestBodyOptional,
+            keyPrefix: `${keyPrefix}${escapedKey}.`,
+            depth: depth + 1,
+            encoding,
+            ancestors: entryAncestors,
+            formatTypeIssues,
+            fromComponentSchema:
+              entryFromComponentSchema ||
+              isUrlEncoded ||
+              !isInlineSchema(value),
+          });
+          formDataValue = `${jsonFallback}${expanded}`;
+        } else {
+          formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, JSON.stringify(${nonOptionalValueKey}));\n`;
+        }
       }
     } else if (
       valueType === 'array' ||
@@ -2585,18 +2732,34 @@ function resolveSchemaPropertiesToFormData({
         ) {
           // Without fields to explode (maps, nested arrays) or on a recursive
           // model, fall back to appending the whole item as JSON.
+          const indexName = `index${depth > 0 ? depth : ''}`;
+          const itemSources = mergedArrayItemSources ?? [
+            {
+              schema: itemSchema,
+              fromComponentSchema:
+                entryFromComponentSchema || !isInlineSchema(propertyItems),
+              ancestors: entryAncestors,
+            },
+          ];
+          const expandableItemSources = itemSources.filter(
+            (nested) =>
+              !(nested.ancestors ?? entryAncestors).has(nested.schema),
+          );
+          const hasRecursiveItemSource =
+            expandableItemSources.length < itemSources.length;
           const resolvedValue =
             context.output.override.formData.arrayHandling ===
-              FormDataArrayHandling.EXPLODE && !nestedAncestors.has(itemSchema)
+              FormDataArrayHandling.EXPLODE && expandableItemSources.length > 0
               ? resolveSchemaPropertiesToFormData({
                   schema: itemSchema,
+                  sources: expandableItemSources,
                   variableName,
                   propName: 'value',
                   context,
                   isRequestBodyOptional,
-                  keyPrefix: `${keyPrefix}${escapedKey}[\${index${depth > 0 ? depth : ''}}].`,
+                  keyPrefix: `${keyPrefix}${escapedKey}[\${${indexName}}].`,
                   depth: depth + 1,
-                  ancestors: nestedAncestors,
+                  ancestors: entryAncestors,
                   formatTypeIssues,
                   fromComponentSchema:
                     entryFromComponentSchema || !isInlineSchema(propertyItems),
@@ -2604,10 +2767,15 @@ function resolveSchemaPropertiesToFormData({
               : '';
           if (resolvedValue) {
             hasNonPrimitiveChild = true;
-            const body = isSchemaNullable(resolvedItem)
-              ? `if (value !== null && value !== undefined) {\n ${resolvedValue} }\n`
-              : resolvedValue;
-            formDataValue = `${valueKey}.forEach((value, index${depth > 0 ? depth : ''}) => {
+            const itemFallback = hasRecursiveItemSource
+              ? `${variableName}.append(\`${keyPrefix}${escapedKey}[\${${indexName}}]\`, JSON.stringify(value));\n`
+              : '';
+            const innerBody = `${itemFallback}${resolvedValue}`;
+            const body =
+              mergedArrayItemNullable || isSchemaNullable(resolvedItem)
+                ? `if (value !== null && value !== undefined) {\n ${innerBody} }\n`
+                : innerBody;
+            formDataValue = `${valueKey}.forEach((value, ${indexName}) => {
     ${body}});\n`;
           } else {
             valueStr = 'JSON.stringify(value)';
