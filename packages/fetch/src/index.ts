@@ -140,6 +140,7 @@ import {
   getRequestBodyEncoding,
   isSharedRuntimeStyle,
 } from './shared-runtime-style';
+import { getRequestParameters } from './single-argument';
 
 const FETCH_HEADERS_REFERENCE = `${createMarker('fetch-headers')} getHeaders(`;
 const FETCH_SSE_REFERENCE = `${createMarker('fetch-sse')} createEventStream`;
@@ -956,7 +957,12 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
       : '';
-  const args = `${toObjectString(props, 'implementation')} ${optionsParam}${fetchFnParam}`;
+  const requestParameters = getRequestParameters(
+    { override, typeName },
+    { specProps, props, params },
+    context,
+  );
+  const args = `${requestParameters.implementation} ${optionsParam}${fetchFnParam}`;
   const innerType = returnsOnlySuccess({ response, override })
     ? successName
     : useValidatedOutputType && !override.fetch.includeHttpResponseReturnType
@@ -1761,7 +1767,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   ${inlineHeadersHelper}${inlineSseHelper}${inlineNdJsonHelper}${sseOptionsDeclaration}${requestInitImplementation}${fetchImplementationBody}}
   `;
   if (mutator?.isHook) {
-    fetchImplementation = `${exportKeyword} use${pascal(operationName)}Hook = ${mutator.inferred ? '() => {' : `(): (${args}) => ${returnType} => {`}
+    fetchImplementation = `${exportKeyword} use${pascal(operationName)}Hook = ${mutator.inferred ? '() => {' : `(): (${requestParameters.definition} ${optionsParam}${fetchFnParam}) => ${returnType} => {`}
     ${inlineHeadersHelper}${fetchImplementationBody}}
   `;
   }
@@ -1772,7 +1778,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     .join('');
 
   return {
-    responseTypes: responseTypeImplementation,
+    responseTypes: `${responseTypeImplementation}${requestParameters.declaration}`,
     implementation:
       `${getUrlFnImplementation}\n` +
       `${doc}${fetchImplementation}\n` +

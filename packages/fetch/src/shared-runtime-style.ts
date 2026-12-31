@@ -100,6 +100,7 @@ import {
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
 import { clientConfigTemplate, RUNTIME_TEMPLATE } from './runtime';
+import { getRequestParameters } from './single-argument';
 
 /**
  * Whether the request functions use the shared runtime: the fetch client, and
@@ -962,7 +963,12 @@ export const generateSharedRequestFunction = (
   // fetcher argument instead of `execute`'s type argument.
   const inferredMutator = hasClientMutator && !!mutator?.inferred;
   const optionsType = isEventStream ? 'SseCallOptions' : 'CallOptions';
-  const fetchImplementation = `${isFactoryMode ? 'const' : 'export const'} ${operationName} = ${inferredMutator && override.fetch.asyncInferredMutator ? 'async ' : ''}(${toObjectString(props, 'implementation')} options?: ${optionsType}) =>
+  const requestParameters = getRequestParameters(
+    verbOptions,
+    { specProps: props, props, params },
+    context,
+  );
+  const fetchImplementation = `${isFactoryMode ? 'const' : 'export const'} ${operationName} = ${inferredMutator && override.fetch.asyncInferredMutator ? 'async ' : ''}(${requestParameters.implementation} options?: ${optionsType}) =>
   execute${inferredMutator ? '' : `<${resultType}>`}({
     ${executeArgs.join(',\n    ')},
   }${inferredMutator ? `, ${getSharedMutatorAlias(context.output)}<${resultType}>` : ''})${mutatorDateTransform};
@@ -977,7 +983,7 @@ export const generateSharedRequestFunction = (
     ? markFactoryOperation(`${doc}${fetchImplementation}`)
     : `${doc}${fetchImplementation}`;
 
-  return `${declarations}\n${getUrlFnImplementation}\n${encodeBodyImplementation}${operationImplementation}\n${dateTransformImplementations}`;
+  return `${declarations}${requestParameters.declaration}\n${getUrlFnImplementation}\n${encodeBodyImplementation}${operationImplementation}\n${dateTransformImplementations}`;
 };
 
 export const generateSharedClient = (
