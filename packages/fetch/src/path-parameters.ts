@@ -15,16 +15,17 @@ import {
 // getParams carries the resolved schema alongside the generated declaration.
 type PathParameter = GetterParam & { originalSchema?: OpenApiSchemaObject };
 
-function encodeDatePathParameter(
-  param: PathParameter,
+/**
+ * The formats of the strings that the schema, or a member of its composition,
+ * types as `Date`. `items` also looks at array items.
+ */
+export function getDateFormats(
+  root: OpenApiSchemaObject | OpenApiReferenceObject,
   context: ContextSpec,
-): GetterParam {
-  if (param.formatTypeEncoding || param.originalSchema === undefined) {
-    return param;
-  }
+  { items = false } = {},
+): Set<string> {
   const { override } = context.output;
   const formats = new Set<string>();
-  const encoders = new Set<string>();
   const seen = new Set<OpenApiSchemaObject>();
   function visit(member: OpenApiSchemaObject | OpenApiReferenceObject) {
     const schema = isInlineSchema(member)
@@ -42,14 +43,40 @@ function encodeDatePathParameter(
       schema.const === undefined
     ) {
       formats.add(format);
-      const encode = getFormatTypeConfig(format, override)?.encode;
-      if (encode) encoders.add(encode);
     }
     schema.allOf?.forEach(visit);
     schema.oneOf?.forEach(visit);
     schema.anyOf?.forEach(visit);
+    if (items) {
+      // `items` is an array in the tuple form that predates `prefixItems`.
+      const members = [schema.items, schema.prefixItems].flat() as (
+        | OpenApiSchemaObject
+        | OpenApiReferenceObject
+        | undefined
+      )[];
+      for (const item of members) {
+        if (item !== undefined) visit(item);
+      }
+    }
   }
-  visit(param.originalSchema);
+  visit(root);
+  return formats;
+}
+
+function encodeDatePathParameter(
+  param: PathParameter,
+  context: ContextSpec,
+): GetterParam {
+  if (param.formatTypeEncoding || param.originalSchema === undefined) {
+    return param;
+  }
+  const { override } = context.output;
+  const formats = getDateFormats(param.originalSchema, context);
+  const encoders = new Set<string>();
+  for (const format of formats) {
+    const encode = getFormatTypeConfig(format, override)?.encode;
+    if (encode) encoders.add(encode);
+  }
   if (!formats.size || encoders.size > 1) return param;
 
   // An encoder of `date` alone would drop the time of a `date-time` member.

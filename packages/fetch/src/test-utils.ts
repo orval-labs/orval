@@ -7,6 +7,7 @@ const toLibName = (fileName: string) =>
 export function typeCheckFiles(
   files: Record<string, string>,
   lib = ['lib.es2022.d.ts'],
+  compilerOptions: Record<string, unknown> = {},
 ) {
   return typeCheck(files, {
     compilerOptions: {
@@ -17,6 +18,7 @@ export function typeCheckFiles(
       moduleResolution: 'Bundler',
       lib: lib.map(toLibName),
       types: [],
+      ...compilerOptions,
     },
   });
 }
