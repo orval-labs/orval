@@ -76,6 +76,7 @@ import {
   stringify,
   toJsLiteral,
   toObjectString,
+  getDateHeaderMembers,
 } from '@orval/core';
 
 import {
@@ -369,6 +370,11 @@ const generateRequestFunctionParts = (
 
   const arrayFormat = override.fetch.arrayFormat;
   const parameterObjects = getOperationParameters({ pathRoute, verb }, context);
+  const dateHeaderMembers = getDateHeaderMembers(parameterObjects, context);
+  const headersExpression =
+    dateHeaderMembers.length > 0
+      ? `headers && { ${['...headers', ...dateHeaderMembers].join(', ')} }`
+      : 'headers';
   const explodeParameters = getExplodeParameters(
     parameterObjects,
     context,
@@ -1014,7 +1020,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         ]
       : []),
     ...(overrideHeaders.length > 0 ? [`{ ${overrideHeaders.join(',')} }`] : []),
-    ...(headers ? ['headers'] : []),
+    ...(headers ? [headersExpression] : []),
   ];
 
   const isFormBody =

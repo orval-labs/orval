@@ -877,15 +877,20 @@ export const getAngularHttpHeadersExpression = ({
 
 /**
  * The header parameters as members of a headers literal. Axios does not send a
- * header with the value `false`, so booleans become strings.
+ * header with the value `false`, so booleans become strings. So do dates, which
+ * Axios sends in the local format of the machine.
  */
-const getAxiosHeaderMembers = (booleanKeys: string[] = []): string =>
+const getAxiosHeaderMembers = (
+  booleanKeys: string[] = [],
+  dateHeaderMembers: string[] = [],
+): string =>
   [
     '...headers',
     ...booleanKeys.map((name) => {
       const key = `'${jsStringLiteralEscape(name)}'`;
       return `...(typeof headers?.[${key}] === 'boolean' ? { ${key}: headers[${key}] ? 'true' : 'false' } : {})`;
     }),
+    ...dateHeaderMembers,
   ].join(', ');
 
 interface GenerateFormDataAndUrlEncodedFunctionOptions {
@@ -944,6 +949,7 @@ interface GenerateAxiosOptions {
   headers?: GeneratorSchema;
   requiredNullableHeaderKeys?: string[];
   booleanHeaderKeys?: string[];
+  dateHeaderMembers?: string[];
   /** Request body media type to send as `Content-Type`. */
   contentType?: string;
   /** Whether to send `contentType`, for one that not every body gets. */
@@ -1036,6 +1042,7 @@ export function generateAxiosOptions({
   headers,
   requiredNullableHeaderKeys,
   booleanHeaderKeys,
+  dateHeaderMembers,
   contentType,
   contentTypeCondition,
   contentTypeName = 'Content-Type',
@@ -1071,7 +1078,10 @@ export function generateAxiosOptions({
     ? `...(${contentTypeCondition} ? { ${contentTypeMember} } : {})`
     : contentTypeMember;
 
-  const headerMembers = getAxiosHeaderMembers(booleanHeaderKeys);
+  const headerMembers = getAxiosHeaderMembers(
+    booleanHeaderKeys,
+    dateHeaderMembers,
+  );
 
   const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
   const lockedHeaders = lockedSplit.headers;
@@ -1165,9 +1175,10 @@ export function generateAxiosOptions({
     } else if (contentType) {
       value += `\n        headers: {${contentTypeHeader}${headers ? `, ${headerMembers}` : ''}},`;
     } else if (headers) {
-      value += booleanHeaderKeys
-        ? `\n        headers: headers && {${headerMembers}},`
-        : '\n        headers,';
+      value +=
+        (booleanHeaderKeys ?? dateHeaderMembers)
+          ? `\n        headers: headers && {${headerMembers}},`
+          : '\n        headers,';
     }
 
     if (hasSignal) {
@@ -1454,6 +1465,7 @@ export function generateOptions({
     headers: angularDispatch ? undefined : headers?.schema,
     requiredNullableHeaderKeys: headers?.requiredNullableKeys,
     booleanHeaderKeys: headers?.booleanKeys,
+    dateHeaderMembers: headers?.dateHeaderMembers,
     contentType,
     contentTypeCondition,
     contentTypeName,
@@ -1693,6 +1705,9 @@ export function getMutatorConfigHeaders({
 }): string {
   const shouldSetContentType =
     body.contentType && !(isAngular && isFormDataContentType(body.contentType));
+  // A mutator gets booleans as they are, but dates as text, like the dates of
+  // the path and the query.
+  const dateMembers = isAngular ? undefined : headers?.dateHeaderMembers;
   const headersExpression =
     headers && isAngular
       ? getAngularMutatorHeadersExpression(
@@ -1706,16 +1721,19 @@ export function getMutatorConfigHeaders({
       shouldSetContentType
         ? `'Content-Type': '${jsStringLiteralEscape(body.contentType)}', `
         : ''
-    }${headers ? `...${headersExpression}, ` : ''}Accept: ${accept}}`;
+    }${headers ? `${[`...${headersExpression}`, ...(dateMembers ?? [])].join(', ')}, ` : ''}Accept: ${accept}}`;
   }
   if (shouldSetContentType) {
     return `{'Content-Type': '${jsStringLiteralEscape(
       body.contentType,
-    )}', ${headers ? `...${headersExpression}` : ''}}`;
+    )}', ${headers ? [`...${headersExpression}`, ...(dateMembers ?? [])].join(', ') : ''}}`;
   }
   if (headers?.isOptional && isAngular) {
     // The mutator can tell an omitted argument from an empty object.
     return `headers && ${getAngularMutatorHeadersExpression('headers', headers.requiredNullableKeys)}`;
+  }
+  if (dateMembers) {
+    return `headers && {${['...headers', ...dateMembers].join(', ')}}`;
   }
   return headers ? headersExpression : '';
 }
