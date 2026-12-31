@@ -24,7 +24,7 @@ export function stripFileExtension(
   filePath: string,
   fileExtension: string,
 ): string {
-  return filePath.endsWith(fileExtension)
+  return fileExtension && filePath.endsWith(fileExtension)
     ? filePath.slice(0, -fileExtension.length)
     : pathWithoutExtension(filePath);
 }
