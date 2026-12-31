@@ -32,6 +32,7 @@ interface Options {
   schemas?: Record<string, OpenApiSchemaObject>;
   reusable?: boolean;
   strict?: boolean;
+  required?: boolean;
   schemaExtension?: SchemaExtension;
   namingConvention?: { properties?: NamingConvention };
   zodOptions?: {
@@ -49,6 +50,7 @@ const build = (
     schemas = {},
     reusable = false,
     strict = true,
+    required = true,
     schemaExtension,
     namingConvention,
     zodOptions,
@@ -76,7 +78,7 @@ const build = (
         strict,
         isZodV4,
         {
-          required: true,
+          required,
           useReusableSchemas: reusable,
           schemaExtension,
         },
@@ -190,6 +192,115 @@ it.each(targets)(
     expect(accepts({ id: 'file' })).toBe(true);
     expect(accepts({ id: 1 })).toBe(false);
     expect(accepts('sample')).toBe(false);
+  },
+);
+
+it.each(
+  targets.flatMap((target) => [
+    { target, keyword: 'oneOf' as const },
+    { target, keyword: 'anyOf' as const },
+  ]),
+)(
+  'defaults only missing input for binary + integer $keyword with string default ($target) (#5122)',
+  ({ target, keyword }) => {
+    const { parse, accepts, code } = build(
+      {
+        [keyword]: [{ type: 'string', format: 'binary' }, { type: 'integer' }],
+        default: 'sample',
+      },
+      { target },
+    );
+    const file = new Blob(['file']);
+    expect(code).toContain('transform(() =>');
+    expect(code).not.toMatch(/\.default\(|zod\._default\(/);
+    expect(parse(file).data).toBe(file);
+    expect(parse(42).data).toBe(42);
+    expect(parse(undefined).data).toBe('sample');
+    expect(accepts('sample')).toBe(false);
+  },
+);
+
+it.each(
+  targets.flatMap((target) => [
+    {
+      target,
+      label: 'a nullish union',
+      required: false,
+      schema: {
+        type: ['string', 'integer', 'null'],
+        format: 'binary',
+        default: 'sample',
+      } as OpenApiSchemaObject,
+    },
+    {
+      target,
+      label: 'a member with its own default',
+      required: true,
+      schema: {
+        oneOf: [
+          { type: 'string', format: 'binary' },
+          { type: 'integer', default: 42 },
+        ],
+        default: 'sample',
+      } as OpenApiSchemaObject,
+    },
+  ]),
+)(
+  'prefers the parent default over $label ($target) (#5122)',
+  ({ target, schema, required }) => {
+    const { parse, accepts } = build(schema, { target, required });
+    const file = new Blob(['file']);
+    expect(parse(undefined).data).toBe('sample');
+    expect(parse(file).data).toBe(file);
+    expect(parse(7).data).toBe(7);
+    expect(accepts(null)).toBe(!required);
+    expect(accepts('sample')).toBe(false);
+  },
+);
+
+it.each(targets)(
+  'keeps reference sentinels in inline array defaults literal (%s) (#5122)',
+  (target) => {
+    const value = [
+      { name: '__REF_Foo__', __REF_Bar__: { list: ['__REF_Foo__'] } },
+      '__REF_Foo__',
+    ];
+    const { parse, code } = build(
+      {
+        type: 'array',
+        items: {
+          anyOf: [
+            { type: 'object', additionalProperties: true },
+            { type: 'string' },
+          ],
+        },
+        default: value,
+      },
+      { target, strict: false },
+    );
+    // The reusable schema rewrite replaces every sentinel left in the code.
+    expect(code).not.toContain('__REF_');
+    expect(parse(undefined).data).toEqual(value);
+  },
+);
+
+it.each(targets)(
+  'keeps string default on binary + string oneOf (%s) (#5122)',
+  (target) => {
+    const { parse, accepts, code } = build(
+      {
+        oneOf: [{ type: 'string', format: 'binary' }, { type: 'string' }],
+        default: 'sample',
+      },
+      { target },
+    );
+    const file = new Blob(['file']);
+    expect(code).toMatch(/\.default\(|zod\._default\(/);
+    expect(code).not.toContain('transform(() =>');
+    expect(parse(file).data).toBe(file);
+    expect(parse('other').data).toBe('other');
+    expect(parse(undefined).data).toBe('sample');
+    expect(accepts('sample')).toBe(true);
   },
 );
 

@@ -4623,7 +4623,7 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
           [
             'fallbackResponse',
             'FallbackResponse',
-            'union([zod.instanceof(Blob),zod.undefined().transform(',
+            'union([zod.undefined().transform(',
           ],
           ['dataBody', 'DataBody', binary ? 'instanceof(Blob)' : 'unknown()'],
         ]) {
