@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../test-utils';
-import { EnumGeneration, type OpenApiParameterObject } from '../types';
+import {
+  EnumGeneration,
+  type OpenApiParameterObject,
+  type OpenApiSchemaObject,
+} from '../types';
 import { getParameters } from './parameters';
 import { getQueryParams } from './query-params';
 
@@ -16,6 +20,7 @@ const context = createTestContextSpec({
           type: 'object',
           properties: { field: { type: 'string' } },
         },
+        Flag: { type: 'boolean' },
       },
     },
   },
@@ -610,6 +615,29 @@ describe('getQueryParams getter', () => {
     });
 
     expect(result?.requiredNullableKeys).toEqual(['requiredNullableParam']);
+  });
+
+  it('tracks boolean keys for downstream generators', () => {
+    const parameter = (name: string, schema: OpenApiSchemaObject) => ({
+      parameter: { name, in: 'header' as const, required: true, schema },
+      imports: [],
+    });
+    const result = getQueryParams({
+      queryParams: [
+        parameter('X-Boolean', { type: 'boolean' }),
+        parameter('X-Nullable', { type: ['boolean', 'null'] }),
+        parameter('X-Reference', { $ref: '#/components/schemas/Flag' }),
+        parameter('X-String', { type: 'string' }),
+      ],
+      operationName: '',
+      context,
+    });
+
+    expect(result?.booleanKeys).toEqual([
+      'X-Boolean',
+      'X-Nullable',
+      'X-Reference',
+    ]);
   });
 
   it('tracks required nullable keys when nullability comes from oneOf', () => {

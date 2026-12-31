@@ -432,6 +432,11 @@ export function getQueryParams({
         required && isSchemaNullable(originalSchema),
     )
     .map(({ name }) => name);
+  const booleanKeys = types
+    .filter(({ originalSchema }) =>
+      [getSchemaType(originalSchema)].flat().includes('boolean'),
+    )
+    .map(({ name }) => name);
   const nonPrimitiveKeys = types
     .filter(({ originalSchema }) => isSchemaNonPrimitive(originalSchema))
     .map(({ name }) => name);
@@ -468,6 +473,7 @@ export function getQueryParams({
     isOptional: allOptional,
     paramNames: types.map(({ name }) => name),
     requiredNullableKeys,
+    ...(booleanKeys.length > 0 ? { booleanKeys } : {}),
     ...(nonPrimitiveKeys.length > 0 ? { nonPrimitiveKeys } : {}),
     ...(objectQueryParams.length > 0 ? { objectQueryParams } : {}),
     ...(jsonKeys.length > 0 ? { jsonKeys } : {}),
