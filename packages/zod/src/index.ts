@@ -3143,8 +3143,12 @@ export const generateZodValidationSchemaDefinition = (
         schema.default.length > 0;
 
       if (isArrayWithEnumItems || isArrayWithObjectItems) {
+        // Keep literal values and keys out of the reference-sentinel rewrite.
         defaultVarName = hasComposedObjectItems
-          ? formatSpreadDefault(schema.default)
+          ? formatSpreadDefault(schema.default).replaceAll(
+              '__REF_',
+              '\\u005f_REF_',
+            )
           : defaultValue;
         defaultValue = undefined;
       }

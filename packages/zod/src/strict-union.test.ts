@@ -259,6 +259,32 @@ it.each(
 );
 
 it.each(targets)(
+  'keeps reference sentinels in inline array defaults literal (%s) (#5122)',
+  (target) => {
+    const value = [
+      { name: '__REF_Foo__', __REF_Bar__: { list: ['__REF_Foo__'] } },
+      '__REF_Foo__',
+    ];
+    const { parse, code } = build(
+      {
+        type: 'array',
+        items: {
+          anyOf: [
+            { type: 'object', additionalProperties: true },
+            { type: 'string' },
+          ],
+        },
+        default: value,
+      },
+      { target, strict: false },
+    );
+    // The reusable schema rewrite replaces every sentinel left in the code.
+    expect(code).not.toContain('__REF_');
+    expect(parse(undefined).data).toEqual(value);
+  },
+);
+
+it.each(targets)(
   'keeps string default on binary + string oneOf (%s) (#5122)',
   (target) => {
     const { parse, accepts, code } = build(
