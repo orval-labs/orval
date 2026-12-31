@@ -8590,6 +8590,24 @@ const schemaNeedsZod3Input = (
   return false;
 };
 
+const renderZod3StringInputType = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+  urlEncoded: boolean,
+): string => {
+  if (isDateSchema(schema, context)) return 'Date';
+  if (
+    !urlEncoded &&
+    !findCustomFormatType(schema, context) &&
+    (schema.format === 'binary' ||
+      (isOctetStreamContentType(schema.contentMediaType) &&
+        !schema.contentEncoding))
+  ) {
+    return getGlobalTypeNames(context).blob;
+  }
+  return 'string';
+};
+
 /**
  * Renders the TypeScript input type for an affected Zod 3 recursive component,
  * making only defaulted fields optional and adding top-level `undefined` only
@@ -8605,6 +8623,7 @@ const renderZod3InputType = (
   affected: ReadonlySet<string>,
   inputTypeNames: ReadonlyMap<string, string>,
   useDistributiveOmit: () => string,
+  urlEncoded: boolean,
   seen = new Set<unknown>(),
 ): string => {
   const withDefaultUndefined = (typeExpr: string, hasDefault: boolean) =>
@@ -8653,6 +8672,7 @@ const renderZod3InputType = (
             affected,
             inputTypeNames,
             useDistributiveOmit,
+            urlEncoded,
             seen,
           );
         } finally {
@@ -8666,6 +8686,22 @@ const renderZod3InputType = (
     .flat()
     .filter((t) => typeof t === 'string' && t !== 'null');
   if (nonNullTypes.length > 1) {
+    if (schema.const !== undefined) {
+      return withWrappers(JSON.stringify(schema.const));
+    }
+    if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+      const enumType = schema.enum
+        .map((value) => JSON.stringify(value))
+        .join(' | ');
+      return withWrappers(enumType);
+    }
+    if (
+      baseModelType &&
+      !nonNullTypes.includes('array') &&
+      !nonNullTypes.includes('object')
+    ) {
+      return withDefaultUndefined(baseModelType, hasDefault);
+    }
     const memberTypes = nonNullTypes.map((memberType) => {
       if (memberType === 'array') {
         return renderZod3InputType(
@@ -8686,6 +8722,7 @@ const renderZod3InputType = (
           affected,
           inputTypeNames,
           useDistributiveOmit,
+          urlEncoded,
           seen,
         );
       }
@@ -8710,11 +8747,12 @@ const renderZod3InputType = (
           affected,
           inputTypeNames,
           useDistributiveOmit,
+          urlEncoded,
           seen,
         );
       }
       if (memberType === 'string') {
-        return isDateSchema(schema, context) ? 'Date' : 'string';
+        return renderZod3StringInputType(schema, context, urlEncoded);
       }
       if (memberType === 'number' || memberType === 'integer') return 'number';
       return 'boolean';
@@ -8745,6 +8783,7 @@ const renderZod3InputType = (
         affected,
         inputTypeNames,
         useDistributiveOmit,
+        urlEncoded,
         seen,
       ),
     );
@@ -8759,6 +8798,7 @@ const renderZod3InputType = (
           affected,
           inputTypeNames,
           useDistributiveOmit,
+          urlEncoded,
           seen,
         )
       : undefined;
@@ -8805,6 +8845,7 @@ const renderZod3InputType = (
       affected,
       inputTypeNames,
       useDistributiveOmit,
+      urlEncoded,
       seen,
     )})[]`;
     return withWrappers(arrType);
@@ -8824,15 +8865,12 @@ const renderZod3InputType = (
         affected,
         inputTypeNames,
         useDistributiveOmit,
+        urlEncoded,
         seen,
       ),
     );
     const unionExpr = parts.join(' | ');
-    if (
-      isObject(schema.properties) ||
-      additionalSchema !== undefined ||
-      Array.isArray(schema.allOf)
-    ) {
+    if (isObject(schema.properties)) {
       const siblingSchema = {
         ...schema,
         oneOf: undefined,
@@ -8850,6 +8888,7 @@ const renderZod3InputType = (
         affected,
         inputTypeNames,
         useDistributiveOmit,
+        urlEncoded,
         seen,
       );
       return withWrappers(`(${unionExpr}) & (${siblingType})`);
@@ -8890,6 +8929,7 @@ const renderZod3InputType = (
           affected,
           inputTypeNames,
           useDistributiveOmit,
+          urlEncoded,
           seen,
         );
         // Use an index signature rather than `Record<string, ...>` so a
@@ -8951,6 +8991,7 @@ const renderZod3InputType = (
               affected,
               inputTypeNames,
               useDistributiveOmit,
+              urlEncoded,
               seen,
             );
       const optionalMark = !propIsRequired || propAcceptsUndefined ? '?' : '';
@@ -8971,6 +9012,7 @@ const renderZod3InputType = (
           affected,
           inputTypeNames,
           useDistributiveOmit,
+          urlEncoded,
           seen,
         );
         objType = `${baseObj} & { [key: string]: ${valueType} }`;
@@ -9003,9 +9045,7 @@ const renderZod3InputType = (
   }
   const primitiveTypes = nonNullTypes.map((t) =>
     t === 'string'
-      ? isDateSchema(schema, context)
-        ? 'Date'
-        : 'string'
+      ? renderZod3StringInputType(schema, context, urlEncoded)
       : t === 'number' || t === 'integer'
         ? 'number'
         : t === 'boolean'
@@ -9368,7 +9408,10 @@ const generateZodRoute = async (
       let distributiveOmitName: string | undefined;
       const useDistributiveOmit = () => {
         if (!distributiveOmitName) {
-          distributiveOmitName = allocateConstName('DistributiveOmit', taken);
+          distributiveOmitName = allocateConstName(
+            `DistributiveOmit${suffix}`,
+            taken,
+          );
         }
         return distributiveOmitName;
       };
@@ -9386,6 +9429,7 @@ const generateZodRoute = async (
           affectedZod3,
           zod3InputTypeNames,
           useDistributiveOmit,
+          !!circular.urlEncoded,
         );
         inputAliasLines.push(`type ${inputTypeName} = ${inputType};`);
       }
@@ -9422,6 +9466,7 @@ const generateZodRoute = async (
       const local = getModuleIdentifiers(lines.join('\n'));
       const outer = [
         ...getModuleIdentifiers(main.consts),
+        ...recursiveModels,
         ...[
           ...imports,
           ...getFormatTypeZodImports(body, context.output.override),

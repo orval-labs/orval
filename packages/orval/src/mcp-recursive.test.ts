@@ -92,6 +92,20 @@ const spec = {
       'saveAllOfUnionShared',
       ref('AllOfUnionShared'),
     ),
+    '/multi-type-enum': operation('saveMultiTypeEnum', ref('MultiTypeEnum')),
+    '/union-additional-no-props': operation('saveUnionAdditionalNoProps', {
+      type: 'object',
+      required: ['value'],
+      properties: { value: ref('UnionAdditionalNoProps') },
+    }),
+    '/union-sibling-binary': operation(
+      'saveUnionSiblingBinary',
+      ref('UnionSiblingBinary'),
+    ),
+    '/distributive-omit': operation(
+      'saveDistributiveOmit',
+      ref('DistributiveOmit'),
+    ),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -885,6 +899,59 @@ const spec = {
           },
         ],
       },
+      // Multi-type enum with a default on a required property.
+      MultiTypeEnum: {
+        type: 'object',
+        required: ['value'],
+        properties: {
+          value: { type: ['string', 'number'], enum: ['a', 1], default: 'a' },
+          next: ref('MultiTypeEnum'),
+        },
+      },
+      // Union with sibling `additionalProperties` and no sibling `properties`.
+      UnionAdditionalNoProps: {
+        additionalProperties: { type: 'string' },
+        oneOf: [
+          { type: 'string' },
+          {
+            type: 'object',
+            properties: {
+              list: { type: 'array', items: { type: 'string', default: 'x' } },
+              next: ref('UnionAdditionalNoProps'),
+            },
+          },
+        ],
+      },
+      // Union with a binary sibling property and a defaulted list item.
+      UnionSiblingBinary: {
+        properties: {
+          file: { type: 'string', format: 'binary' },
+          list: { type: 'array', items: { type: 'string', default: 'x' } },
+          next: ref('UnionSiblingBinary'),
+        },
+        oneOf: [
+          {
+            type: 'object',
+            required: ['a'],
+            properties: { a: { type: 'string' } },
+          },
+          {
+            type: 'object',
+            required: ['b'],
+            properties: { b: { type: 'number' } },
+          },
+        ],
+      },
+      // Recursive model named `DistributiveOmit` must not be shadowed by the local helper.
+      DistributiveOmit: {
+        type: 'object',
+        required: ['id', 'label'],
+        properties: {
+          id: { type: 'string' },
+          label: { type: 'string', default: 'x' },
+          next: ref('DistributiveOmit'),
+        },
+      },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -1073,17 +1140,21 @@ import {
   SaveAllOfUnionSharedBody,
   SaveConstMismatchDefaultBody,
   SaveDefaultNodeBody,
+  SaveDistributiveOmitBody,
   SaveEmptyListBody,
   SaveInlineArrayNodeBody,
   SaveInlineUndeclaredBody,
   SaveMapNodeBody,
   SaveMixedArrayStringBody,
+  SaveMultiTypeEnumBody,
   SaveNestedUndeclaredOnlyBody,
   SaveRequiredDefaultBody,
   SaveRequiredTreeBody,
   SaveRestTupleNodeBody,
   SaveRootRecordBody,
   SaveUndeclaredOnlyBody,
+  SaveUnionAdditionalNoPropsBody,
+  SaveUnionSiblingBinaryBody,
   SaveUnionWithSiblingBody,
 } from './tool-schemas.zod';
 
@@ -1203,6 +1274,39 @@ const allOfUnionValid: AllOfUnionSharedInput = {
 // @ts-expect-error branch-specific required \`a\` must survive distributive omit
 const allOfUnionMissingBranchProp: AllOfUnionSharedInput = { kind: 'a', a: 'ok', id: '1', next: { kind: 'a', id: '2' } };
 
+type MultiTypeEnumInput = zod.input<typeof SaveMultiTypeEnumBody>;
+const multiTypeEnumValid: MultiTypeEnumInput = {
+  value: 'a',
+  next: { value: 1, next: {} },
+};
+// @ts-expect-error multi-type enum must reject values outside the enum
+const multiTypeEnumBad: MultiTypeEnumInput = { value: 'wrong' };
+
+type UnionAdditionalNoPropsInput = zod.input<
+  typeof SaveUnionAdditionalNoPropsBody
+>;
+const unionAdditionalStr: UnionAdditionalNoPropsInput = { value: 'text' };
+const unionAdditionalObj: UnionAdditionalNoPropsInput = {
+  value: { list: [undefined], next: 'text' },
+};
+
+type UnionSiblingBinaryInput = zod.input<typeof SaveUnionSiblingBinaryBody>;
+const unionSiblingBinaryValid: UnionSiblingBinaryInput = {
+  a: 'ok',
+  file: new Blob(),
+  next: { b: 2, file: new Blob(), list: [undefined] },
+};
+// @ts-expect-error binary sibling property must reject strings
+const unionSiblingBinaryBad: UnionSiblingBinaryInput = { a: 'ok', next: { b: 2, file: 'not-a-blob' } };
+
+type DistributiveOmitInput = zod.input<typeof SaveDistributiveOmitBody>;
+const distributiveOmitValid: DistributiveOmitInput = {
+  id: '1',
+  next: { id: '2' },
+};
+// @ts-expect-error required \`id\` stays required on DistributiveOmit model
+const distributiveOmitMissingId: DistributiveOmitInput = { id: '1', next: {} };
+
 type EmptyListInput = zod.input<typeof SaveEmptyListBody>;
 const emptyListOk: EmptyListInput = [undefined, [[]]];
 // @ts-expect-error non-array input is rejected
@@ -1246,6 +1350,14 @@ void [
   unionSiblingMissingId,
   allOfUnionValid,
   allOfUnionMissingBranchProp,
+  multiTypeEnumValid,
+  multiTypeEnumBad,
+  unionAdditionalStr,
+  unionAdditionalObj,
+  unionSiblingBinaryValid,
+  unionSiblingBinaryBad,
+  distributiveOmitValid,
+  distributiveOmitMissingId,
   emptyListOk,
   emptyListBad,
 ];
