@@ -871,6 +871,19 @@ export const getAngularHttpHeadersExpression = ({
   return `${entries}.reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), ${base})`;
 };
 
+/**
+ * The header parameters as members of a headers literal. Axios does not send a
+ * header with the value `false`, so booleans become strings.
+ */
+const getAxiosHeaderMembers = (booleanKeys: string[] = []): string =>
+  [
+    '...headers',
+    ...booleanKeys.map((name) => {
+      const key = `'${jsStringLiteralEscape(name)}'`;
+      return `...(typeof headers?.[${key}] === 'boolean' ? { ${key}: String(headers[${key}]) } : {})`;
+    }),
+  ].join(', ');
+
 interface GenerateFormDataAndUrlEncodedFunctionOptions {
   body: GetterBody;
   formData?: GeneratorMutator;
@@ -925,6 +938,7 @@ interface GenerateAxiosOptions {
   queryParams?: GeneratorSchema;
   headers?: GeneratorSchema;
   requiredNullableHeaderKeys?: string[];
+  booleanHeaderKeys?: string[];
   /** Request body media type to send as `Content-Type`. */
   contentType?: string;
   /** Whether to send `contentType`, for one that not every body gets. */
@@ -1013,6 +1027,7 @@ export function generateAxiosOptions({
   queryParams,
   headers,
   requiredNullableHeaderKeys,
+  booleanHeaderKeys,
   contentType,
   contentTypeCondition,
   contentTypeName = 'Content-Type',
@@ -1047,6 +1062,8 @@ export function generateAxiosOptions({
   const contentTypeHeader = contentTypeCondition
     ? `...(${contentTypeCondition} ? { ${contentTypeMember} } : {})`
     : contentTypeMember;
+
+  const headerMembers = getAxiosHeaderMembers(booleanHeaderKeys);
 
   const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
   const lockedHeaders = lockedSplit.headers;
@@ -1138,9 +1155,11 @@ export function generateAxiosOptions({
     } else if (headers && isAngular) {
       value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}', requiredNullableHeaderKeys)},`;
     } else if (contentType) {
-      value += `\n        headers: {${contentTypeHeader}${headers ? ', ...headers' : ''}},`;
+      value += `\n        headers: {${contentTypeHeader}${headers ? `, ${headerMembers}` : ''}},`;
     } else if (headers) {
-      value += '\n        headers,';
+      value += booleanHeaderKeys
+        ? `\n        headers: headers && {${headerMembers}},`
+        : '\n        headers,';
     }
 
     if (hasSignal) {
@@ -1276,7 +1295,7 @@ export function generateAxiosOptions({
         contentTypeHeader && !hasStaticContentType
           ? `${contentTypeHeader}, `
           : '';
-      const headerSources = `${contentTypeSpread}${staticHeadersSpread}${headers ? '...headers, ' : ''}...options?.headers`;
+      const headerSources = `${contentTypeSpread}${staticHeadersSpread}${headers ? `${headerMembers}, ` : ''}...options?.headers`;
       value += `\n        headers: ${lockedHeaders ? mergeLockedHeaders(headerSources, lockedSplit) : `{${headerSources}}`},`;
     }
   }
@@ -1425,6 +1444,7 @@ export function generateOptions({
     queryParams: queryParams?.schema,
     headers: angularDispatch ? undefined : headers?.schema,
     requiredNullableHeaderKeys: headers?.requiredNullableKeys,
+    booleanHeaderKeys: headers?.booleanKeys,
     contentType,
     contentTypeCondition,
     contentTypeName,

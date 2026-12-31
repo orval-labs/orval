@@ -2360,6 +2360,102 @@ describe('generateOptions', () => {
   });
 });
 
+describe('boolean header parameters of axios requests', () => {
+  const headers = { ...minimalQueryParam, booleanKeys: ['X-Flag'] };
+  const generate = (
+    requestOptions: object | boolean = true,
+    contentType = '',
+    isAngular = false,
+  ) =>
+    generateOptions({
+      route: '/pets/1',
+      body: { ...minimalBody, contentType },
+      headers,
+      response: {
+        imports: [],
+        definition: { success: 'Pet', errors: 'unknown' },
+        isBlob: false,
+        types: { success: [], errors: [] },
+        contentTypes: ['application/json'],
+        schemas: [],
+        originalSchema: {},
+      },
+      verb: Verbs.PATCH,
+      requestOptions,
+      isFormData: false,
+      isFormUrlEncoded: false,
+      isAngular,
+      isExactOptionalPropertyTypes: false,
+      hasSignal: false,
+    });
+  // `generateOptions` returns the arguments after the url.
+  const sentHeaders = (args: string, variables: object): unknown =>
+    (
+      runInNewContext(`[${args}].at(-1)`, {
+        data: {},
+        options: undefined,
+        ...variables,
+      }) as { headers: unknown }
+    ).headers;
+
+  it.each([
+    ['', true],
+    ['', false],
+    ['application/merge-patch+json', true],
+    ['application/merge-patch+json', false],
+  ])(
+    'sends booleans as text (content type: %j, request options: %j)',
+    (contentType, requestOptions) => {
+      const args = generate(requestOptions, contentType);
+      expect(
+        sentHeaders(args, { headers: { 'X-Flag': false, 'X-Id': 1 } }),
+      ).toMatchObject({ 'X-Flag': 'false', 'X-Id': 1 });
+      expect(sentHeaders(args, { headers: { 'X-Flag': true } })).toMatchObject({
+        'X-Flag': 'true',
+      });
+    },
+  );
+
+  it('keeps a `false` of the caller, which removes the header', () => {
+    expect(
+      sentHeaders(generate(), {
+        headers: { 'X-Flag': false },
+        options: { headers: { 'X-Flag': false } },
+      }),
+    ).toEqual({ 'X-Flag': false });
+  });
+
+  it('keeps a static header when the parameter is omitted', () => {
+    expect(
+      sentHeaders(generate({ headers: { 'X-Flag': 'static' } }), {
+        headers: {},
+      }),
+    ).toEqual({ 'X-Flag': 'static' });
+  });
+
+  it('passes no headers for an omitted argument without request options', () => {
+    expect(
+      sentHeaders(generate(false), { headers: undefined }),
+    ).toBeUndefined();
+  });
+
+  it('leaves the headers of a mutator as they are', () => {
+    const configHeaders = (contentType: string) =>
+      getMutatorConfigHeaders({
+        body: { ...minimalBody, contentType },
+        headers,
+      });
+    expect(configHeaders('')).toBe('headers');
+    expect(configHeaders('text/plain')).toBe(
+      "{'Content-Type': 'text/plain', ...headers}",
+    );
+  });
+
+  it('leaves the Angular output as it is', () => {
+    expect(generate(true, '', true)).not.toContain("'X-Flag'");
+  });
+});
+
 describe('Angular header parameters', () => {
   const headerResponse = {
     imports: [],
