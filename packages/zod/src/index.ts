@@ -7915,6 +7915,48 @@ export const generateFormDataZodSchema = (
           fileFunctions.push(['optional', undefined]);
         }
         propertyOverrides[key] = { functions: fileFunctions, consts: [] };
+      } else if (
+        resolvedPropSchema?.type === 'array' &&
+        resolvedPropSchema.items
+      ) {
+        const resolvedItems = dereference(
+          resolvedPropSchema.items as
+            | OpenApiSchemaObject
+            | OpenApiReferenceObject,
+          context,
+          joinPath(joinPath(name, key), 'items'),
+          { quiet: true },
+        );
+        const itemFileType = resolvedItems
+          ? getFormDataFieldFileType(
+              resolvedItems,
+              encoding?.[key]?.contentType,
+            )
+          : undefined;
+        if (itemFileType) {
+          const isRequired = schema.required?.includes(key);
+          const isNullable =
+            !!resolvedPropSchema && isSchemaNullable(resolvedPropSchema);
+          const itemFileFunctions: [string, unknown][] =
+            itemFileType === 'binary'
+              ? getBlobFunctions(getPropertyContext(formContext))
+              : [
+                  context.jsonInput
+                    ? ['string', undefined]
+                    : ['fileOrString', getGlobalTypeNames(context).blob],
+                ];
+          const arrayFunctions: [string, unknown][] = [
+            ['array', { functions: itemFileFunctions, consts: [] }],
+          ];
+          if (!isRequired && isNullable) {
+            arrayFunctions.push(['nullish', undefined]);
+          } else if (isNullable) {
+            arrayFunctions.push(['nullable', undefined]);
+          } else if (!isRequired) {
+            arrayFunctions.push(['optional', undefined]);
+          }
+          propertyOverrides[key] = { functions: arrayFunctions, consts: [] };
+        }
       }
     }
   }
