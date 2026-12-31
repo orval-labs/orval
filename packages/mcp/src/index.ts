@@ -497,13 +497,11 @@ ${handlerArgsTypes.join('\n')}
         break;
       }
       case GetterPropType.NAMED_PATH_PARAMS: {
-        fetchParams.push(
-          originalParamNames
-            .map(
-              (paramName) => `args.pathParams${getPropertyAccessor(paramName)}`,
-            )
-            .join(', '),
+        const pathParams = verbOptions.params.map(
+          (param, index) =>
+            `${param.name}: args.pathParams${getPropertyAccessor(originalParamNames[index])}`,
         );
+        fetchParams.push(`{ ${pathParams.join(', ')} }`);
         break;
       }
       case GetterPropType.BODY: {
