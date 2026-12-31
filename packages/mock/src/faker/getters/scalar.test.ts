@@ -2771,6 +2771,7 @@ describe('getMockScalar (exclusive bounds with real faker)', () => {
     bounds: {
       exclusiveMinimum?: number;
       exclusiveMaximum?: number;
+      minimum?: number;
       maximum?: number;
     },
     multipleOf?: number,
@@ -2816,6 +2817,17 @@ describe('getMockScalar (exclusive bounds with real faker)', () => {
     );
 
     expect(mock()).toBe(0.125);
+  });
+
+  it('keeps a huge number with a one-step range below its exclusive maximum', () => {
+    const mock = generate({
+      minimum: 2000000000,
+      exclusiveMaximum: 2000000000.0000002,
+    });
+
+    for (let i = 0; i < 200; i++) {
+      expect(mock()).toBeLessThan(2000000000.0000002);
+    }
   });
 
   it('does not throw when the exclusive range is almost closed', () => {

@@ -153,7 +153,13 @@ const getBoundsInsideExclusive = ({
       (innerMin !== undefined && innerMin >= 1
         ? innerMin + MOCK_BOUND_SPAN
         : 1);
+    // On large numbers a step can vanish in floating point, so a bound that
+    // did not really move inward does not count.
+    const movedInward =
+      (!movesMin || (innerMin as number) > (min as number)) &&
+      (!movesMax || (innerMax as number) < (max as number));
     if (
+      movedInward &&
       fullMin <= fullMax &&
       hasFakerValueBetween(fullMin, fullMax, multipleOf ?? step)
     )
