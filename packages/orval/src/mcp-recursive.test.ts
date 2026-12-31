@@ -117,6 +117,8 @@ const spec = {
       properties: { value: ref('ScalarAllOfBranch') },
     }),
     '/omit': operation('saveOmit', ref('Omit')),
+    '/optional-first': operation('saveOptionalFirst', ref('OptionalFirst')),
+    '/two-unions': operation('saveTwoUnions', ref('TwoUnions')),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -1024,6 +1026,53 @@ const spec = {
           next: ref('Omit'),
         },
       },
+      // A defaulted schema that is optional in one property and required in the next.
+      DefaultedOrNull: {
+        anyOf: [{ type: 'string', default: 'x' }, { type: 'null' }],
+      },
+      OptionalFirst: {
+        type: 'object',
+        required: ['b'],
+        properties: {
+          a: ref('DefaultedOrNull'),
+          b: ref('DefaultedOrNull'),
+          next: ref('OptionalFirst'),
+        },
+      },
+      // Two unions in an \`allOf\`, of which one has a default.
+      TwoUnions: {
+        allOf: [
+          {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['kind'],
+                properties: { kind: { type: 'string', default: 'x' } },
+              },
+              {
+                type: 'object',
+                required: ['id'],
+                properties: { id: { type: 'string' } },
+              },
+            ],
+          },
+          {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['a'],
+                properties: { a: { type: 'string' } },
+              },
+              {
+                type: 'object',
+                required: ['b'],
+                properties: { b: { type: 'string' } },
+              },
+            ],
+          },
+          { type: 'object', properties: { next: ref('TwoUnions') } },
+        ],
+      },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -1253,11 +1302,13 @@ import {
   SaveNestedUndeclaredOnlyBody,
   SaveNeverBranchBody,
   SaveOmitBody,
+  SaveOptionalFirstBody,
   SaveRequiredDefaultBody,
   SaveRequiredTreeBody,
   SaveRestTupleNodeBody,
   SaveRootRecordBody,
   SaveScalarAllOfBranchBody,
+  SaveTwoUnionsBody,
   SaveUndeclaredOnlyBody,
   SaveUnionAdditionalNoPropsBody,
   SaveUnionSiblingBinaryBody,
@@ -1408,6 +1459,17 @@ const omitValid: OmitInput = { next: { list: [undefined] } };
 // @ts-expect-error \`list\` items are strings in \`next\`
 const omitBad: OmitInput = { next: { list: [1] } };
 
+type OptionalFirstInput = zod.input<typeof SaveOptionalFirstBody>;
+const optionalFirstValid: OptionalFirstInput = { next: { b: null } };
+// @ts-expect-error \`b\` is a string or null in \`next\`
+const optionalFirstBad: OptionalFirstInput = { next: { b: 1 } };
+
+type TwoUnionsInput = zod.input<typeof SaveTwoUnionsBody>;
+const twoUnionsValid: TwoUnionsInput = { a: 'ok', next: { kind: 'x', a: 'ok' } };
+// @ts-expect-error the second union needs \`a\` or \`b\` in \`next\`
+const twoUnionsBad: TwoUnionsInput = { a: 'ok', next: { kind: 'x' } };
+
+void [optionalFirstValid, optionalFirstBad, twoUnionsValid, twoUnionsBad];
 void [allOfUnionDefaultValid, allOfUnionDefaultBad, neverBranchValid, neverBranchBad, scalarAllOfBranchValid, scalarAllOfBranchBad, omitValid, omitBad];
 
 type UnionAdditionalNoPropsInput = zod.input<

@@ -1388,8 +1388,26 @@ const collectUnionMembers = (
     }
     const resolved = resolveDefaultSchema(raw, context);
     const nested = resolved?.oneOf ?? resolved?.anyOf;
-    if (Array.isArray(nested)) {
-      result.push(...collectUnionMembers(nested, context, seen));
+    if (resolved && Array.isArray(nested)) {
+      // The properties beside the nested union apply to each of its members.
+      const { type, properties, required, allOf, additionalProperties } =
+        resolved;
+      const siblings =
+        isObject(properties) || allOf || isObject(additionalProperties)
+          ? { type, properties, required, allOf, additionalProperties }
+          : undefined;
+      for (const member of collectUnionMembers(nested, context, seen)) {
+        if (!siblings || !isObject(member.raw)) {
+          result.push(member);
+          continue;
+        }
+        // `canBeUnionMember` reads the type of the member itself.
+        const merged = {
+          type: member.resolved?.type ?? type,
+          allOf: [siblings, member.raw],
+        } as OpenApiNonBooleanSchemaObject;
+        result.push({ raw: merged, resolved: merged });
+      }
     } else {
       result.push({ raw, resolved });
     }
@@ -8739,16 +8757,21 @@ const schemaNeedsZod3Input = (
   context: ContextSpec,
   entries: readonly RenderedCircularEntry[],
   affected: ReadonlySet<string>,
-  seen = new Set<object>(),
+  // A node reached as optional can be reached again as required.
+  seen: Record<'required' | 'optional', Set<object>> = {
+    required: new Set(),
+    optional: new Set(),
+  },
 ): boolean => {
-  if (!isObject(node) || seen.has(node)) return false;
+  const visited = seen[isRequiredPosition ? 'required' : 'optional'];
+  if (!isObject(node) || visited.has(node)) return false;
   if (isRequiredPosition && hasEmittedZod3Default(node, context)) return true;
   const circularRef = getCircularRef(node);
   if (circularRef) {
     const entry = findRenderedTarget(circularRef, entries);
     return !!entry && affected.has(entry.key);
   }
-  seen.add(node);
+  visited.add(node);
 
   const schema = node as OpenApiNonBooleanSchemaObject;
   if (
@@ -9236,9 +9259,9 @@ const renderZod3InputType = (
     }
     // The input type of a union in the `allOf` differs from the model, so the
     // object is rebuilt beside it.
-    const changedUnions = getAllOfUnionMembers(schema, context).filter(
-      (member) =>
-        schemaNeedsZod3Input(member, [], false, context, entries, affected),
+    const allOfUnions = getAllOfUnionMembers(schema, context);
+    const hasChangedUnion = allOfUnions.some((member) =>
+      schemaNeedsZod3Input(member, [], false, context, entries, affected),
     );
     const additionalNeedsCustom =
       additionalSchema !== undefined &&
@@ -9251,7 +9274,7 @@ const renderZod3InputType = (
         affected,
       );
 
-    if (propEntries.length === 0) {
+    if (propEntries.length === 0 && !hasChangedUnion) {
       if (additionalSchema !== undefined) {
         const valueBase = nonNullBase ? `(${nonNullBase})[string]` : undefined;
         const valueType = renderZod3InputType(
@@ -9276,8 +9299,7 @@ const renderZod3InputType = (
 
     const reqSet = new Set([...required, ...extraRequired]);
     const ownRenames = renames ?? getModelRenames(schema, context);
-    const rebuildAll =
-      !nonNullBase || additionalNeedsCustom || changedUnions.length > 0;
+    const rebuildAll = !nonNullBase || additionalNeedsCustom || hasChangedUnion;
     const changedKeys: string[] = [];
     const renderedEntries: string[] = [];
     for (const [propKey, propSchema] of propEntries) {
@@ -9361,8 +9383,11 @@ const renderZod3InputType = (
           ? nonNullBase
           : `${useDistributiveOmit()}<${nonNullBase}, ${changedKeys.join(' | ')}> & { ${renderedEntries.join('; ')} }`;
     }
-    for (const member of changedUnions) {
-      objType = `(${objType}) & (${renderPart(member)})`;
+    // A rebuilt object has lost the unions that the model type held.
+    if (rebuildAll) {
+      for (const member of allOfUnions) {
+        objType = `(${objType}) & (${renderPart(member)})`;
+      }
     }
     return withWrappers(objType);
   }
@@ -9774,7 +9799,7 @@ const generateZodRoute = async (
       }
       if (distributiveOmitName) {
         lines.push(
-          `type ${distributiveOmitName}<T, K extends PropertyKey> = T extends unknown ? globalThis.Omit<T, K> : never;`,
+          `type ${distributiveOmitName}<T, K extends globalThis.PropertyKey> = T extends unknown ? globalThis.Omit<T, K> : never;`,
         );
       }
       lines.push(...inputAliasLines);
