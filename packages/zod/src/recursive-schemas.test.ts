@@ -1320,4 +1320,33 @@ describe('nested compositions in strict mode', () => {
     // One for each property of each component, and at most as many at the root.
     expect(await getObjectCount(6)).toBeLessThanOrEqual(6 * 6 * 2);
   });
+
+  it('merges a cast undeclared-only object default in strict `allOf`', async () => {
+    const components = {
+      Root: {
+        type: 'object',
+        required: ['config'],
+        properties: {
+          config: {
+            allOf: [
+              {
+                type: 'object',
+                properties: { next: ref('Root') },
+                default: { extra: 1 },
+              },
+              {
+                type: 'object',
+                properties: { label: text },
+                default: { label: 'x' },
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+
+    const result = await parse(components, 4, {});
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual({ config: { extra: 1, label: 'x' } });
+  });
 });

@@ -4498,7 +4498,11 @@ const mergeAllOfDefaults = (
   const fn = resolved.some((item) => item.fn === 'prefault')
     ? 'prefault'
     : 'default';
-  if (resolved.every((item) => item.rhs.startsWith('{'))) {
+  if (
+    resolved.every(
+      (item) => item.value !== undefined || item.rhs.startsWith('{'),
+    )
+  ) {
     // The merge keeps one declaration per property, so a value that one part
     // sets may not fit the declaration of another.
     // Unions past the limit are not merged, so they need no default.
@@ -8362,14 +8366,52 @@ const findRenderedTarget = (
       entry.required.every((key, index) => key === required[index]),
   ) ?? entries.find((entry) => entry.target.key === circularRef.key);
 
+/**
+ * Whether Zod 3 code generation emits a `.default(...)` for this schema node.
+ * Mirrors `keepsDefault` in `generateZodValidationSchemaDefinition`: a string
+ * `const` discards any default that differs from the `const` (and isn't `null`
+ * on a nullable schema).
+ */
+const hasEmittedZod3Default = (
+  node: Record<string, unknown>,
+  context: ContextSpec,
+): boolean => {
+  if (node.default === undefined) return false;
+  const schema = node as OpenApiNonBooleanSchemaObject;
+  if (!('const' in schema) || schema.enum) return true;
+  const isNullable =
+    schema.nullable === true ||
+    (Array.isArray(schema.type) && schema.type.includes('null'));
+  const nonNullTypes = [schema.type]
+    .flat()
+    .filter((t) => typeof t === 'string' && t !== 'null');
+  const isStringType =
+    nonNullTypes.length === 1
+      ? nonNullTypes[0] === 'string'
+      : nonNullTypes.length === 0 && typeof schema.const === 'string';
+  const isStringConst =
+    isStringType &&
+    !isDateFormatType(schema.format, context.output.override) &&
+    schema.format !== 'binary' &&
+    !(
+      isOctetStreamContentType(schema.contentMediaType) &&
+      !schema.contentEncoding
+    );
+  if (!isStringConst) return true;
+  return (
+    schema.default === schema.const || (isNullable && schema.default === null)
+  );
+};
+
 const zod3SchemaAcceptsUndefined = (
   node: unknown,
+  context: ContextSpec,
   entries: readonly RenderedCircularEntry[],
   affected: ReadonlySet<string>,
   seen = new Set<object>(),
 ): boolean => {
   if (!isObject(node) || seen.has(node)) return false;
-  if (node.default !== undefined) return true;
+  if (hasEmittedZod3Default(node, context)) return true;
   const circularRef = getCircularRef(node);
   if (circularRef) {
     const entry = findRenderedTarget(circularRef, entries);
@@ -8377,7 +8419,7 @@ const zod3SchemaAcceptsUndefined = (
       !!entry &&
       affected.has(entry.key) &&
       isObject(entry.schema) &&
-      entry.schema.default !== undefined
+      hasEmittedZod3Default(entry.schema, context)
     );
   }
   seen.add(node);
@@ -8386,7 +8428,7 @@ const zod3SchemaAcceptsUndefined = (
     if (
       Array.isArray(members) &&
       members.some((member) =>
-        zod3SchemaAcceptsUndefined(member, entries, affected, seen),
+        zod3SchemaAcceptsUndefined(member, context, entries, affected, seen),
       )
     ) {
       return true;
@@ -8435,7 +8477,7 @@ const schemaNeedsZod3Input = (
   seen = new Set<object>(),
 ): boolean => {
   if (!isObject(node) || seen.has(node)) return false;
-  if (isRequiredPosition && node.default !== undefined) return true;
+  if (isRequiredPosition && hasEmittedZod3Default(node, context)) return true;
   const circularRef = getCircularRef(node);
   if (circularRef) {
     const entry = findRenderedTarget(circularRef, entries);
@@ -8562,6 +8604,7 @@ const renderZod3InputType = (
   entries: readonly RenderedCircularEntry[],
   affected: ReadonlySet<string>,
   inputTypeNames: ReadonlyMap<string, string>,
+  useDistributiveOmit: () => string,
   seen = new Set<unknown>(),
 ): string => {
   const withDefaultUndefined = (typeExpr: string, hasDefault: boolean) =>
@@ -8569,7 +8612,7 @@ const renderZod3InputType = (
 
   if (!isObject(node)) return baseModelType ?? 'unknown';
   const schema = node as OpenApiNonBooleanSchemaObject;
-  const hasDefault = schema.default !== undefined;
+  const hasDefault = hasEmittedZod3Default(node, context);
   const isNullable =
     schema.nullable === true ||
     (Array.isArray(schema.type) && schema.type.includes('null'));
@@ -8609,6 +8652,7 @@ const renderZod3InputType = (
             entries,
             affected,
             inputTypeNames,
+            useDistributiveOmit,
             seen,
           );
         } finally {
@@ -8616,6 +8660,66 @@ const renderZod3InputType = (
         }
       }
     }
+  }
+
+  const nonNullTypes = [schema.type]
+    .flat()
+    .filter((t) => typeof t === 'string' && t !== 'null');
+  if (nonNullTypes.length > 1) {
+    const memberTypes = nonNullTypes.map((memberType) => {
+      if (memberType === 'array') {
+        return renderZod3InputType(
+          {
+            type: 'array',
+            items: schema.items,
+            prefixItems: schema.prefixItems,
+            minItems: schema.minItems,
+            maxItems: schema.maxItems,
+          },
+          nonNullBase
+            ? `Extract<${nonNullBase}, readonly unknown[]>`
+            : undefined,
+          [],
+          undefined,
+          context,
+          entries,
+          affected,
+          inputTypeNames,
+          useDistributiveOmit,
+          seen,
+        );
+      }
+      if (memberType === 'object') {
+        return renderZod3InputType(
+          {
+            type: 'object',
+            properties: schema.properties,
+            required: schema.required,
+            additionalProperties: schema.additionalProperties,
+            allOf: schema.allOf,
+            oneOf: schema.oneOf,
+            anyOf: schema.anyOf,
+          },
+          nonNullBase
+            ? `Exclude<${nonNullBase}, string | number | boolean | readonly unknown[] | null | undefined>`
+            : undefined,
+          extraRequired,
+          renames,
+          context,
+          entries,
+          affected,
+          inputTypeNames,
+          useDistributiveOmit,
+          seen,
+        );
+      }
+      if (memberType === 'string') {
+        return isDateSchema(schema, context) ? 'Date' : 'string';
+      }
+      if (memberType === 'number' || memberType === 'integer') return 'number';
+      return 'boolean';
+    });
+    return withWrappers(memberTypes.join(' | '));
   }
 
   if (Array.isArray(schema.prefixItems) && schema.prefixItems.length > 0) {
@@ -8640,6 +8744,7 @@ const renderZod3InputType = (
         entries,
         affected,
         inputTypeNames,
+        useDistributiveOmit,
         seen,
       ),
     );
@@ -8653,6 +8758,7 @@ const renderZod3InputType = (
           entries,
           affected,
           inputTypeNames,
+          useDistributiveOmit,
           seen,
         )
       : undefined;
@@ -8685,7 +8791,7 @@ const renderZod3InputType = (
 
   if (
     schema.type === 'array' ||
-    (Array.isArray(schema.type) && schema.type.includes('array')) ||
+    nonNullTypes.includes('array') ||
     schema.items !== undefined
   ) {
     const itemBase = nonNullBase ? `(${nonNullBase})[number]` : undefined;
@@ -8698,11 +8804,13 @@ const renderZod3InputType = (
       entries,
       affected,
       inputTypeNames,
+      useDistributiveOmit,
       seen,
     )})[]`;
     return withWrappers(arrType);
   }
 
+  const additionalSchema = getObjectAdditionalProperties(schema, context);
   const unionMembers = schema.oneOf ?? schema.anyOf;
   if (Array.isArray(unionMembers)) {
     const parts = unionMembers.map((member) =>
@@ -8715,16 +8823,43 @@ const renderZod3InputType = (
         entries,
         affected,
         inputTypeNames,
+        useDistributiveOmit,
         seen,
       ),
     );
-    return withWrappers(parts.join(' | '));
+    const unionExpr = parts.join(' | ');
+    if (
+      isObject(schema.properties) ||
+      additionalSchema !== undefined ||
+      Array.isArray(schema.allOf)
+    ) {
+      const siblingSchema = {
+        ...schema,
+        oneOf: undefined,
+        anyOf: undefined,
+        default: undefined,
+        nullable: undefined,
+      };
+      const siblingType = renderZod3InputType(
+        siblingSchema,
+        undefined,
+        extraRequired,
+        renames,
+        context,
+        entries,
+        affected,
+        inputTypeNames,
+        useDistributiveOmit,
+        seen,
+      );
+      return withWrappers(`(${unionExpr}) & (${siblingType})`);
+    }
+    return withWrappers(unionExpr);
   }
 
-  const additionalSchema = getObjectAdditionalProperties(schema, context);
   if (
     schema.type === 'object' ||
-    (Array.isArray(schema.type) && schema.type.includes('object')) ||
+    nonNullTypes.includes('object') ||
     isObject(schema.properties) ||
     Array.isArray(schema.allOf) ||
     additionalSchema !== undefined
@@ -8754,6 +8889,7 @@ const renderZod3InputType = (
           entries,
           affected,
           inputTypeNames,
+          useDistributiveOmit,
           seen,
         );
         // Use an index signature rather than `Record<string, ...>` so a
@@ -8772,6 +8908,7 @@ const renderZod3InputType = (
       const propIsRequired = reqSet.has(propKey);
       const propAcceptsUndefined = zod3SchemaAcceptsUndefined(
         propSchema,
+        context,
         entries,
         affected,
       );
@@ -8813,6 +8950,7 @@ const renderZod3InputType = (
               entries,
               affected,
               inputTypeNames,
+              useDistributiveOmit,
               seen,
             );
       const optionalMark = !propIsRequired || propAcceptsUndefined ? '?' : '';
@@ -8832,6 +8970,7 @@ const renderZod3InputType = (
           entries,
           affected,
           inputTypeNames,
+          useDistributiveOmit,
           seen,
         );
         objType = `${baseObj} & { [key: string]: ${valueType} }`;
@@ -8842,7 +8981,7 @@ const renderZod3InputType = (
       objType =
         changedKeys.length === 0
           ? nonNullBase
-          : `Omit<${nonNullBase}, ${changedKeys.join(' | ')}> & { ${renderedEntries.join('; ')} }`;
+          : `${useDistributiveOmit()}<${nonNullBase}, ${changedKeys.join(' | ')}> & { ${renderedEntries.join('; ')} }`;
     }
     return withWrappers(objType);
   }
@@ -8859,9 +8998,6 @@ const renderZod3InputType = (
       .join(' | ');
     return withWrappers(enumType);
   }
-  const nonNullTypes = [schema.type]
-    .flat()
-    .filter((t) => typeof t === 'string' && t !== 'null');
   if (schema.type === 'null' || (nonNullTypes.length === 0 && isNullable)) {
     return withDefaultUndefined('null', hasDefault);
   }
@@ -9229,6 +9365,14 @@ const generateZodRoute = async (
       }
 
       const lines: string[] = [];
+      let distributiveOmitName: string | undefined;
+      const useDistributiveOmit = () => {
+        if (!distributiveOmitName) {
+          distributiveOmitName = allocateConstName('DistributiveOmit', taken);
+        }
+        return distributiveOmitName;
+      };
+      const inputAliasLines: string[] = [];
       for (const entry of rendered) {
         const inputTypeName = zod3InputTypeNames.get(entry.key);
         if (!inputTypeName) continue;
@@ -9241,9 +9385,16 @@ const generateZodRoute = async (
           rendered,
           affectedZod3,
           zod3InputTypeNames,
+          useDistributiveOmit,
         );
-        lines.push(`type ${inputTypeName} = ${inputType};`);
+        inputAliasLines.push(`type ${inputTypeName} = ${inputType};`);
       }
+      if (distributiveOmitName) {
+        lines.push(
+          `type ${distributiveOmitName}<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;`,
+        );
+      }
+      lines.push(...inputAliasLines);
 
       for (const entry of rendered) {
         const { constName, component, outputType } = entry;

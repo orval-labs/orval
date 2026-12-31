@@ -75,6 +75,23 @@ const spec = {
       'saveInlineArrayNode',
       ref('InlineArrayNode'),
     ),
+    '/const-mismatch-default': operation(
+      'saveConstMismatchDefault',
+      ref('ConstMismatchDefault'),
+    ),
+    '/mixed-array-string': operation('saveMixedArrayString', {
+      type: 'object',
+      required: ['value'],
+      properties: { value: ref('MixedArrayString') },
+    }),
+    '/union-with-sibling': operation(
+      'saveUnionWithSibling',
+      ref('UnionWithSibling'),
+    ),
+    '/all-of-union-shared': operation(
+      'saveAllOfUnionShared',
+      ref('AllOfUnionShared'),
+    ),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -791,6 +808,83 @@ const spec = {
           next: ref('InlineArrayNode'),
         },
       },
+      // Required string `const` whose conflicting default is dropped during generation.
+      ConstMismatchDefault: {
+        type: 'object',
+        required: ['label'],
+        properties: {
+          label: { type: 'string', const: 'fixed', default: 'wrong' },
+          next: ref('ConstMismatchDefault'),
+        },
+      },
+      // Multi-type recursive schema combining `array` and `string`.
+      MixedArrayString: {
+        type: ['array', 'string'],
+        items: {
+          oneOf: [{ default: 'x' }, ref('MixedArrayString')],
+        },
+      },
+      // `oneOf` branches combined with required sibling properties.
+      UnionWithSibling: {
+        required: ['id'],
+        properties: {
+          id: { type: 'string' },
+          list: {
+            type: 'array',
+            items: { type: 'string', default: 'x' },
+          },
+          next: ref('UnionWithSibling'),
+        },
+        oneOf: [
+          {
+            type: 'object',
+            required: ['a'],
+            properties: { a: { type: 'string' } },
+          },
+          {
+            type: 'object',
+            required: ['b'],
+            properties: { b: { type: 'number' } },
+          },
+        ],
+      },
+      // `allOf` combining a discriminated union with shared properties and a defaulted list item.
+      AllOfUnionShared: {
+        allOf: [
+          {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['kind', 'a'],
+                properties: {
+                  kind: { type: 'string', const: 'a' },
+                  a: { type: 'string' },
+                },
+              },
+              {
+                type: 'object',
+                required: ['kind', 'b'],
+                properties: {
+                  kind: { type: 'string', const: 'b' },
+                  b: { type: 'string' },
+                },
+              },
+            ],
+          },
+          {
+            type: 'object',
+            required: ['id'],
+            properties: {
+              id: { type: 'string' },
+              list: {
+                type: 'array',
+                items: { type: 'string', default: 'x' },
+              },
+              next: ref('AllOfUnionShared'),
+            },
+          },
+        ],
+      },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -976,17 +1070,21 @@ export const NodeSchema = models;
       path.join(root, 'type-assertions-v3/check.ts'),
       `import type * as zod from 'zod';
 import {
+  SaveAllOfUnionSharedBody,
+  SaveConstMismatchDefaultBody,
   SaveDefaultNodeBody,
   SaveEmptyListBody,
   SaveInlineArrayNodeBody,
   SaveInlineUndeclaredBody,
   SaveMapNodeBody,
+  SaveMixedArrayStringBody,
   SaveNestedUndeclaredOnlyBody,
   SaveRequiredDefaultBody,
   SaveRequiredTreeBody,
   SaveRestTupleNodeBody,
   SaveRootRecordBody,
   SaveUndeclaredOnlyBody,
+  SaveUnionWithSiblingBody,
 } from './tool-schemas.zod';
 
 type UndeclaredOnlyInput = zod.input<typeof SaveUndeclaredOnlyBody>;
@@ -1072,6 +1170,39 @@ const inlineArrayValid: InlineArrayNodeInput = {
 // @ts-expect-error inline array item must keep required \`id\`
 const inlineArrayMissingId: InlineArrayNodeInput = { next: { children: [{}] } };
 
+type ConstMismatchInput = zod.input<typeof SaveConstMismatchDefaultBody>;
+const constMismatchValid: ConstMismatchInput = {
+  label: 'fixed',
+  next: { label: 'fixed' },
+};
+// @ts-expect-error conflicting default on string const is dropped so \`label\` stays required
+const constMismatchMissing: ConstMismatchInput = { label: 'fixed', next: {} };
+
+type MixedArrayStringInput = zod.input<typeof SaveMixedArrayStringBody>;
+const mixedStr: MixedArrayStringInput = { value: 'hello' };
+const mixedArr: MixedArrayStringInput = { value: [undefined, 'hello', []] };
+// @ts-expect-error non-string non-array value is rejected
+const mixedBad: MixedArrayStringInput = { value: 123 };
+
+type UnionWithSiblingInput = zod.input<typeof SaveUnionWithSiblingBody>;
+const unionSiblingValid: UnionWithSiblingInput = {
+  a: 'ok',
+  id: '1',
+  next: { b: 2, id: '2', list: [undefined] },
+};
+// @ts-expect-error sibling required \`id\` must stay required on nested \`next\`
+const unionSiblingMissingId: UnionWithSiblingInput = { a: 'ok', id: '1', next: { b: 2 } };
+
+type AllOfUnionSharedInput = zod.input<typeof SaveAllOfUnionSharedBody>;
+const allOfUnionValid: AllOfUnionSharedInput = {
+  kind: 'a',
+  a: 'ok',
+  id: '1',
+  next: { kind: 'b', b: 'ok', id: '2', list: [undefined] },
+};
+// @ts-expect-error branch-specific required \`a\` must survive distributive omit
+const allOfUnionMissingBranchProp: AllOfUnionSharedInput = { kind: 'a', a: 'ok', id: '1', next: { kind: 'a', id: '2' } };
+
 type EmptyListInput = zod.input<typeof SaveEmptyListBody>;
 const emptyListOk: EmptyListInput = [undefined, [[]]];
 // @ts-expect-error non-array input is rejected
@@ -1106,6 +1237,15 @@ void [
   restTupleBad,
   inlineArrayValid,
   inlineArrayMissingId,
+  constMismatchValid,
+  constMismatchMissing,
+  mixedStr,
+  mixedArr,
+  mixedBad,
+  unionSiblingValid,
+  unionSiblingMissingId,
+  allOfUnionValid,
+  allOfUnionMissingBranchProp,
   emptyListOk,
   emptyListBad,
 ];
@@ -1147,9 +1287,9 @@ const validNestedList: NestedUndeclaredOnlyOutput = {
   inlineList: [{ child: { kind: 'b' } }],
 };
 // @ts-expect-error declared property \`kind\` must still reject invalid values in nested union
-const badNestedList: NestedUndeclaredOnlyOutput = { list: [{ kind: 'wrong' }] };
+const badNestedList: NestedUndeclaredOnlyOutput = { list: [{ kind: 'wrong' }], inlineList: [] };
 // @ts-expect-error declared property \`child.kind\` must still reject invalid values in nested union
-const badNestedInlineList: NestedUndeclaredOnlyOutput = { inlineList: [{ child: { kind: 'wrong' } }] };
+const badNestedInlineList: NestedUndeclaredOnlyOutput = { list: [], inlineList: [{ child: { kind: 'wrong' } }] };
 
 type InlineUndeclaredOutput = zod.infer<typeof SaveInlineUndeclaredBody>;
 const validInlineList: InlineUndeclaredOutput = { list: [{ child: { kind: 'a' } }] };
