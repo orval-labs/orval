@@ -1,6 +1,7 @@
 import {
   asyncReduce,
   buildSchemaTagMap,
+  camel,
   conventionName,
   createSchemaOutputPlanForOutput,
   type ContextSpec,
@@ -537,11 +538,51 @@ export async function getApiBuilder({
     return result;
   };
 
+  // A target lists its arguments by position, and only its operation tells
+  // their keys in a single argument. There are none for separate arguments.
+  // An operation named like the infinite query of another one comes later, so
+  // that its own keys win.
+  const argumentKeysOf = new Map(
+    ['Infinite', ''].flatMap((suffix) =>
+      allVerbOptions.map(
+        (verbOption) =>
+          [
+            camel(`get-${verbOption.operationName}${suffix}-query-key`),
+            queryModule?.getQueryKeyArgumentKeys(verbOption, output) ?? [],
+          ] as const,
+      ),
+    ),
+  );
+  const keyedRules = new WeakMap<
+    MutationInvalidatesConfig,
+    MutationInvalidatesConfig
+  >();
+  const withArgumentKeys = (
+    rules: MutationInvalidatesConfig,
+  ): MutationInvalidatesConfig => {
+    const cached = keyedRules.get(rules);
+    if (cached) return cached;
+
+    const result = rules.map((rule) => ({
+      ...rule,
+      invalidates: rule.invalidates.map((target) => {
+        if (isString(target) || target.file || !target.params) return target;
+        const argumentKeys = argumentKeysOf.get(
+          camel(`get-${target.query}-query-key`),
+        );
+        return argumentKeys ? { ...target, argumentKeys } : target;
+      }),
+    }));
+    keyedRules.set(rules, result);
+    return result;
+  };
+
   const withResolvedInvalidates = (
     verbOption: GeneratorVerbOptions,
   ): GeneratorVerbOptions => {
     const rules = verbRules.get(verbOption);
-    const filled = rules && fillFiles(withoutStreamingTargets(rules));
+    const filled =
+      rules && fillFiles(withArgumentKeys(withoutStreamingTargets(rules)));
     if (filled === verbOption.override.query.mutationInvalidates) {
       return verbOption;
     }

@@ -33,6 +33,7 @@ import {
 import type { FrameworkAdapter } from './framework-adapter';
 import { getQueryKeyVerbPrefix } from './query-generator';
 import { getQueryOptionsDefinition } from './query-options';
+import { getMembers } from './single-argument';
 import { getOperationMetaLiteral, shouldUseOptionsHook } from './utils';
 
 interface NormalizedTarget {
@@ -40,6 +41,7 @@ interface NormalizedTarget {
   params?: InvalidateTargetParam[] | Record<string, InvalidateTargetParam>;
   invalidateMode: 'invalidate' | 'reset';
   file?: string;
+  argumentKeys?: string[];
 }
 
 const normalizeInvalidateMode = (
@@ -364,15 +366,29 @@ const generateParamArg = (param: InvalidateTargetParam): string => {
   return `variables.${parts[0]}?.${parts.slice(1).join('?.')}`;
 };
 
+/**
+ * The arguments of a query key function, as one object when its keys are known.
+ * A name in an object of `params` is only a label, unless `usesParamNames`.
+ */
 const generateParamArgs = (
   params: InvalidateTargetParam[] | Record<string, InvalidateTargetParam>,
+  argumentKeys: string[] | undefined,
+  usesParamNames: boolean,
 ): string => {
-  if (Array.isArray(params)) {
-    return params.map((v) => generateParamArg(v)).join(', ');
-  }
-  return Object.values(params)
-    .map((v) => generateParamArg(v))
-    .join(', ');
+  const args = Object.values(params).map((v) => generateParamArg(v));
+  const keys =
+    argumentKeys ??
+    (usesParamNames && !Array.isArray(params) ? Object.keys(params) : []);
+  const members = keys
+    .slice(0, args.length)
+    .map(
+      (key, index) =>
+        `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key)}: ${args[index]}`,
+    );
+  return [
+    ...(members.length > 0 ? [`{ ${members.join(', ')} }`] : []),
+    ...args.slice(members.length),
+  ].join(', ');
 };
 
 /**
@@ -417,6 +433,7 @@ const createGenerateInvalidateFilter = (
   useOperationIdAsQueryKey: boolean,
   baseUrl: NormalizedOutputOptions['baseUrl'],
   servers: OpenApiServerObject[] | undefined,
+  useSingleArgument: boolean,
 ) => {
   return (target: NormalizedTarget): InvalidateFilter | InvalidateFilter[] => {
     const method =
@@ -424,7 +441,13 @@ const createGenerateInvalidateFilter = (
     const queryKeyFn = camel(`get-${target.query}-query-key`);
 
     if (hasNonEmptyParams(target.params)) {
-      const args = generateParamArgs(target.params);
+      // The output that `file` belongs to is not known here, so it is expected
+      // to have the same setting, with the keys spelled out in `params`.
+      const args = generateParamArgs(
+        target.params,
+        target.argumentKeys,
+        useSingleArgument && !!target.file,
+      );
       return { method, key: `${queryKeyFn}(${args})` };
     }
 
@@ -542,6 +565,7 @@ export const createGenerateInvalidateCalls = (
   useOperationIdAsQueryKey: boolean,
   baseUrl: NormalizedOutputOptions['baseUrl'],
   servers: OpenApiServerObject[] | undefined,
+  useSingleArgument = false,
 ) => {
   const generateFilter = createGenerateInvalidateFilter(
     spec,
@@ -549,6 +573,7 @@ export const createGenerateInvalidateCalls = (
     useOperationIdAsQueryKey,
     baseUrl,
     servers,
+    useSingleArgument,
   );
 
   return (targets: NormalizedTarget[]): string => {
@@ -626,6 +651,7 @@ export const generateMutationHook = async ({
     typeName,
     body,
     props,
+    params,
     mutator,
     response,
     operationId,
@@ -647,14 +673,22 @@ export const generateMutationHook = async ({
         })
       : undefined);
 
+  const useSingleArgument = !!override.fetch.useSingleArgument;
+  const argumentMembers =
+    useSingleArgument && props.length > 0
+      ? getMembers(props, params)
+      : undefined;
   const bodyOptionalMark = body.isOptional ? '?' : '';
-  const variables = props.map((prop) => {
+  const variables = props.map((prop, index) => {
     const definition =
       prop.type === GetterPropType.BODY
         ? mutator?.bodyTypeName
           ? `data${bodyOptionalMark}: ${mutator.bodyTypeName}<${body.definition}>`
           : `data${bodyOptionalMark}: ${body.definition}`
-        : prop.definition;
+        : argumentMembers
+          ? // The request function takes the same object.
+            prop.definition.replace(prop.name, () => argumentMembers[index].key)
+          : prop.definition;
     const comment =
       prop.type === GetterPropType.PARAM && prop.description
         ? jsDoc({ description: prop.description }, true, context)
@@ -826,9 +860,9 @@ ${hooksOptionImplementation}
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<${dataType}>>, ${mutationVariablesType}> = (${properties ? 'props' : ''}) => {
-          ${properties ? `const {${properties}} = props ?? {};` : ''}
+          ${properties && !argumentMembers ? `const {${properties}} = props ?? {};` : ''}
 
-          return  ${operationReferenceName}(${adapter.getMutationHttpPrefix(mutator)}${properties}${
+          return  ${operationReferenceName}(${adapter.getMutationHttpPrefix(mutator)}${argumentMembers ? 'props' : properties}${
             properties ? ',' : ''
           }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, !!accept, omitsOptions)})
         }
@@ -849,6 +883,7 @@ ${
           // normalized output – and thus `baseUrl` – lives on `context.output`.
           context.output.baseUrl,
           context.spec.servers,
+          useSingleArgument,
         ),
         uniqueInvalidates,
       })

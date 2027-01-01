@@ -63,3 +63,14 @@ export const getQueryKeyProps = (
       : prop,
   );
 };
+
+/**
+ * The key function takes the headers last, even when the operation requires
+ * them, so an allowlist keeps the position of the other arguments.
+ */
+export const sortQueryKeyProps = (props: GetterProps): GetterProps =>
+  props.toSorted(
+    (a, b) =>
+      Number(a.type === GetterPropType.HEADER) -
+      Number(b.type === GetterPropType.HEADER),
+  );

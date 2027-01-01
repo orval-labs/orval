@@ -2233,6 +2233,37 @@ export default defineConfig({
       target: '../specifications/petstore.yaml',
     },
   },
+  singleArgument: {
+    output: {
+      target: '../generated/react-query/single-argument/endpoints.ts',
+      client: 'react-query',
+      httpClient: 'fetch',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        fetch: { useSingleArgument: true },
+        query: {
+          useSuspenseQuery: true,
+          useInfinite: true,
+          useInfiniteQueryParam: 'limit',
+          usePrefetch: true,
+          useInvalidate: true,
+          useSetQueryData: true,
+          useGetQueryData: true,
+          mutationInvalidates: [
+            {
+              onMutations: ['createPets'],
+              invalidates: [{ query: 'listPets', params: ['params'] }],
+            },
+          ],
+        },
+      },
+    },
+    input: {
+      target: '../specifications/petstore.yaml',
+    },
+  },
   // The installed TanStack Query predates `streamFn`, so streams get no hook.
   streamedQuery: {
     output: {

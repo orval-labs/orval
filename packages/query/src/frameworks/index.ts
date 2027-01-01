@@ -143,6 +143,8 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
         : generateFetchRequestFunction(verbOptions, options, {
             signalOnlyOptions: verbOptions.override.query.signal,
             hoistHeadersHelper: true,
+            // Already turned off for the clients without support for it.
+            keepsSingleArgument: true,
           });
     },
 

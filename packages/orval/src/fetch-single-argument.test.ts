@@ -509,7 +509,7 @@ void getDemo().updatePet(variables);
     });
 
     // These clients call the request functions with separate arguments.
-    it.each(['react-query', 'swr', 'pinia-colada', 'mcp'] as const)(
+    it.each(['swr', 'pinia-colada', 'mcp'] as const)(
       'is ignored by %s and by a custom client built on it',
       async (name) => {
         const { '/pets/{petId}': petPath } = spec.paths ?? {};

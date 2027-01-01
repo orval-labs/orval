@@ -3122,7 +3122,7 @@ export default defineConfig({
 **类型：** `Boolean`
 **默认值：** `false`
 
-仅适用于 `client: 'fetch'` 和基于它的自定义客户端函数，其他客户端会忽略该选项。生成的函数将路径参数、请求体（`data`）、query 参数（`params`）和请求头（`headers`）合并为一个对象传入，其后是 `options`。
+仅适用于 `client: 'fetch'`、使用基于 fetch 的 [`httpClient`](#httpclient) 的 `client: 'react-query'`，以及基于二者之一的自定义客户端函数，其他客户端会忽略该选项。生成的函数将路径参数、请求体（`data`）、query 参数（`params`）和请求头（`headers`）合并为一个对象传入，其后是 `options`。
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -3152,6 +3152,16 @@ await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } })
 - 路径参数的键与其独立参数的名称相同，例如名为 `params` 的路径参数对应 `_params`。当 operation 带有请求体时，名为 `data` 的路径参数会变为 `data_`。
 - [`useNamedParameters`](#usenamedparameters) 会将路径参数归入 `pathParams`，其中 `data` 保持原名。
 - `get<Op>Url` 辅助函数仍使用独立参数。
+
+使用 `client: 'react-query'` 时，query hook 以及用于其选项、键、预取和缓存的辅助函数都接收同一个对象。query key 的内容保持不变：
+
+```ts
+useGetPet({ petId: '1', params: { verbose: true } }, { query: { staleTime: 1000 } });
+getGetPetQueryOptions({ petId: '1' });
+getGetPetQueryKey({ petId: '1' });
+```
+
+[`mutationInvalidates`](#mutationinvalidates) 无需修改，但带有 `file` 的目标除外：请将其 `params` 写成以该 query 的键为键名的对象，例如 `{ petId: 'petId' }`。
 
 ### returnErrors
 

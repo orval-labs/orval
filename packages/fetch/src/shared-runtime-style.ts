@@ -108,6 +108,7 @@ import {
 import { clientConfigTemplate, RUNTIME_TEMPLATE } from './runtime';
 import {
   getRequestParameters,
+  type PlainRequestFunctionsOptions,
   withPlainRequestFunctions,
 } from './single-argument';
 
@@ -139,6 +140,7 @@ const usesClientConfig = (
 export const normalizeSharedRuntimeVerbOptions = (
   verbOptions: GeneratorVerbOptions,
   output: NormalizedOutputOptions,
+  options?: PlainRequestFunctionsOptions,
 ): GeneratorVerbOptions =>
   withPlainRequestFunctions(
     isSharedRuntimeStyle(output) &&
@@ -146,6 +148,7 @@ export const normalizeSharedRuntimeVerbOptions = (
       !usesClientConfig(output, verbOptions.mutator)
       ? { ...verbOptions, mutator: undefined }
       : verbOptions,
+    options,
   );
 
 /**
