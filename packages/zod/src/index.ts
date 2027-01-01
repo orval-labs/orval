@@ -142,6 +142,7 @@ import {
   withoutUnsupportedError,
   joinPath,
   haveDistinctDiscriminators,
+  hasRenderablePropertyNames,
   reportIgnoredKeywords,
   reportUncheckedConstraints,
   reportUncheckedEncoding,
@@ -363,6 +364,11 @@ export interface ZodValidationSchemaDefinition {
    * when the text itself is not valid.
    */
   decodeJson?: 'always' | 'fallback';
+  /**
+   * Key schema of an `additionalProperties` record, rendered from a string
+   * `propertyNames`.
+   */
+  propertyNames?: ZodValidationSchemaDefinition;
 }
 
 const minAndMaxTypes = new Set(['number', 'integer', 'string', 'array']);
@@ -1866,7 +1872,8 @@ const isFaithfullyRendered = (
           key === 'not' &&
           isObject(concrete.not) &&
           Object.keys(concrete.not).length === 0
-        ),
+        ) &&
+        !(key === 'propertyNames' && hasRenderablePropertyNames(concrete)),
     ) ||
     leavesOutObjectEnum(concrete)
   ) {
@@ -4097,8 +4104,7 @@ export const generateZodValidationSchemaDefinition = (
         }
 
         if (schema.additionalProperties) {
-          functions.push([
-            'additionalProperties',
+          const additionalPropertiesDefinition =
             generateZodValidationSchemaDefinition(
               isBoolean(schema.additionalProperties)
                 ? {}
@@ -4115,7 +4121,33 @@ export const generateZodValidationSchemaDefinition = (
                 schemaExtension: rules?.schemaExtension,
                 urlEncoded,
               },
-            ),
+            );
+          if (hasRenderablePropertyNames(schema)) {
+            const propertyNames =
+              schema.propertyNames as OpenApiNonBooleanSchemaObject;
+            additionalPropertiesDefinition.propertyNames =
+              generateZodValidationSchemaDefinition(
+                {
+                  ...propertyNames,
+                  type: propertyNames.type ?? 'string',
+                },
+                additionalContext,
+                camel(`${name}-property-names`),
+                strict,
+                isZodV4,
+                {
+                  required: true,
+                  path: joinPath(path, 'propertyNames'),
+                  constNameRegistry,
+                  useReusableSchemas,
+                  schemaExtension: rules?.schemaExtension,
+                  urlEncoded,
+                },
+              );
+          }
+          functions.push([
+            'additionalProperties',
+            additionalPropertiesDefinition,
           ]);
 
           break;
@@ -4484,6 +4516,8 @@ interface MergedAllOfObject {
   /** Whether a merged member explicitly set `additionalProperties: false`. */
   explicitlyClosed: boolean;
   nullable: boolean;
+  /** Key schemas of absorbed records, which every wire key has to match. */
+  keySchemas: ZodValidationSchemaDefinition[];
   defaultEntry?: MergedDefault;
 }
 
@@ -4675,6 +4709,48 @@ const isUnconstrainedAdditionalValue = (
   );
 };
 
+// The key schema of a record part, or undefined when it accepts every key, as a
+// bare `string` does.
+const getConstrainedKeySchema = ({
+  functions,
+}: ZodValidationSchemaDefinition):
+  | ZodValidationSchemaDefinition
+  | undefined => {
+  const [fn, args] = functions[0];
+  if (fn !== 'additionalProperties') return undefined;
+  const { propertyNames } = args as ZodValidationSchemaDefinition;
+  return propertyNames?.functions.some(
+    ([name]) => name !== 'string' && !ANNOTATION_FUNCTIONS.has(name),
+  )
+    ? propertyNames
+    : undefined;
+};
+
+// A record that checks the wire keys of a merged object and outputs `{}`, to
+// intersect with that object. It parses the raw input, so a key that a default
+// adds is not checked, and its output brings no wire key back. Zod 4 drops the
+// unrecognized keys that only one side of an intersection reports, so for a
+// closed object the record rejects undeclared keys as well.
+const renderKeyCheck = (
+  keyExpr: string,
+  variant: ZodVariantOption,
+  closedKeys: string[] | undefined,
+): string => {
+  const isDeclared =
+    closedKeys && `(key) => ${JSON.stringify(closedKeys)}.includes(key)`;
+  if (variant === 'mini') {
+    const key = isDeclared
+      ? `${keyExpr}.check(${zodMiniCall('refine', isDeclared)})`
+      : keyExpr;
+    return zodMiniCall(
+      'pipe',
+      `${zodMiniCall('record', `${key}, ${zodMiniCall('unknown')}`)}, ${zodMiniCall('transform', '() => ({})')}`,
+    );
+  }
+  const key = isDeclared ? `${keyExpr}.refine(${isDeclared})` : keyExpr;
+  return `zod.record(${key}, zod.unknown()).transform(() => ({}))`;
+};
+
 const isAllowedOpenPartTail = (rest: [string, unknown][]): boolean =>
   rest.every(
     ([fn]) =>
@@ -4720,6 +4796,7 @@ const mergeAllOfObjectParts = (
   const properties: Record<string, ZodValidationSchemaDefinition> = {};
   let allowsAny = false;
   let hasAbsorbedOpenPart = false;
+  const keySchemas: ZodValidationSchemaDefinition[] = [];
   const hasExplicitlyClosed =
     allowOpenParts &&
     allOfArgs.some((part) => explicitlyClosedDefinitions.has(part));
@@ -4733,6 +4810,8 @@ const mergeAllOfObjectParts = (
     // Open-part annotations are intentionally omitted, matching regular merged parts. (#5162)
     if (allowOpenParts && isAbsorbedOpenPart(part)) {
       hasAbsorbedOpenPart = true;
+      const keySchema = getConstrainedKeySchema(part);
+      if (keySchema) keySchemas.push(keySchema);
       continue;
     }
     // A loose object without properties is a bare `type: object`, which is
@@ -4785,6 +4864,7 @@ const mergeAllOfObjectParts = (
     closed: allOfArgs.some(({ functions: [[fn]] }) => fn !== 'openObject'),
     explicitlyClosed: hasExplicitlyClosed,
     nullable: nullableOverride ?? allOfArgs.every(isNullablePart),
+    keySchemas,
     defaultEntry,
   };
 };
@@ -6452,6 +6532,7 @@ ${Object.entries(objectArgs)
         closed,
         explicitlyClosed,
         nullable: mergedNullable,
+        keySchemas,
       } = merged;
       let rendered: MiniRendered;
       if (additional === 'any') {
@@ -6489,6 +6570,17 @@ ${Object.entries(objectArgs)
             beforeRename,
             variant,
             isZodV4 ? 4 : 3,
+          ),
+        };
+      }
+      for (const keySchema of keySchemas) {
+        appendConsts(keySchema.consts);
+        const key = renderMiniDefinition(keySchema, fieldPath).expr;
+        rendered = {
+          kind: 'intersection',
+          expr: zodMiniCall(
+            'intersection',
+            `${rendered.expr}, ${renderKeyCheck(key, variant, additional ? undefined : Object.keys(mergedProperties))}`,
           ),
         };
       }
@@ -6743,6 +6835,15 @@ ${Object.entries(objectArgs)
 
       if (fn === 'additionalProperties') {
         const additionalPropertiesArgs = args as ZodValidationSchemaDefinition;
+        let keyExpr = zodMiniCall('string');
+        if (additionalPropertiesArgs.propertyNames) {
+          const key = renderMiniDefinition(
+            additionalPropertiesArgs.propertyNames,
+            fieldPath,
+          );
+          appendConsts(additionalPropertiesArgs.propertyNames.consts);
+          keyExpr = key.expr;
+        }
         const rendered = renderMiniDefinition(
           additionalPropertiesArgs,
           fieldPath,
@@ -6751,10 +6852,7 @@ ${Object.entries(objectArgs)
           appendConsts(additionalPropertiesArgs.consts);
         }
         current = {
-          expr: zodMiniCall(
-            'record',
-            `${zodMiniCall('string')}, ${rendered.expr}`,
-          ),
+          expr: zodMiniCall('record', `${keyExpr}, ${rendered.expr}`),
           kind: 'object',
         };
         continue;
@@ -7032,6 +7130,7 @@ ${Object.entries(objectArgs)
       closed,
       explicitlyClosed,
       nullable: mergedNullable,
+      keySchemas,
     } = merged;
     const objectType =
       additional === 'any' && isZodV4
@@ -7092,6 +7191,15 @@ ${Object.entries(mergedProperties)
         variant,
         isZodV4 ? 4 : 3,
       );
+    }
+    for (const keySchema of keySchemas) {
+      appendConsts(keySchema.consts);
+      const key = parsePropertyChain(keySchema.functions, fieldPath);
+      objectString += `.and(${renderKeyCheck(
+        `${key.startsWith('.') ? 'zod' : ''}${key}`,
+        variant,
+        additional ? undefined : Object.keys(mergedProperties),
+      )})`;
     }
     const renames = mergePropertyRenames(parts, Object.keys(mergedProperties));
     if (renames.length > 0) {
@@ -7332,6 +7440,17 @@ ${Object.entries(mergedProperties)
 
     if (fn === 'additionalProperties') {
       const additionalPropertiesArgs = args as ZodValidationSchemaDefinition;
+      let keyWithZod = 'zod.string()';
+      if (additionalPropertiesArgs.propertyNames) {
+        const key = parsePropertyChain(
+          additionalPropertiesArgs.propertyNames.functions,
+          fieldPath,
+        );
+        keyWithZod = `${key.startsWith('.') ? 'zod' : ''}${key}`;
+        if (Array.isArray(additionalPropertiesArgs.propertyNames.consts)) {
+          appendConsts(additionalPropertiesArgs.propertyNames.consts);
+        }
+      }
       const value = parsePropertyChain(
         additionalPropertiesArgs.functions,
         fieldPath,
@@ -7340,7 +7459,7 @@ ${Object.entries(mergedProperties)
       if (Array.isArray(additionalPropertiesArgs.consts)) {
         appendConsts(additionalPropertiesArgs.consts);
       }
-      return `zod.record(zod.string(), ${valueWithZod})`;
+      return `zod.record(${keyWithZod}, ${valueWithZod})`;
     }
 
     if (fn === 'catchall') {

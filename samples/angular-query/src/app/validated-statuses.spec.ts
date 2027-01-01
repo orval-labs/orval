@@ -66,6 +66,8 @@ describe('runtime validation by status and media type', () => {
   });
 
   it('validates only the status and media type that have a schema', async () => {
+    expect(await respond('/created', readItemOrCreated(http), { at })).toEqual(item);
+    expect(await respond('/created', readItemOrCreated(http), { at }, 201)).toEqual({ at });
     const body = { arbitrary: true };
 
     expect(

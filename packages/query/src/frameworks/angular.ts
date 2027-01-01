@@ -11,9 +11,10 @@ import {
   toObjectString,
 } from '@orval/core';
 
-import { getJsonResponses, getResponseAccept } from '../accept';
+import { getResponseAccept } from '../accept';
 import {
   generateAngularHttpRequestFunction,
+  getAngularDateResponses,
   getQueryArgumentsRequestType,
 } from '../client';
 import type {
@@ -147,9 +148,9 @@ export const createAngularAdapter = ({
     getResponseAccept,
 
     getDateResponses: (verbOptions, context) =>
-      getJsonResponses(verbOptions, context)?.map(
+      getAngularDateResponses(verbOptions, context).map(
         ({ response }) => response,
-      ) ?? [verbOptions.response],
+      ),
 
     omitsMutationRequestOptions: ({ override }, hasAccept) =>
       !hasAccept &&

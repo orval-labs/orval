@@ -3357,6 +3357,8 @@ export interface GetterResponse {
   declaredSuccess?: DeclaredSuccess;
   /** A success response declares JSON without a schema, which `types` omits. */
   hasUntypedJson?: boolean;
+  /** The JSON media types declared without a schema, for media-scoped checks. */
+  untypedJsonMediaTypes?: string[];
   /**
    * Every success body is text that a client must not parse as JSON: a string,
    * XML, an event stream or ndjson. Other text with another schema, such as an
@@ -3614,9 +3616,22 @@ export type ResReqTypesValue = ScalarValue & {
   key: string;
   contentType: string;
   originalSchema?: OpenApiSchemaObject;
+  /**
+   * The schema admits a top-level `null`, resolved through a `$ref`:
+   * `originalSchema` keeps the reference, whose spelling names no `null`,
+   * and a nullable array item does not set this (#5053).
+   */
+  isNullable?: boolean;
+  /**
+   * Media types declared beside this one without a schema. Resolution
+   * drops them from the types, but a body of one still reaches the
+   * client, unconstrained (#5053).
+   */
+  untypedMediaTypes?: string[];
   additionalRepresentations?: {
     contentType: string;
     originalSchema?: OpenApiSchemaObject;
+    isNullable?: boolean;
   }[];
   /**
    * The type of each media type that the alias of a referenced response joins.

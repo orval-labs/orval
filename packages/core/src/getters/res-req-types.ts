@@ -172,6 +172,178 @@ const getMediaTypeSchema = (
   return schema;
 };
 
+/** Schema keywords that do not constrain the instance. */
+const ANNOTATION_KEYS = new Set([
+  '$anchor',
+  '$comment',
+  '$schema',
+  '$defs',
+  '$id',
+  'default',
+  'deprecated',
+  'description',
+  'discriminator',
+  'example',
+  'examples',
+  'externalDocs',
+  'readOnly',
+  'summary',
+  'title',
+  'writeOnly',
+  'xml',
+]);
+
+/**
+ * Whether a body schema admits a top-level `null`, following `$ref`s:
+ * `isSchemaNullable` alone cannot see behind a reference, and a nullable
+ * array item must not count (#5053).
+ */
+const admitsTopLevelNull = (
+  root: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  context: ContextSpec,
+): boolean => {
+  if (root === undefined) return false;
+  // Each pass visits a schema once, however many paths lead to it; without
+  // this a diamond of `anyOf` refs is walked once per path. A schema in a
+  // cycle is read before its answer is known, so repeat when it changes,
+  // as in `getJsonKinds` in body.ts.
+  const known = new Map<unknown, boolean>();
+  const unfinished = new Set<unknown>();
+  const readUnfinished = new Set<unknown>();
+  const outdated = new Set<unknown>();
+  let visited = new Set<unknown>();
+  let unfinishedReads = 0;
+
+  const visit = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  ): boolean => {
+    if (schema === undefined) return false;
+    // A reference is keyed by its `$ref`, as it can be a new copy each time.
+    const key = isInlineSchema(schema) ? schema : schema.$ref;
+    const before = known.get(key) ?? false;
+    if (visited.has(key)) {
+      if (unfinished.has(key)) {
+        readUnfinished.add(key);
+        unfinishedReads++;
+      }
+      return before;
+    }
+    visited.add(key);
+    unfinished.add(key);
+    const admits = compute(schema);
+    unfinished.delete(key);
+    if (readUnfinished.delete(key) && admits !== before) outdated.add(key);
+    known.set(key, admits);
+    return admits;
+  };
+
+  const compute = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  ): boolean => {
+    if (!isInlineSchema(schema)) {
+      // One step at a time for a local component, so an alias cycle
+      // (`A` -> `B` -> `A`) ends at `visited` instead of recursing inside
+      // `resolveRef` (#5053).
+      const local = /^#\/components\/schemas\/(.+)$/
+        .exec(schema.$ref)?.[1]
+        ?.replaceAll('~1', '/')
+        .replaceAll('~0', '~');
+      let decoded = local;
+      try {
+        decoded = local === undefined ? undefined : decodeURIComponent(local);
+      } catch {
+        // A malformed escape keeps the raw name; the lookup just misses.
+      }
+      const target =
+        decoded === undefined
+          ? undefined
+          : context.spec.components?.schemas?.[decoded];
+      return visit(
+        target ?? resolveRef<OpenApiSchemaObject>(schema, context).schema,
+      );
+    }
+    if (isBooleanJsonSchema(schema)) return schema;
+    // Sibling constraints combine with the variants by AND, so a `type`,
+    // `enum` or `const` without `null` rejects it whatever a variant
+    // admits (#5053). OAS 3.0 `nullable: true` adds `null` back.
+    if ((schema as { nullable?: boolean }).nullable !== true) {
+      if (
+        schema.type !== undefined &&
+        ![schema.type].flat().includes('null' as never)
+      ) {
+        return false;
+      }
+      if (Array.isArray(schema.enum) && !schema.enum.includes(null)) {
+        return false;
+      }
+      if (schema.const !== undefined && schema.const !== null) return false;
+    }
+    const anyOf = Array.isArray(schema.anyOf) ? schema.anyOf : [];
+    const oneOf = Array.isArray(schema.oneOf) ? schema.oneOf : [];
+    const allOf = Array.isArray(schema.allOf) ? schema.allOf : [];
+    if (anyOf.length + oneOf.length + allOf.length > 0) {
+      // Composition keywords combine by AND, and `oneOf` admits `null`
+      // only when exactly one branch does. In a cycle that rule has no
+      // fixpoint (a branch flipping to `true` flips the count back), so
+      // a branch read before its answer is known falls back to `anyOf`.
+      const readsBefore = unfinishedReads;
+      const oneOfAdmits = oneOf.map((branch) => visit(branch));
+      const oneOfCyclic = unfinishedReads > readsBefore;
+      return (
+        (anyOf.length === 0 || anyOf.some((branch) => visit(branch))) &&
+        (oneOf.length === 0 ||
+          (oneOfCyclic
+            ? oneOfAdmits.some(Boolean)
+            : oneOfAdmits.filter(Boolean).length === 1)) &&
+        allOf.every((branch) => visit(branch))
+      );
+    }
+    if ((schema as { nullable?: boolean }).nullable === true) return true;
+    if (isSchemaNullable(schema)) return true;
+    if (schema.const === null) return true;
+    // An unconstrained schema (annotations only) admits `null` like any
+    // other value, so it does not block an `allOf` (#5053).
+    if (
+      Object.keys(schema).every(
+        (key) => ANNOTATION_KEYS.has(key) || key.startsWith('x-'),
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  // A recursive `oneOf`/`allOf` pair can flip answers every pass, so
+  // `outdated` never empties. The transition is deterministic, so a
+  // repeated state means it will never settle; answer from the cycle
+  // then, as the helper before memoization did, rather than hang
+  // (#5053).
+  const keyIds = new Map<unknown, number>();
+  const seenStates = new Map<string, boolean>();
+  let admits: boolean;
+  do {
+    outdated.clear();
+    visited = new Set();
+    admits = visit(root);
+    if (outdated.size > 0) {
+      const state = [...known]
+        .map(([key, value]) => {
+          if (!keyIds.has(key)) keyIds.set(key, keyIds.size);
+          return `${keyIds.get(key)}:${value ? 1 : 0}`;
+        })
+        .join(',');
+      const cycleStart = [...seenStates.keys()].indexOf(state);
+      if (cycleStart >= 0) {
+        // Admit `null` only if some pass in the cycle did; a sibling
+        // that rejects it in every pass still wins.
+        return [...seenStates.values()].slice(cycleStart).some(Boolean);
+      }
+      seenStates.set(state, admits);
+    }
+  } while (outdated.size > 0);
+  return admits;
+};
+
 function getResReqContentTypes({
   mediaType,
   mediaSchema,
@@ -267,6 +439,12 @@ function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
   );
 }
 
+/** Whether the schema has a `readOnly` property, at any depth. */
+const hasReadonlySchemaProps = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  context: ContextSpec,
+) => schema !== undefined && resolveValue({ schema, context }).hasReadonlyProps;
+
 export function getResReqTypes(
   responsesOrRequests: [
     string,
@@ -342,14 +520,47 @@ export function getResReqTypes(
         const { contentType, mediaType } = firstEntry;
         const additionalRepresentations = representations
           .slice(1)
-          .map(({ contentType, mediaType }) => ({
-            contentType,
-            originalSchema: getMediaTypeSchema(mediaType, contentType, context),
-          }));
+          .map(({ contentType, mediaType }) => {
+            const originalSchema = getMediaTypeSchema(
+              mediaType,
+              contentType,
+              context,
+            );
+            return {
+              contentType,
+              originalSchema,
+              ...(admitsTopLevelNull(originalSchema, context) && {
+                isNullable: true,
+              }),
+            };
+          });
         const representationMetadata =
           additionalRepresentations.length > 0
             ? { additionalRepresentations }
             : {};
+        // The named type covers every representation, so any of them counts.
+        const hasReadonlyProps = representations.some(
+          ({ contentType, mediaType }) =>
+            hasReadonlySchemaProps(
+              getMediaTypeSchema(mediaType, contentType, context),
+              context,
+            ),
+        );
+        const firstSchema = getMediaTypeSchema(mediaType, contentType, context);
+        const nullableMetadata = admitsTopLevelNull(firstSchema, context)
+          ? { isNullable: true }
+          : {};
+        const untypedMediaTypes = representations
+          .filter(
+            ({ contentType, mediaType }) =>
+              getMediaTypeSchema(mediaType, contentType, context) ===
+                undefined &&
+              !isBinaryContentType(contentType) &&
+              !isEventStreamMediaType(contentType),
+          )
+          .map(({ contentType }) => contentType);
+        const untypedMetadata =
+          untypedMediaTypes.length > 0 ? { untypedMediaTypes } : {};
 
         const isFormData = isFormDataContentType(contentType);
         const isFormUrlEncoded = isFormUrlEncodedContentType(contentType);
@@ -366,13 +577,10 @@ export function getResReqTypes(
               type: inlineBlob ? 'Blob' : 'unknown',
               isEnum: false,
               isRef: !inlineBlob,
-              hasReadonlyProps: false,
+              hasReadonlyProps: !inlineBlob && hasReadonlyProps,
               dependencies: inlineBlob ? [] : [name],
-              originalSchema: getMediaTypeSchema(
-                mediaType,
-                contentType,
-                context,
-              ),
+              originalSchema: firstSchema,
+              ...nullableMetadata,
               example: mediaType.example,
               examples: resolveExampleRefs(
                 mediaType.examples as
@@ -383,6 +591,7 @@ export function getResReqTypes(
               key,
               contentType,
               ...representationMetadata,
+              ...untypedMetadata,
             },
           ] as ResReqTypesValue[];
         }
@@ -433,18 +642,20 @@ export function getResReqTypes(
             schemas: [],
             type: 'unknown',
             isEnum: false,
-            hasReadonlyProps: false,
+            hasReadonlyProps,
             dependencies: [name],
             ...getFormCode(name, formData, formUrlEncoded),
             formatTypeError: formatTypeIssues.errors[0],
             formatTypeWarnings: formatTypeIssues.warnings,
             isRef: true,
             originalSchema: mediaType.schema,
+            ...nullableMetadata,
             example: mediaType.example,
             examples: resolveExampleRefs(mediaType.examples, context),
             key,
             contentType,
             ...representationMetadata,
+            ...untypedMetadata,
           },
         ] as ResReqTypesValue[];
       }
@@ -574,6 +785,9 @@ export function getResReqTypes(
               return {
                 ...resolvedValue,
                 ...(isStringAlias && { isStringAlias }),
+                ...(admitsTopLevelNull(mediaSchema, context) && {
+                  isNullable: true,
+                }),
                 imports: resolvedValue.imports,
                 dependencies: resolvedValue.dependencies,
                 contentType,
@@ -620,6 +834,9 @@ export function getResReqTypes(
             });
             return {
               ...resolvedValue,
+              ...(admitsTopLevelNull(mediaSchema, context) && {
+                isNullable: true,
+              }),
               imports: [...resolvedValue.imports, ...additionalImports],
               ...getFormCode(effectivePropName, formData, formUrlEncoded),
               formatTypeError: formatTypeIssues.errors[0],
@@ -636,9 +853,27 @@ export function getResReqTypes(
           },
         );
 
-        return contents
-          .filter(Boolean)
-          .map((x) => ({ ...x, key })) as ResReqTypesValue[];
+        // A media type without a schema resolves to no type above, but
+        // its body still reaches the client; keep its declaration on the
+        // surviving types so compatibility checks can see it (#5053).
+        const untypedMediaTypes = filterByContentType(
+          Object.entries(res.content)
+            .filter(
+              ([contentType, mediaType]) =>
+                getMediaTypeSchema(mediaType, contentType, context) ===
+                  undefined &&
+                !isBinaryContentType(contentType) &&
+                !isEventStreamMediaType(contentType),
+            )
+            .map(([contentType]) => ({ contentType })),
+          contentTypeFilter,
+        ).map(({ contentType }) => contentType);
+
+        return contents.filter(Boolean).map((x) => ({
+          ...x,
+          key,
+          ...(untypedMediaTypes.length > 0 && { untypedMediaTypes }),
+        })) as ResReqTypesValue[];
       }
       const swaggerSchema = getSwaggerSchema(res);
 
@@ -661,6 +896,9 @@ export function getResReqTypes(
         return [
           {
             ...resolvedValue,
+            ...(admitsTopLevelNull(swaggerSchema, context) && {
+              isNullable: true,
+            }),
             contentType: 'application/json',
             key,
           },

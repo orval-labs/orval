@@ -688,16 +688,7 @@ export const generateAngularHttpRequestFunction = (
 
   let responseDeclaration = '';
   if (validation && (readsStatus || validation.parsers.length > 1)) {
-    // JSON without a schema can still have the type of another status.
-    const convertsUntyped =
-      hasDeserializer &&
-      !accept &&
-      response.declaredSuccess?.mediaTypes.some(({ hasSchema }) => !hasSchema);
-    // `HttpClient` types the body of a response as nullable.
-    let parsed =
-      dataType === 'unknown'
-        ? 'data'
-        : `${convertsUntyped ? convertDates() : 'data'} as ${dataType}`;
+    let parsed = dataType === 'unknown' ? 'data' : `data as ${dataType}`;
     for (const [index, parser] of [...validation.parsers.entries()].reverse()) {
       const { contentTypes, schema, condition } = parser;
       const isHandled = (type: string) =>
@@ -824,6 +815,37 @@ interface ResponseDeserializer {
   helper?: GeneratedDateDeserializer;
 }
 
+// The request and the query cache must agree on which bodies contain dates.
+export const getAngularDateResponses = (
+  verbOptions: GeneratorVerbOptions,
+  context: GeneratorOptions['context'],
+) => {
+  const { response, mutator, override } = verbOptions;
+  const groups = getJsonResponses(verbOptions, context) ?? [
+    { contentTypes: [], response },
+  ];
+  if (
+    mutator ||
+    !response.hasUntypedJson ||
+    !override.query.runtimeValidation?.enabled
+  )
+    return groups;
+  const result = getAngularResponse(verbOptions, context);
+  // Only a status or media-type guard keeps untyped bodies out of the converter.
+  if (
+    !result.validation ||
+    !(
+      result.hasUntypedJson ||
+      result.validation.parsers.some(({ condition }) => condition !== true)
+    )
+  )
+    return groups;
+  return groups.map((group) => ({
+    ...group,
+    response: { ...group.response, hasUntypedJson: false },
+  }));
+};
+
 /**
  * The `useDatesTransform` helpers of an angular-query operation:
  * `deserialize{Op}Response` for its JSON success body and
@@ -840,35 +862,34 @@ const getAngularDateHelpers = (
   deserializers: ResponseDeserializer[];
   serializer?: ReturnType<typeof generateRequestDateSerializer>;
 } => {
-  const { operationName, response, body, props, verb, mutator, override } =
-    verbOptions;
+  const { operationName, body, props, verb, mutator, override } = verbOptions;
   if (!override.useDatesTransform || getStandardSchemaLibrary(context.output)) {
     return { deserializers: [] };
   }
 
   const takenNames = new Set(props.map(({ name }) => name));
-  const deserializers = (
-    getJsonResponses(verbOptions, context) ?? [{ contentTypes: [], response }]
-  ).map(({ contentTypes, response: jsonResponse }) => {
-    const name = getUniqueName(
-      getDateHelperNames(operationName).deserializer,
-      takenNames,
-    );
-    const helper = generateResponseDateDeserializer({
-      operationName,
-      response: jsonResponse,
-      context,
-      name,
-      // A mutator gets no `Accept` value to choose the JSON with.
-      parsesJsonBranch: !mutator,
-    });
-    if (helper) takenNames.add(name);
-    return {
-      contentTypes,
-      dataType: jsonResponse.definition.success || 'unknown',
-      helper,
-    };
-  });
+  const deserializers = getAngularDateResponses(verbOptions, context).map(
+    ({ contentTypes, response: jsonResponse }) => {
+      const name = getUniqueName(
+        getDateHelperNames(operationName).deserializer,
+        takenNames,
+      );
+      const helper = generateResponseDateDeserializer({
+        operationName,
+        response: jsonResponse,
+        context,
+        name,
+        // A mutator gets no `Accept` value to choose the JSON with.
+        parsesJsonBranch: !mutator,
+      });
+      if (helper) takenNames.add(name);
+      return {
+        contentTypes,
+        dataType: jsonResponse.definition.success || 'unknown',
+        helper,
+      };
+    },
+  );
   const serializer =
     getIsBodyVerb(verb) && !mutator?.bodyTypeName
       ? generateRequestDateSerializer({

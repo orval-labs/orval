@@ -1,8 +1,10 @@
 import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
+import { resolveRef } from '../resolvers';
 import type {
   ContextSpec,
   OpenApiOperationObject,
+  OpenApiPathItemObject,
   OpenApiReferenceObject,
   OpenApiRequestBodyObject,
 } from '../types';
@@ -61,8 +63,13 @@ export function getFormDataComponentContexts(
       continue;
     }
 
+    // The path item itself may be a `$ref`.
+    const resolvedPathItem = isInlineSchema(pathItem)
+      ? pathItem
+      : resolveRef<OpenApiPathItemObject>(pathItem, context).schema;
+
     for (const [verb, operation] of Object.entries(
-      pathItem as Record<string, unknown>,
+      resolvedPathItem as Record<string, unknown>,
     )) {
       if (!VERBS.has(verb)) {
         continue;

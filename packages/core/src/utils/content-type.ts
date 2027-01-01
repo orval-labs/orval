@@ -25,6 +25,50 @@ export const getBaseMediaType = (contentType: string): string =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
 /**
+ * The `;`-separated segments of a media type. A `;` inside a quoted parameter
+ * value, where `\` escapes the next character, does not separate.
+ */
+const mediaTypeSegments = /(?:[^;"]|"(?:\\.|[^"\\])*"?)+/g;
+
+/**
+ * A parameter value without its quotes and backslash escapes, which are only
+ * syntax: `"Foo"` and `Foo` are the same value (RFC 9110 §5.6.6).
+ */
+const decodeParameterValue = (value: string): string => {
+  const quoted = /^"((?:\\.|[^"\\])*)"$/.exec(value);
+  return quoted ? quoted[1].replaceAll(/\\(.)/g, '$1') : value;
+};
+
+/**
+ * Whether two media types are the same: the type/subtype name is
+ * case-insensitive (RFC 9110 §8.3.1), so `Application/JSON` matches
+ * `application/json`, but parameter values keep their case.
+ */
+export const isSameMediaType = (a: string, b: string): boolean => {
+  const normalize = (contentType: string) => {
+    const [base = '', ...parameters] =
+      contentType.match(mediaTypeSegments) ?? [];
+    // Parameter names are case-insensitive too and their order does
+    // not matter; values keep their case.
+    const normalized = parameters
+      .map((parameter) => parameter.trim())
+      .filter(Boolean)
+      .map((parameter) => {
+        const eq = parameter.indexOf('=');
+        return eq < 0
+          ? parameter.toLowerCase()
+          : `${parameter.slice(0, eq).trim().toLowerCase()}=${decodeParameterValue(
+              parameter.slice(eq + 1).trim(),
+            )}`;
+      })
+      .sort();
+    // Not joined with `;`, which a decoded value can contain.
+    return JSON.stringify([base.trim().toLowerCase(), ...normalized]);
+  };
+  return normalize(a) === normalize(b);
+};
+
+/**
  * Determine if a content type is binary.
  * Only known binary types return true. Unknown types default to false (non-binary)
  * so that schema type information is preserved rather than being overridden with Blob.
