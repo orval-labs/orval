@@ -112,6 +112,48 @@ const isNoOp = (key: string, value: unknown): boolean =>
 const hasDefinedProperties = (schema: OpenApiNonBooleanSchemaObject): boolean =>
   isObject(schema.properties) && Object.keys(schema.properties).length > 0;
 
+// String constraints a `propertyNames` schema may carry when rendered as the
+// key schema of a `zod.record`.
+const PROPERTY_NAMES_KEYWORDS = new Set([
+  'type',
+  'pattern',
+  'minLength',
+  'maxLength',
+  'title',
+  'description',
+  '$comment',
+]);
+
+/**
+ * Whether a map's `propertyNames` renders exactly as the record key schema:
+ * an open `type: object` map with no declared properties, enum, const or
+ * composition, and a string `propertyNames` limited to string constraints and
+ * annotations.
+ */
+export const hasRenderablePropertyNames = (
+  schema: OpenApiNonBooleanSchemaObject,
+): boolean => {
+  if (
+    schema.type !== 'object' ||
+    !schema.additionalProperties ||
+    hasDefinedProperties(schema) ||
+    schema.enum !== undefined ||
+    'const' in schema ||
+    schema.allOf ||
+    schema.anyOf ||
+    schema.oneOf
+  ) {
+    return false;
+  }
+  const propertyNames = schema.propertyNames;
+  if (!isObject(propertyNames)) return false;
+  const type = propertyNames.type;
+  if (type !== undefined && type !== 'string') return false;
+  return Object.keys(propertyNames).every((key) =>
+    PROPERTY_NAMES_KEYWORDS.has(key),
+  );
+};
+
 /** Reports each keyword that the schema sets and zod does not validate. */
 export const reportIgnoredKeywords = (
   schema: OpenApiNonBooleanSchemaObject,
@@ -131,6 +173,9 @@ export const reportIgnoredKeywords = (
       continue;
     }
     if ((key === 'then' || key === 'else') && record.if === undefined) continue;
+    if (key === 'propertyNames' && hasRenderablePropertyNames(schema)) {
+      continue;
+    }
     reportUnsupported(context, `\`${key}\` is not validated.`, path);
   }
   // The refinement is only built for an object that declares properties and
