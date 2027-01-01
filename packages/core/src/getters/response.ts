@@ -23,7 +23,7 @@ import {
   isXmlContentType,
 } from '../utils';
 import {
-  getMediaTypeSchema,
+  getDeclaredMediaTypeSchema,
   getReferencedResponseTypes,
   getResReqTypes,
   getSwaggerSchema,
@@ -131,7 +131,7 @@ function getDeclaredSuccess(
         status,
         contentType,
         hasSchema:
-          getMediaTypeSchema(mediaType, contentType, context) !== undefined,
+          getDeclaredMediaTypeSchema(mediaType, contentType) !== undefined,
       }),
     );
     if (!resolved.content && getSwaggerSchema(resolved)) {

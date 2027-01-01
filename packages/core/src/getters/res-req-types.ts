@@ -130,10 +130,10 @@ export const getSwaggerSchema = (
   (res as { schema?: OpenApiSchemaObject | OpenApiReferenceObject | null })
     .schema ?? undefined;
 
-export const getMediaTypeSchema = (
+/** The schema that the spec declares, which is `itemSchema` for a stream. */
+export const getDeclaredMediaTypeSchema = (
   mediaType: OpenApiMediaTypeObject,
   contentType: string,
-  context: ContextSpec,
 ): OpenApiSchemaObject | OpenApiReferenceObject | undefined => {
   if (isStreamingContentType(contentType)) {
     const withItemSchema = mediaType as OpenApiMediaTypeObject & {
@@ -147,9 +147,18 @@ export const getMediaTypeSchema = (
       return withItemSchema.itemSchema;
     }
   }
+  return mediaType.schema ?? undefined;
+};
+
+const getMediaTypeSchema = (
+  mediaType: OpenApiMediaTypeObject,
+  contentType: string,
+  context: ContextSpec,
+): OpenApiSchemaObject | OpenApiReferenceObject | undefined => {
+  const schema = getDeclaredMediaTypeSchema(mediaType, contentType);
   // A binary media type implies a Blob unless the schema specifies a type.
   if (hasZodComponents(context) && isBinaryContentType(contentType)) {
-    const resolved = resolveMediaSchema(mediaType.schema ?? true, context);
+    const resolved = resolveMediaSchema(schema ?? true, context);
     if (isUntypedMediaSchema(resolved)) {
       return { ...resolved, type: 'string', format: 'binary' };
     }
@@ -157,7 +166,7 @@ export const getMediaTypeSchema = (
       return resolved;
     }
   }
-  return mediaType.schema ?? undefined;
+  return schema;
 };
 
 function getResReqContentTypes({

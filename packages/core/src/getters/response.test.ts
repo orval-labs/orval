@@ -881,6 +881,34 @@ describe('getResponse', () => {
       });
     });
 
+    // Zod model output gives a binary media type a schema of its own.
+    it('records no schema for a binary media type that declares none', () => {
+      const content = {
+        'image/png': {},
+        'application/octet-stream': { schema: null },
+        'application/pdf': { schema: { type: 'string' } },
+      } as unknown as NonNullable<OpenApiResponseObject['content']>;
+      const { declaredSuccess } = getResponse({
+        responses: { '200': { description: 'ok', content } },
+        operationName: 'readX',
+        context: createTestContextSpec({
+          output: {
+            schemas: { path: './model', type: 'zod', splitByTags: false },
+          },
+        }),
+      });
+
+      expect(declaredSuccess?.mediaTypes).toEqual([
+        { status: '200', contentType: 'image/png', hasSchema: false },
+        {
+          status: '200',
+          contentType: 'application/octet-stream',
+          hasSchema: false,
+        },
+        { status: '200', contentType: 'application/pdf', hasSchema: true },
+      ]);
+    });
+
     it('takes an itemSchema as a schema, but not null', () => {
       const content = {
         'text/event-stream': { itemSchema: { type: 'object' } },
