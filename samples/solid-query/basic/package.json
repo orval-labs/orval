@@ -16,7 +16,7 @@
     "typescript": "~5.9.3",
     "vite": "catalog:",
     "vite-plus": "catalog:",
-    "vite-plugin-solid": "^2.11.10"
+    "vite-plugin-solid": "^2.11.17"
   },
   "dependencies": {
     "@tanstack/solid-query": "^5.90.21",
