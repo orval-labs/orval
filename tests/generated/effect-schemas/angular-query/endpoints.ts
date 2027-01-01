@@ -220,6 +220,15 @@ export const listPets = (
       ),
     );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -250,7 +259,7 @@ export const getListPetsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listPets>>> = ({
     signal,
-  }) => listPets(http, params, { signal, ...fetchOptions });
+  }) => listPets(http, params, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listPets>>,
@@ -314,6 +323,15 @@ export const createPet = (
     .post<PetOutput>(url, createPetBody)
     .pipe(map((data) => orvalParseStandardSchema(Pet, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -416,6 +434,15 @@ export const getPetStatus = (
     .get<PetStatusOutput>(url)
     .pipe(map((data) => orvalParseStandardSchema(PetStatus, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -450,7 +477,7 @@ export const getGetPetStatusQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getPetStatus>>> = ({
     signal,
-  }) => getPetStatus(http, petId, { signal, ...fetchOptions });
+  }) => getPetStatus(http, petId, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -518,6 +545,15 @@ export const getHealth = (
     .get<GetHealth200Output>(url)
     .pipe(map((data) => orvalParseStandardSchema(GetHealth200, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -547,7 +583,7 @@ export const getGetHealthQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getHealth>>> = ({
     signal,
-  }) => getHealth(http, { signal, ...fetchOptions });
+  }) => getHealth(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getHealth>>,
@@ -607,6 +643,15 @@ export const getLastError = (
     .get<ErrorOutput>(url)
     .pipe(map((data) => orvalParseStandardSchema(ErrorSchema, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -640,7 +685,7 @@ export const getGetLastErrorQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getLastError>>> = ({
     signal,
-  }) => getLastError(http, { signal, ...fetchOptions });
+  }) => getLastError(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getLastError>>,
@@ -700,6 +745,15 @@ export const getTree = (
     .get<TreeOutput>(url)
     .pipe(map((data) => orvalParseStandardSchema(Tree, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -729,7 +783,7 @@ export const getGetTreeQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getTree>>> = ({
     signal,
-  }) => getTree(http, { signal, ...fetchOptions });
+  }) => getTree(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getTree>>,

@@ -114,6 +114,15 @@ export const queryPets = (
     body: petFilter,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -223,6 +232,15 @@ export const queryPetReport = (
     body: petFilter,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -335,6 +353,15 @@ export const queryPetNames = (
   const url = `/pets/names`;
   const request$ = http.request('QUERY', url, { responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

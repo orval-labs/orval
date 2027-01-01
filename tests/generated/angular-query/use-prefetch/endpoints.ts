@@ -122,6 +122,15 @@ export const listPets = (
   const url = `/pets`;
   const request$ = http.get<Pets>(url, { params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -152,7 +161,7 @@ export const getListPetsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listPets>>> = ({
     signal,
-  }) => listPets(http, params, { signal, ...fetchOptions });
+  }) => listPets(http, params, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listPets>>,
@@ -245,6 +254,15 @@ export const createPets = (
   const url = `/pets`;
   const request$ = http.post<Pet>(url, createPetsBody, { params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -349,6 +367,15 @@ export const showPetById = (
   const url = `/pets/${petId}`;
   const request$ = http.get<Pet>(url);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -379,7 +406,7 @@ export const getShowPetByIdQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof showPetById>>> = ({
     signal,
-  }) => showPetById(http, petId, { signal, ...fetchOptions });
+  }) => showPetById(http, petId, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -473,6 +500,15 @@ export const deletePetById = (
   const url = `/pets/${petId}`;
   const request$ = http.delete<void>(url);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -578,6 +614,15 @@ export const healthCheck = (
   const url = `/health`;
   const request$ = http.get(url, { responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -607,7 +652,7 @@ export const getHealthCheckQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof healthCheck>>> = ({
     signal,
-  }) => healthCheck(http, { signal, ...fetchOptions });
+  }) => healthCheck(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof healthCheck>>,
@@ -692,6 +737,15 @@ export const showPetWithOwner = (
   const url = `/pets/${petId}/owner`;
   const request$ = http.get<PetWithTag>(url);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -727,7 +781,7 @@ export const getShowPetWithOwnerQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof showPetWithOwner>>
   > = ({ signal }) =>
-    showPetWithOwner(http, petId, { signal, ...fetchOptions });
+    showPetWithOwner(http, petId, { ...fetchOptions, signal });
 
   return {
     queryKey,

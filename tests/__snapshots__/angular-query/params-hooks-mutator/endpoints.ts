@@ -51,7 +51,6 @@ export const getSearchQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof search>>, TError, TData>
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -82,13 +81,11 @@ export function injectSearch<
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof search>>, TError, TData>
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof search>>, TError, TData>
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

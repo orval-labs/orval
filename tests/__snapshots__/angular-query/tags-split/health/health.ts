@@ -28,6 +28,15 @@ export const healthCheck = (
   const url = `/health`;
   const request$ = http.get(url, { responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -57,7 +66,7 @@ export const getHealthCheckQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof healthCheck>>> = ({
     signal,
-  }) => healthCheck(http, { signal, ...fetchOptions });
+  }) => healthCheck(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof healthCheck>>,

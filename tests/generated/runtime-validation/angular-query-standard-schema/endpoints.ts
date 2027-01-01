@@ -114,6 +114,15 @@ export const listItems = (
     .get<ItemOutput[]>(url)
     .pipe(map((data) => orvalParseStandardSchema(zod.array(Item), data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -143,7 +152,7 @@ export const getListItemsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, { signal, ...fetchOptions });
+  }) => listItems(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItems>>,
@@ -204,6 +213,15 @@ export const createItem = (
     .post<ItemOutput>(url, newItem)
     .pipe(map((data) => orvalParseStandardSchema(Item, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -305,6 +323,15 @@ export const getItem = (
     .get<ItemOutput>(url)
     .pipe(map((data) => orvalParseStandardSchema(Item, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -334,7 +361,7 @@ export const getGetItemQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getItem>>> = ({
     signal,
-  }) => getItem(http, { signal, ...fetchOptions });
+  }) => getItem(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getItem>>,

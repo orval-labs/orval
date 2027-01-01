@@ -163,6 +163,15 @@ export const listEvents = (
     )
     .pipe(map((data) => zod.array(Event).parse(data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -205,7 +214,7 @@ export const getListEventsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listEvents>>> = ({
     signal,
-  }) => listEvents(http, params, { signal, ...fetchOptions });
+  }) => listEvents(http, params, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -277,6 +286,15 @@ export const createEvent = (
     )
     .pipe(map((data) => Event.parse(data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -407,6 +425,15 @@ export const getReminder = (
     )
     .pipe(map((data) => Reminder.parse(data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -450,7 +477,7 @@ export const getGetReminderQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getReminder>>> = ({
     signal,
-  }) => getReminder(http, reminderId, { signal, ...fetchOptions });
+  }) => getReminder(http, reminderId, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -523,6 +550,15 @@ export const updateReminder = (
     serializeUpdateReminderRequest(reminder),
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

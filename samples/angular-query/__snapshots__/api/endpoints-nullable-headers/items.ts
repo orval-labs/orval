@@ -60,6 +60,15 @@ export const listItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -90,7 +99,7 @@ export const getListItemsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, headers, { signal, ...fetchOptions });
+  }) => listItems(http, headers, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItems>>,
@@ -188,7 +197,6 @@ export const getCreateItemMutationOptions = <
       CreateItemMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof forwardHeaders>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createItem>>,
@@ -236,7 +244,6 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
           CreateItemMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof forwardHeaders>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -245,7 +252,6 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
           CreateItemMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof forwardHeaders>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createItem>>,
@@ -303,7 +309,6 @@ export const getDeleteItemsMutationOptions = <
       DeleteItemsMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof forwardHeaders>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof deleteItems>>,
@@ -348,7 +353,6 @@ export const injectDeleteItems = <TError = unknown, TContext = unknown>(
           DeleteItemsMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof forwardHeaders>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -357,7 +361,6 @@ export const injectDeleteItems = <TError = unknown, TContext = unknown>(
           DeleteItemsMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof forwardHeaders>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof deleteItems>>,
@@ -407,6 +410,15 @@ export const listReviews = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -437,7 +449,7 @@ export const getListReviewsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listReviews>>> = ({
     signal,
-  }) => listReviews(http, headers, { signal, ...fetchOptions });
+  }) => listReviews(http, headers, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listReviews>>,

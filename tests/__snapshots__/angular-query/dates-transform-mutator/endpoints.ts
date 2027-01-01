@@ -198,7 +198,6 @@ export const getListEventsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -240,7 +239,6 @@ export function injectListEvents<
             TData
           >
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         query?: Partial<
@@ -250,7 +248,6 @@ export function injectListEvents<
             TData
           >
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -325,7 +322,6 @@ export const getCreateEventMutationOptions = <
       CreateEventMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createEvent>>,
@@ -370,7 +366,6 @@ export const injectCreateEvent = <TError = unknown, TContext = unknown>(
           CreateEventMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -379,7 +374,6 @@ export const injectCreateEvent = <TError = unknown, TContext = unknown>(
           CreateEventMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createEvent>>,
@@ -445,7 +439,6 @@ export const getGetReminderQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getReminder>>, TError, TData>
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -488,7 +481,6 @@ export function injectGetReminder<
             TData
           >
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         query?: Partial<
@@ -498,7 +490,6 @@ export function injectGetReminder<
             TData
           >
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -572,7 +563,6 @@ export const getUpdateReminderMutationOptions = <
       UpdateReminderMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof updateReminder>>,
@@ -620,7 +610,6 @@ export const injectUpdateReminder = <TError = unknown, TContext = unknown>(
           UpdateReminderMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -629,7 +618,6 @@ export const injectUpdateReminder = <TError = unknown, TContext = unknown>(
           UpdateReminderMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof updateReminder>>,

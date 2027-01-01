@@ -138,6 +138,15 @@ export const searchPets = (
   const url = `/v${version}/search`;
   const request$ = http.get<Pets>(url, { params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -173,7 +182,7 @@ export const getSearchPetsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof searchPets>>> = ({
     signal,
-  }) => searchPets(http, params, version, { signal, ...fetchOptions });
+  }) => searchPets(http, params, version, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -267,6 +276,15 @@ export const listPets = (
     headers: { Accept: 'application/json' },
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -302,7 +320,7 @@ export const getListPetsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listPets>>> = ({
     signal,
-  }) => listPets(http, params, version, { signal, ...fetchOptions });
+  }) => listPets(http, params, version, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -386,6 +404,15 @@ export const createPets = (
   const url = `/v${version}/pets`;
   const request$ = http.post<void>(url, createPetsBody);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -517,6 +544,15 @@ export const showPetById = (
     headers: { Accept: 'application/json' },
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -549,7 +585,7 @@ export const getShowPetByIdQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof showPetById>>> = ({
     signal,
-  }) => showPetById(http, petId, version, { signal, ...fetchOptions });
+  }) => showPetById(http, petId, version, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -641,6 +677,15 @@ export const deletePet = (
   const url = `/v${version}/pets/${petId}`;
   const request$ = http.delete<void>(url);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -773,6 +818,15 @@ export const updatePet = (
   const url = `/v${version}/pets/${petId}`;
   const request$ = http.put<Pet>(url, pet);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -909,6 +963,15 @@ export const patchPet = (
   const url = `/v${version}/pets/${petId}`;
   const request$ = http.patch<Pet>(url, patchPetBody);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1044,6 +1107,15 @@ export const showPetText = (
   const url = `/v${version}/pets/${petId}/text`;
   const request$ = http.get(url, { responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1076,7 +1148,7 @@ export const getShowPetTextQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof showPetText>>> = ({
     signal,
-  }) => showPetText(http, petId, version, { signal, ...fetchOptions });
+  }) => showPetText(http, petId, version, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -1169,6 +1241,15 @@ export const uploadFile = (
   const url = `/v${version}/pet/${petId}/uploadImage`;
   const request$ = http.post<void>(url, uploadFileBody);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1311,6 +1392,15 @@ export const uploadFormData = (
   const url = `/v${version}/pet/${petId}/uploadFormData`;
   const request$ = http.post<void>(url, formData);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1424,6 +1514,15 @@ export const downloadFile = (
   const url = `/v${version}/pet/${petId}/downloadImage`;
   const request$ = http.get(url, { responseType: 'blob' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1460,7 +1559,7 @@ export const getDownloadFileQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof downloadFile>>> = ({
     signal,
-  }) => downloadFile(http, petId, version, { signal, ...fetchOptions });
+  }) => downloadFile(http, petId, version, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -1554,6 +1653,15 @@ export const healthCheck = (
   const url = `/v${version}/health`;
   const request$ = http.get(url, { responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1584,7 +1692,7 @@ export const getHealthCheckQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof healthCheck>>> = ({
     signal,
-  }) => healthCheck(http, version, { signal, ...fetchOptions });
+  }) => healthCheck(http, version, { ...fetchOptions, signal });
 
   return {
     queryKey,

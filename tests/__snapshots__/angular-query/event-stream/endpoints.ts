@@ -29,6 +29,15 @@ export const streamEvents = (
   const url = `/events`;
   const request$ = http.get(url, { responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -43,6 +52,15 @@ export const getLatestEvent = (
   const url = `/events/latest`;
   const request$ = http.get(url, { responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -76,7 +94,7 @@ export const getGetLatestEventQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getLatestEvent>>> = ({
     signal,
-  }) => getLatestEvent(http, { signal, ...fetchOptions });
+  }) => getLatestEvent(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getLatestEvent>>,
@@ -134,6 +152,15 @@ export const saveLatestEvent = (
   const url = `/events/latest`;
   const request$ = http.post(url, undefined, { responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

@@ -148,6 +148,15 @@ export const report = (
     responseType: $responseType,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -225,7 +234,7 @@ export const getReportInfiniteQueryOptions = <
     report(
       http,
       { ...params, page: pageParam ?? params?.['page'] },
-      { signal, ...fetchOptions, accept: $accept },
+      { ...fetchOptions, accept: $accept, signal },
     );
 
   return { queryKey, queryFn, ...queryOptions } as CreateInfiniteQueryOptions<
@@ -400,7 +409,7 @@ export const getReportQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof report>>> = ({
     signal,
-  }) => report(http, params, { signal, ...fetchOptions, accept: $accept });
+  }) => report(http, params, { ...fetchOptions, accept: $accept, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof report>>,
@@ -529,6 +538,15 @@ export const createReport = (
     body: item,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -664,6 +682,15 @@ export const getExport = (
     responseType: $responseType,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -711,9 +738,9 @@ export const getGetExportQueryOptions = <
     signal,
   }) =>
     getExport(http, accept, headers, {
-      signal,
       ...fetchOptions,
       accept: $accept,
+      signal,
     });
 
   return {
@@ -878,6 +905,15 @@ export const getDeclared = (
     responseType: $responseType,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -924,7 +960,7 @@ export const getGetDeclaredQueryOptions = <
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getDeclared>>> = ({
     signal,
   }) =>
-    getDeclared(http, headers, { signal, ...fetchOptions, accept: $accept });
+    getDeclared(http, headers, { ...fetchOptions, accept: $accept, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getDeclared>>,
@@ -1081,6 +1117,15 @@ export const getDeclaredItem = (
     responseType: $responseType,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1141,9 +1186,9 @@ export const useGetDeclaredItemQueryOptions = <
     signal,
   }) =>
     getDeclaredItem(http, headers, {
-      signal,
       ...fetchOptions,
       accept: $accept,
+      signal,
     });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
@@ -1314,6 +1359,15 @@ export const getXml = (
     ).set('Accept', 'application/json'),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1344,7 +1398,7 @@ export const getGetXmlQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getXml>>> = ({
     signal,
-  }) => getXml(http, headers, { signal, ...fetchOptions });
+  }) => getXml(http, headers, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getXml>>,
@@ -1462,6 +1516,15 @@ export const getCsvFile = (
     responseType: $responseType,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1501,7 +1564,7 @@ export const getGetCsvFileQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getCsvFile>>> = ({
     signal,
-  }) => getCsvFile(http, { signal, ...fetchOptions, accept: $accept });
+  }) => getCsvFile(http, { ...fetchOptions, accept: $accept, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getCsvFile>>,
@@ -1627,6 +1690,15 @@ export const getNamedCsvFile = (
   const url = `/csv-file/${name}`;
   const request$ = http.get<Item>(url);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1661,7 +1733,7 @@ export const getGetNamedCsvFileQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getNamedCsvFile>>> = ({
     signal,
-  }) => getNamedCsvFile(http, name, { signal, ...fetchOptions });
+  }) => getNamedCsvFile(http, name, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -1805,6 +1877,15 @@ export const getVersions = (
     headers: { Accept: $accept },
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1852,7 +1933,7 @@ export const getGetVersionsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getVersions>>> = ({
     signal,
-  }) => getVersions(http, params, { signal, ...fetchOptions, accept: $accept });
+  }) => getVersions(http, params, { ...fetchOptions, accept: $accept, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getVersions>>,
@@ -1985,6 +2066,15 @@ export const getVendor = (
   const $accept = options?.accept ?? 'application/vnd.item+json';
   const request$ = http.get<Item>(url, { headers: { Accept: $accept } });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -2024,7 +2114,7 @@ export const getGetVendorQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getVendor>>> = ({
     signal,
-  }) => getVendor(http, { signal, ...fetchOptions, accept: $accept });
+  }) => getVendor(http, { ...fetchOptions, accept: $accept, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getVendor>>,
@@ -2154,6 +2244,15 @@ export const getNotes = (
     responseType: $responseType,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -2191,7 +2290,7 @@ export const getGetNotesQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getNotes>>> = ({
     signal,
-  }) => getNotes(http, { signal, ...fetchOptions, accept: $accept });
+  }) => getNotes(http, { ...fetchOptions, accept: $accept, signal });
 
   const customOptions = appendTenant({ queryKey, queryFn, ...queryOptions });
 
@@ -2345,6 +2444,15 @@ export const listItems = (
   const url = `/items`;
   const request$ = http.get<Item[]>(url);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -2374,7 +2482,7 @@ export const getListItemsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, { signal, ...fetchOptions });
+  }) => listItems(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItems>>,

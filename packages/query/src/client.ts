@@ -570,9 +570,9 @@ ${
   hasSignal
     ? `    if (options?.signal) {
       if (options.signal.aborted) {
-        return Promise.reject(
+        return globalThis.Promise.reject(
           options.signal.reason ??
-            new DOMException('The operation was aborted.', 'AbortError'),
+            new globalThis.DOMException('The operation was aborted.', 'AbortError'),
         );
       }
       return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));

@@ -148,7 +148,6 @@ export const getSearchPetsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof searchPets>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -186,7 +185,6 @@ export function injectSearchPets<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -196,7 +194,6 @@ export function injectSearchPets<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -242,7 +239,6 @@ export const getListPetsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listPets>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -280,7 +276,6 @@ export function injectListPets<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -290,7 +285,6 @@ export function injectListPets<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -337,7 +331,6 @@ export const getCreatePetsMutationOptions = <
       CreatePetsMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createPets>>,
@@ -383,7 +376,6 @@ export const injectCreatePets = <TError = ErrorType<Error>, TContext = unknown>(
           CreatePetsMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -392,7 +384,6 @@ export const injectCreatePets = <TError = ErrorType<Error>, TContext = unknown>(
           CreatePetsMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createPets>>,
@@ -433,7 +424,6 @@ export const getShowPetByIdQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof showPetById>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -476,7 +466,6 @@ export function injectShowPetById<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -486,7 +475,6 @@ export function injectShowPetById<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -527,7 +515,6 @@ export const getDeletePetMutationOptions = <
       DeletePetMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof deletePet>>,
@@ -573,7 +560,6 @@ export const injectDeletePet = <TError = ErrorType<Error>, TContext = unknown>(
           DeletePetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -582,7 +568,6 @@ export const injectDeletePet = <TError = ErrorType<Error>, TContext = unknown>(
           DeletePetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof deletePet>>,
@@ -630,7 +615,6 @@ export const getUpdatePetMutationOptions = <
       UpdatePetMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof updatePet>>,
@@ -676,7 +660,6 @@ export const injectUpdatePet = <TError = ErrorType<Error>, TContext = unknown>(
           UpdatePetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -685,7 +668,6 @@ export const injectUpdatePet = <TError = ErrorType<Error>, TContext = unknown>(
           UpdatePetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof updatePet>>,
@@ -733,7 +715,6 @@ export const getPatchPetMutationOptions = <
       PatchPetMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof patchPet>>,
@@ -779,7 +760,6 @@ export const injectPatchPet = <TError = ErrorType<Error>, TContext = unknown>(
           PatchPetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -788,7 +768,6 @@ export const injectPatchPet = <TError = ErrorType<Error>, TContext = unknown>(
           PatchPetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof patchPet>>,
@@ -829,7 +808,6 @@ export const getShowPetTextQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof showPetText>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -872,7 +850,6 @@ export function injectShowPetText<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -882,7 +859,6 @@ export function injectShowPetText<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -930,7 +906,6 @@ export const getUploadFileMutationOptions = <
       UploadFileMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof uploadFile>>,
@@ -982,7 +957,6 @@ export const injectUploadFile = <
           UploadFileMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -991,7 +965,6 @@ export const injectUploadFile = <
           UploadFileMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof uploadFile>>,
@@ -1046,7 +1019,6 @@ export const getUploadFormDataMutationOptions = <
       UploadFormDataMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof uploadFormData>>,
@@ -1101,7 +1073,6 @@ export const injectUploadFormData = <
           UploadFormDataMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1110,7 +1081,6 @@ export const injectUploadFormData = <
           UploadFormDataMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof uploadFormData>>,
@@ -1165,7 +1135,6 @@ export const getDownloadFileQueryOptions = <
         TData
       >
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -1211,7 +1180,6 @@ export function injectDownloadFile<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -1221,7 +1189,6 @@ export function injectDownloadFile<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -1260,7 +1227,6 @@ export const getHealthCheckQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -1297,7 +1263,6 @@ export function injectHealthCheck<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -1307,7 +1272,6 @@ export function injectHealthCheck<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

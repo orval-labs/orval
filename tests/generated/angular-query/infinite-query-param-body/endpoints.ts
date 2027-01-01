@@ -45,6 +45,15 @@ export const searchElements = (
   const url = `/elements/search`;
   const request$ = http.post<ElementPage>(url, elementFilter);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -97,7 +106,7 @@ export const getSearchElementsInfiniteQueryOptions = <
     searchElements(
       http,
       { ...elementFilter, offset: pageParam ?? elementFilter?.['offset'] },
-      { signal, ...fetchOptions },
+      { ...fetchOptions, signal },
     );
 
   return { queryKey, queryFn, ...queryOptions } as CreateInfiniteQueryOptions<
@@ -190,7 +199,7 @@ export const getSearchElementsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof searchElements>>> = ({
     signal,
-  }) => searchElements(http, elementFilter, { signal, ...fetchOptions });
+  }) => searchElements(http, elementFilter, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof searchElements>>,
@@ -254,6 +263,15 @@ export const searchGroupElements = (
   const url = `/groups/${groupId}/elements/search`;
   const request$ = http.post<ElementPage>(url, elementFilter);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -311,7 +329,7 @@ export const getSearchGroupElementsInfiniteQueryOptions = <
       http,
       groupId,
       { ...elementFilter, offset: pageParam ?? elementFilter?.['offset'] },
-      { signal, ...fetchOptions },
+      { ...fetchOptions, signal },
     );
 
   return {
@@ -396,6 +414,15 @@ export const searchTaggedElements = (
   const url = `/elements/search-tagged`;
   const request$ = http.post<ElementPage>(url, searchTaggedElementsBody);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -453,7 +480,7 @@ export const getSearchTaggedElementsInfiniteQueryOptions = <
         ...searchTaggedElementsBody,
         offset: pageParam ?? searchTaggedElementsBody?.['offset'],
       },
-      { signal, ...fetchOptions },
+      { ...fetchOptions, signal },
     );
 
   return { queryKey, queryFn, ...queryOptions } as CreateInfiniteQueryOptions<
@@ -534,6 +561,15 @@ export const exportElements = (
   const url = `/elements/export`;
   const request$ = http.post<ElementPage>(url, exportRequest);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

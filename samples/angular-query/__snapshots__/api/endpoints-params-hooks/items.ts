@@ -42,6 +42,15 @@ export const listItems = (
   const url = `/items`;
   const request$ = http.get<ItemsResponse>(url, { params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -72,7 +81,7 @@ export const getListItemsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, params, { signal, ...fetchOptions });
+  }) => listItems(http, params, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItems>>,
@@ -139,6 +148,15 @@ export const listItemsSerialized = (
   const url = `/items/serialized`;
   const request$ = http.get<ItemsResponse>(url, { params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -177,7 +195,7 @@ export const getListItemsSerializedQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listItemsSerialized>>
   > = ({ signal }) =>
-    listItemsSerialized(http, params, { signal, ...fetchOptions });
+    listItemsSerialized(http, params, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItemsSerialized>>,
@@ -242,6 +260,15 @@ export const listItemsFilteredAndSerialized = (
   const url = `/items/filtered-and-serialized`;
   const request$ = http.get<ItemsResponse>(url, { params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -283,7 +310,7 @@ export const getListItemsFilteredAndSerializedQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listItemsFilteredAndSerialized>>
   > = ({ signal }) =>
-    listItemsFilteredAndSerialized(http, params, { signal, ...fetchOptions });
+    listItemsFilteredAndSerialized(http, params, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItemsFilteredAndSerialized>>,
@@ -379,7 +406,6 @@ export const getListItemsWithMutatorQueryOptions = <
         TData
       >
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -419,7 +445,6 @@ export function injectListItemsWithMutator<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -429,7 +454,6 @@ export function injectListItemsWithMutator<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

@@ -168,6 +168,15 @@ export const listEvents = (
     .get<Event[]>(url, { params: httpParams })
     .pipe(map((data) => deserializeListEventsResponse(data as Event[])));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -214,7 +223,7 @@ export const getListEventsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listEvents>>> = ({
     signal,
-  }) => listEvents(http, params, { signal, ...fetchOptions });
+  }) => listEvents(http, params, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -283,6 +292,15 @@ export const createEvent = (
     .post<Event>(url, serializeCreateEventRequest(event))
     .pipe(map((data) => deserializeCreateEventResponse(data as Event)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -416,6 +434,15 @@ export const getReminder = (
     .get<Reminder>(url)
     .pipe(map((data) => deserializeGetReminderResponse(data as Reminder)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -467,7 +494,7 @@ export const getGetReminderQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getReminder>>> = ({
     signal,
-  }) => getReminder(http, reminderId, { signal, ...fetchOptions });
+  }) => getReminder(http, reminderId, { ...fetchOptions, signal });
 
   return {
     queryKey,
@@ -540,6 +567,15 @@ export const updateReminder = (
     serializeUpdateReminderRequest(reminder),
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

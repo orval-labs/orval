@@ -26,6 +26,15 @@ export const readText = (
   const url = `/text`;
   const request$ = http.get(url, { responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -55,7 +64,7 @@ export const getReadTextQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof readText>>> = ({
     signal,
-  }) => readText(http, { signal, ...fetchOptions });
+  }) => readText(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof readText>>,
@@ -113,6 +122,15 @@ export const readImage = (
   const url = `/image`;
   const request$ = http.get(url, { responseType: 'blob' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -142,7 +160,7 @@ export const getReadImageQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof readImage>>> = ({
     signal,
-  }) => readImage(http, { signal, ...fetchOptions });
+  }) => readImage(http, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof readImage>>,
@@ -204,6 +222,15 @@ export const readTexts = (
     responseType: 'text',
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -241,7 +268,7 @@ export const getReadTextsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof readTexts>>> = ({
     signal,
-  }) => readTexts(http, { signal, ...fetchOptions, accept: $accept });
+  }) => readTexts(http, { ...fetchOptions, accept: $accept, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof readTexts>>,

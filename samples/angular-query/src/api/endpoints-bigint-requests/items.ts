@@ -234,6 +234,15 @@ export const listItems = (
   const url = `/items`;
   const request$ = http.get<string[]>(url, { params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -264,7 +273,7 @@ export const getListItemsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, params, { signal, ...fetchOptions });
+  }) => listItems(http, params, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItems>>,
@@ -336,6 +345,15 @@ export const createItem = (
     { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -445,6 +463,15 @@ export const queryItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -554,6 +581,15 @@ export const deleteItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -689,6 +725,15 @@ export const replaceItem = (
     },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -813,6 +858,15 @@ export const patchLatestItem = (
     },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -948,6 +1002,15 @@ export const searchItems = (
     },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1068,6 +1131,15 @@ export const exportItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1194,6 +1266,15 @@ export const importItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1335,6 +1416,15 @@ export const searchTypedItems = (
     },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1474,6 +1564,15 @@ export const exportTypedItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1603,6 +1702,15 @@ export const searchItemsByDay = (
     { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1729,6 +1837,15 @@ export const searchItemsByInstant = (
     { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1848,6 +1965,15 @@ export const searchScheduledItems = (
     { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1972,6 +2098,15 @@ export const listItemsSerialized = (
   const url = `/items/serialized`;
   const request$ = http.get<string[]>(url, { params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return globalThis.Promise.reject(
+        options.signal.reason ??
+          new globalThis.DOMException(
+            'The operation was aborted.',
+            'AbortError',
+          ),
+      );
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -2010,7 +2145,7 @@ export const getListItemsSerializedQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listItemsSerialized>>
   > = ({ signal }) =>
-    listItemsSerialized(http, params, { signal, ...fetchOptions });
+    listItemsSerialized(http, params, { ...fetchOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItemsSerialized>>,
@@ -2100,7 +2235,6 @@ export const getCreateItemWithMutatorMutationOptions = <
       CreateItemWithMutatorMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof bigintJsonBody>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createItemWithMutator>>,
@@ -2151,7 +2285,6 @@ export const injectCreateItemWithMutator = <
           CreateItemWithMutatorMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof bigintJsonBody>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -2160,7 +2293,6 @@ export const injectCreateItemWithMutator = <
           CreateItemWithMutatorMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof bigintJsonBody>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createItemWithMutator>>,
