@@ -123,39 +123,43 @@ function aliasCollidingMutators(
       }
     }
 
-    const assignedBySource = new Map<string, string>();
-    const taken = new Set<string>();
-    const seenSources = new Set<string>();
-    const collidingSources: Array<{ source: string; bindingName: string }> = [];
+    const ownerByBinding = new Map<string, string>();
+    const assignedByKey = new Map<string, string>();
+    const colliding = new Map<
+      string,
+      { source: string; bindingName: string }
+    >();
 
     for (const { source, bindingName } of slots) {
-      if (seenSources.has(source)) continue;
-      seenSources.add(source);
-      if (!taken.has(bindingName)) {
-        assignedBySource.set(source, bindingName);
-        taken.add(bindingName);
-      } else {
-        collidingSources.push({ source, bindingName });
+      const slotKey = `${source}\0${bindingName}`;
+      const owner = ownerByBinding.get(bindingName);
+      if (owner === undefined) {
+        ownerByBinding.set(bindingName, source);
+        assignedByKey.set(slotKey, bindingName);
+      } else if (owner === source) {
+        assignedByKey.set(slotKey, bindingName);
+      } else if (!colliding.has(slotKey)) {
+        colliding.set(slotKey, { source, bindingName });
       }
     }
 
-    if (collidingSources.length === 0) continue;
+    if (colliding.size === 0) continue;
 
     // Seed generated operation names only when selecting replacement aliases
     // so non-colliding mutator names stay untouched.
-    const aliasTaken = new Set(taken);
+    const aliasTaken = new Set(ownerByBinding.keys());
     for (const operation of operations) {
       if (operation.operationName) aliasTaken.add(operation.operationName);
     }
 
-    for (const { source, bindingName } of collidingSources) {
+    for (const [slotKey, { bindingName }] of colliding) {
       const uniqueName = getUniqueName(bindingName, aliasTaken);
-      assignedBySource.set(source, uniqueName);
+      assignedByKey.set(slotKey, uniqueName);
       aliasTaken.add(uniqueName);
     }
 
     for (const { verbOption, slot, mutator, source, bindingName } of slots) {
-      const assignedName = assignedBySource.get(source);
+      const assignedName = assignedByKey.get(`${source}\0${bindingName}`);
       if (!assignedName || assignedName === bindingName) continue;
       verbOption[slot] = mutator.localAlias
         ? { ...mutator, localAlias: assignedName }
@@ -561,8 +565,8 @@ export async function getApiBuilder({
     const allVerbOptions = resolvedPathEntries.flatMap(
       ({ verbsOptions }) => verbsOptions,
     );
-    await resolveVerbOptions?.(allVerbOptions, output, context);
     aliasCollidingMutators(allVerbOptions, output);
+    await resolveVerbOptions?.(allVerbOptions, output, context);
   }
 
   const helperOptions = resolvedPathEntries.flatMap(({ verbsOptions }) =>

@@ -344,11 +344,7 @@ export const builder =
     output?: NormalizedOutputOptions;
   } = {}) =>
   () => {
-    const queryMutatorResolver = createQueryClientMutatorResolver(
-      queryOptions
-        ? normalizeQueryOptions(queryOptions, process.cwd())
-        : undefined,
-    );
+    const queryMutatorResolver = createQueryClientMutatorResolver(queryOptions);
     const client: ClientBuilder = (verbOptions, options, outputClient) => {
       if (
         options.override.useNamedParameters &&

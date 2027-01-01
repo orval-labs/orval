@@ -2482,6 +2482,239 @@ describe('generateSpec - per-operation mutators', () => {
     }
   });
 
+  it('allocates distinct aliases across request mutators and query mutators (#5154)', async () => {
+    const workspace = await createTempWorkspace();
+    try {
+      await outputFile(
+        path.join(workspace, 'm/a.ts'),
+        `export const customA = (url: string) => Promise.resolve(url);`,
+      );
+      await outputFile(
+        path.join(workspace, 'm/b.ts'),
+        `export const customA = (url: string) => Promise.resolve(url);`,
+      );
+      await outputFile(
+        path.join(workspace, 'm/c.ts'),
+        `export const customA = <T>(opts: T) => opts;`,
+      );
+      const querySpec: OpenApiDocument = {
+        openapi: '3.0.3',
+        info: { title: 'Cross-Pass Mutators', version: '1.0.0' },
+        paths: {
+          '/a': {
+            get: {
+              operationId: 'getA',
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+          '/b': {
+            get: {
+              operationId: 'getB',
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+          '/c': {
+            get: {
+              operationId: 'getC',
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: querySpec },
+          output: {
+            target: './endpoints.ts',
+            client: 'react-query',
+            override: {
+              operations: {
+                getA: {
+                  mutator: { path: './m/a.ts', name: 'customA' },
+                },
+                getB: {
+                  mutator: { path: './m/b.ts', name: 'customA' },
+                },
+                getC: {
+                  query: {
+                    queryOptions: { path: './m/c.ts', name: 'customA' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      await generateSpec(workspace, options);
+      const generated = await fs.promises.readFile(
+        path.join(workspace, 'endpoints.ts'),
+        'utf8',
+      );
+
+      expect(generated).toContain(`import { customA } from './m/a';`);
+      expect(generated).toContain(
+        `import { customA as customA2 } from './m/b';`,
+      );
+      expect(generated).toContain(
+        `import { customA as customA3 } from './m/c';`,
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('reserves repeated default-export source bindings before checking collisions (#5154)', async () => {
+    const workspace = await createTempWorkspace();
+    try {
+      await outputFile(
+        path.join(workspace, 'm/a.ts'),
+        `export default (value: unknown, _http?: unknown) => value;`,
+      );
+      await outputFile(
+        path.join(workspace, 'm/b.ts'),
+        `export default (value: unknown) => value;`,
+      );
+      const defaultSpec: OpenApiDocument = {
+        openapi: '3.0.3',
+        info: { title: 'Default Source Collisions', version: '1.0.0' },
+        paths: {
+          '/a': {
+            get: {
+              operationId: 'foo',
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+          '/b': {
+            get: {
+              operationId: 'bar',
+              parameters: [
+                {
+                  name: 'q',
+                  in: 'query',
+                  schema: { type: 'string' },
+                },
+              ],
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+          '/c': {
+            get: {
+              operationId: 'baz',
+              parameters: [
+                {
+                  name: 'q',
+                  in: 'query',
+                  schema: { type: 'string' },
+                },
+              ],
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: defaultSpec },
+          output: {
+            target: './endpoints.ts',
+            client: 'angular',
+            override: {
+              operations: {
+                foo: {
+                  mutator: './m/a.ts',
+                },
+                bar: {
+                  paramsFilter: './m/a.ts',
+                },
+                baz: {
+                  paramsFilter: './m/b.ts',
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      await generateSpec(workspace, options);
+      const generated = await fs.promises.readFile(
+        path.join(workspace, 'endpoints.ts'),
+        'utf8',
+      );
+
+      expect(generated).toContain(`import fooMutator from './m/a';`);
+      expect(generated).toContain(`import paramsFilterMutator from './m/a';`);
+      expect(generated).toContain(`import paramsFilterMutator2 from './m/b';`);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('emits a shared default helper once across paramsFilter and queryOptions (#5154)', async () => {
+    const workspace = await createTempWorkspace();
+    try {
+      await outputFile(
+        path.join(workspace, 'identity.ts'),
+        `export default <T>(value: T): T => value;`,
+      );
+      const sharedSpec: OpenApiDocument = {
+        openapi: '3.0.3',
+        info: { title: 'Shared Default Helper', version: '1.0.0' },
+        paths: {
+          '/items': {
+            get: {
+              operationId: 'listItems',
+              parameters: [
+                {
+                  name: 'q',
+                  in: 'query',
+                  schema: { type: 'string' },
+                },
+              ],
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: sharedSpec },
+          output: {
+            target: './endpoints.ts',
+            client: 'angular-query',
+            httpClient: 'angular',
+            override: {
+              operations: {
+                listItems: {
+                  paramsFilter: './identity.ts',
+                  query: {
+                    queryOptions: './identity.ts',
+                  },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      await generateSpec(workspace, options);
+      const generated = await fs.promises.readFile(
+        path.join(workspace, 'endpoints.ts'),
+        'utf8',
+      );
+      const matches = generated.match(
+        /import paramsFilterMutator from '\.\/identity';/g,
+      );
+
+      expect(matches).toHaveLength(1);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   it.each(['axios', 'axios-functions', 'angular'] as const)(
     'uses the selected mutator for %s when the fetch runtime style is shared',
     async (client) => {

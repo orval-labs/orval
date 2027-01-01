@@ -8,9 +8,11 @@ import {
   groupBy,
   mergeDeep,
   type NormalizedOutputOptions,
-  type NormalizedQueryOptions,
   OutputMode,
+  type QueryOptions,
 } from '@orval/core';
+
+import { normalizeQueryOptions } from './utils';
 
 export interface ResolvedQueryMutators {
   queryKey?: GeneratorMutator;
@@ -41,9 +43,7 @@ const getMutatorSource = (mutator: GeneratorMutator) =>
 const getOperationCacheKey = (verbOption: GeneratorVerbOptions) =>
   `${verbOption.verb}::${verbOption.pathRoute}::${verbOption.operationName}`;
 
-export function createQueryClientMutatorResolver(
-  normalizedQueryOptions?: Partial<NormalizedQueryOptions>,
-) {
+export function createQueryClientMutatorResolver(queryOptions?: QueryOptions) {
   const resolvedByOperation = new Map<string, ResolvedQueryMutators>();
 
   const resolveVerbOptions = async (
@@ -53,6 +53,10 @@ export function createQueryClientMutatorResolver(
   ): Promise<void> => {
     resolvedByOperation.clear();
     if (!output.target) return;
+
+    const normalizedQueryOptions = queryOptions
+      ? normalizeQueryOptions(queryOptions, context.workspace)
+      : undefined;
 
     const isSingleFile =
       output.mode === OutputMode.SINGLE || output.mode === OutputMode.SPLIT;
@@ -70,7 +74,7 @@ export function createQueryClientMutatorResolver(
       }> = [];
 
       const existingSources = new Map<string, string>();
-      const taken = new Set<string>();
+      const ownerByBinding = new Map<string, string>();
 
       for (const verbOption of operations) {
         for (const slot of EXISTING_MUTATOR_SLOTS) {
@@ -78,9 +82,11 @@ export function createQueryClientMutatorResolver(
           if (!existing) continue;
           const source = getMutatorSource(existing);
           const binding = existing.localAlias ?? existing.name;
-          if (!existingSources.has(source) && !taken.has(binding)) {
+          if (!existingSources.has(source)) {
             existingSources.set(source, binding);
-            taken.add(binding);
+          }
+          if (!ownerByBinding.has(binding)) {
+            ownerByBinding.set(binding, source);
           }
         }
 
@@ -129,16 +135,17 @@ export function createQueryClientMutatorResolver(
       for (const { source, bindingName } of pending) {
         if (seenSources.has(source)) continue;
         seenSources.add(source);
-        if (!taken.has(bindingName)) {
+        const owner = ownerByBinding.get(bindingName);
+        if (owner === undefined) {
           assignedBySource.set(source, bindingName);
-          taken.add(bindingName);
+          ownerByBinding.set(bindingName, source);
         } else {
           collidingSources.push({ source, bindingName });
         }
       }
 
       if (collidingSources.length > 0) {
-        const aliasTaken = new Set(taken);
+        const aliasTaken = new Set(ownerByBinding.keys());
         for (const operation of operations) {
           if (operation.operationName) aliasTaken.add(operation.operationName);
         }

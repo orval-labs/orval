@@ -94,6 +94,8 @@ interface GenerateMutatorImportsOptions {
   mutators: GeneratorMutator[];
   implementation?: string;
   oneMore?: boolean;
+  emittedValueImports?: Set<string>;
+  emittedTypeImports?: Set<string>;
 }
 
 /**
@@ -117,12 +119,12 @@ export function generateMutatorImports({
   mutators,
   implementation,
   oneMore,
+  emittedValueImports = new Set<string>(),
+  emittedTypeImports = new Set<string>(),
 }: GenerateMutatorImportsOptions) {
   const usedMutators = implementation
     ? filterUsedMutators(mutators, implementation)
     : mutators;
-  const emittedValueImports = new Set<string>();
-  const emittedTypeImports = new Set<string>();
   let imports = '';
   for (const mutator of usedMutators) {
     // Relative mutator paths are written relative to the output root, so in

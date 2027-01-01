@@ -205,6 +205,24 @@ describe('generateTargetMutatorImports', () => {
       ),
     ).toBe("import { zodParams } from '../mutators/zodParams';\n");
   });
+
+  it('deduplicates a shared default import across clientMutators and optional mutators (#5154)', () => {
+    const sharedDefault = {
+      ...makeMutator('paramsFilterMutator'),
+      path: './identity',
+      default: true,
+    };
+
+    expect(
+      generateTargetMutatorImports(
+        {
+          clientMutators: [sharedDefault],
+          paramsFilter: [sharedDefault],
+        },
+        'export const listPets = (params: unknown) => paramsFilterMutator(params);',
+      ),
+    ).toBe("import paramsFilterMutator from './identity';\n");
+  });
 });
 
 describe('rebaseRelativeImportPaths', () => {
