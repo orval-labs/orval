@@ -7,7 +7,9 @@
 import { Schema as S } from 'effect';
 
 export const QueryPetsQueryParams = S.Struct({
-  limit: S.optional(S.Number),
+  limit: S.optional(
+    S.Number.check(S.makeFilter(Number.isInteger, { expected: 'an integer' })),
+  ),
 });
 
 export const QueryPetsBody = S.Struct({
@@ -15,7 +17,9 @@ export const QueryPetsBody = S.Struct({
 });
 
 export const QueryPetsResponseItem = S.Struct({
-  id: S.Number,
+  id: S.Number.check(
+    S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+  ),
   name: S.optional(S.String),
 });
 export const QueryPetsResponse = S.Array(QueryPetsResponseItem);
@@ -25,6 +29,8 @@ export const QueryPetReportBody = S.Struct({
 });
 
 export const QueryPetReportResponse = S.Struct({
-  id: S.Number,
+  id: S.Number.check(
+    S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+  ),
   name: S.optional(S.String),
 });

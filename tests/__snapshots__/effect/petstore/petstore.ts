@@ -27,13 +27,19 @@ export const ListPetsHeader = S.Struct({
 
 export const ListPetsResponseItem = S.Union([
   S.Struct({
-    cuteness: S.Number,
+    cuteness: S.Number.check(
+      S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+    ),
     breed: S.Literals(['Labradoodle']),
   })
     .pipe(
       S.fieldsAssign(
         S.Struct({
-          barksPerMinute: S.optional(S.Number),
+          barksPerMinute: S.optional(
+            S.Number.check(
+              S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+            ),
+          ),
           type: S.Literals(['dog']),
         }).fields,
       ),
@@ -42,7 +48,9 @@ export const ListPetsResponseItem = S.Union([
       S.fieldsAssign(
         S.Struct({
           '@id': S.optional(S.String),
-          id: S.Number,
+          id: S.Number.check(
+            S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+          ),
           name: S.String,
           tag: S.optional(S.String),
           email: S.optional(
@@ -56,13 +64,19 @@ export const ListPetsResponseItem = S.Union([
       ),
     ),
   S.Struct({
-    length: S.Number,
+    length: S.Number.check(
+      S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+    ),
     breed: S.Literals(['Dachshund']),
   })
     .pipe(
       S.fieldsAssign(
         S.Struct({
-          barksPerMinute: S.optional(S.Number),
+          barksPerMinute: S.optional(
+            S.Number.check(
+              S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+            ),
+          ),
           type: S.Literals(['dog']),
         }).fields,
       ),
@@ -71,7 +85,9 @@ export const ListPetsResponseItem = S.Union([
       S.fieldsAssign(
         S.Struct({
           '@id': S.optional(S.String),
-          id: S.Number,
+          id: S.Number.check(
+            S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+          ),
           name: S.String,
           tag: S.optional(S.String),
           email: S.optional(
@@ -85,13 +101,19 @@ export const ListPetsResponseItem = S.Union([
       ),
     ),
   S.Struct({
-    petsRequested: S.optional(S.Number),
+    petsRequested: S.optional(
+      S.Number.check(
+        S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+      ),
+    ),
     type: S.Literals(['cat']),
   }).pipe(
     S.fieldsAssign(
       S.Struct({
         '@id': S.optional(S.String),
-        id: S.Number,
+        id: S.Number.check(
+          S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+        ),
         name: S.String,
         tag: S.optional(S.String),
         email: S.optional(
@@ -133,13 +155,19 @@ export const CreatePetsBody = S.Struct({
 
 export const CreatePetsResponse = S.Union([
   S.Struct({
-    cuteness: S.Number,
+    cuteness: S.Number.check(
+      S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+    ),
     breed: S.Literals(['Labradoodle']),
   })
     .pipe(
       S.fieldsAssign(
         S.Struct({
-          barksPerMinute: S.optional(S.Number),
+          barksPerMinute: S.optional(
+            S.Number.check(
+              S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+            ),
+          ),
           type: S.Literals(['dog']),
         }).fields,
       ),
@@ -148,7 +176,9 @@ export const CreatePetsResponse = S.Union([
       S.fieldsAssign(
         S.Struct({
           '@id': S.optional(S.String),
-          id: S.Number,
+          id: S.Number.check(
+            S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+          ),
           name: S.String,
           tag: S.optional(S.String),
           email: S.optional(
@@ -162,13 +192,19 @@ export const CreatePetsResponse = S.Union([
       ),
     ),
   S.Struct({
-    length: S.Number,
+    length: S.Number.check(
+      S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+    ),
     breed: S.Literals(['Dachshund']),
   })
     .pipe(
       S.fieldsAssign(
         S.Struct({
-          barksPerMinute: S.optional(S.Number),
+          barksPerMinute: S.optional(
+            S.Number.check(
+              S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+            ),
+          ),
           type: S.Literals(['dog']),
         }).fields,
       ),
@@ -177,7 +213,9 @@ export const CreatePetsResponse = S.Union([
       S.fieldsAssign(
         S.Struct({
           '@id': S.optional(S.String),
-          id: S.Number,
+          id: S.Number.check(
+            S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+          ),
           name: S.String,
           tag: S.optional(S.String),
           email: S.optional(
@@ -191,13 +229,19 @@ export const CreatePetsResponse = S.Union([
       ),
     ),
   S.Struct({
-    petsRequested: S.optional(S.Number),
+    petsRequested: S.optional(
+      S.Number.check(
+        S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+      ),
+    ),
     type: S.Literals(['cat']),
   }).pipe(
     S.fieldsAssign(
       S.Struct({
         '@id': S.optional(S.String),
-        id: S.Number,
+        id: S.Number.check(
+          S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+        ),
         name: S.String,
         tag: S.optional(S.String),
         email: S.optional(
@@ -221,13 +265,19 @@ export const ShowPetByIdParams = S.Struct({
 
 export const ShowPetByIdResponse = S.Union([
   S.Struct({
-    cuteness: S.Number,
+    cuteness: S.Number.check(
+      S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+    ),
     breed: S.Literals(['Labradoodle']),
   })
     .pipe(
       S.fieldsAssign(
         S.Struct({
-          barksPerMinute: S.optional(S.Number),
+          barksPerMinute: S.optional(
+            S.Number.check(
+              S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+            ),
+          ),
           type: S.Literals(['dog']),
         }).fields,
       ),
@@ -236,7 +286,9 @@ export const ShowPetByIdResponse = S.Union([
       S.fieldsAssign(
         S.Struct({
           '@id': S.optional(S.String),
-          id: S.Number,
+          id: S.Number.check(
+            S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+          ),
           name: S.String,
           tag: S.optional(S.String),
           email: S.optional(
@@ -250,13 +302,19 @@ export const ShowPetByIdResponse = S.Union([
       ),
     ),
   S.Struct({
-    length: S.Number,
+    length: S.Number.check(
+      S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+    ),
     breed: S.Literals(['Dachshund']),
   })
     .pipe(
       S.fieldsAssign(
         S.Struct({
-          barksPerMinute: S.optional(S.Number),
+          barksPerMinute: S.optional(
+            S.Number.check(
+              S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+            ),
+          ),
           type: S.Literals(['dog']),
         }).fields,
       ),
@@ -265,7 +323,9 @@ export const ShowPetByIdResponse = S.Union([
       S.fieldsAssign(
         S.Struct({
           '@id': S.optional(S.String),
-          id: S.Number,
+          id: S.Number.check(
+            S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+          ),
           name: S.String,
           tag: S.optional(S.String),
           email: S.optional(
@@ -279,13 +339,19 @@ export const ShowPetByIdResponse = S.Union([
       ),
     ),
   S.Struct({
-    petsRequested: S.optional(S.Number),
+    petsRequested: S.optional(
+      S.Number.check(
+        S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+      ),
+    ),
     type: S.Literals(['cat']),
   }).pipe(
     S.fieldsAssign(
       S.Struct({
         '@id': S.optional(S.String),
-        id: S.Number,
+        id: S.Number.check(
+          S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+        ),
         name: S.String,
         tag: S.optional(S.String),
         email: S.optional(
@@ -319,13 +385,19 @@ export const ShowPetWithOwnerResponse = S.Struct({
   pet: S.Union([
     S.Union([
       S.Struct({
-        cuteness: S.Number,
+        cuteness: S.Number.check(
+          S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+        ),
         breed: S.Literals(['Labradoodle']),
       })
         .pipe(
           S.fieldsAssign(
             S.Struct({
-              barksPerMinute: S.optional(S.Number),
+              barksPerMinute: S.optional(
+                S.Number.check(
+                  S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+                ),
+              ),
               type: S.Literals(['dog']),
             }).fields,
           ),
@@ -334,7 +406,9 @@ export const ShowPetWithOwnerResponse = S.Struct({
           S.fieldsAssign(
             S.Struct({
               '@id': S.optional(S.String),
-              id: S.Number,
+              id: S.Number.check(
+                S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+              ),
               name: S.String,
               tag: S.optional(S.String),
               email: S.optional(
@@ -348,13 +422,19 @@ export const ShowPetWithOwnerResponse = S.Struct({
           ),
         ),
       S.Struct({
-        length: S.Number,
+        length: S.Number.check(
+          S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+        ),
         breed: S.Literals(['Dachshund']),
       })
         .pipe(
           S.fieldsAssign(
             S.Struct({
-              barksPerMinute: S.optional(S.Number),
+              barksPerMinute: S.optional(
+                S.Number.check(
+                  S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+                ),
+              ),
               type: S.Literals(['dog']),
             }).fields,
           ),
@@ -363,7 +443,9 @@ export const ShowPetWithOwnerResponse = S.Struct({
           S.fieldsAssign(
             S.Struct({
               '@id': S.optional(S.String),
-              id: S.Number,
+              id: S.Number.check(
+                S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+              ),
               name: S.String,
               tag: S.optional(S.String),
               email: S.optional(
@@ -377,13 +459,19 @@ export const ShowPetWithOwnerResponse = S.Struct({
           ),
         ),
       S.Struct({
-        petsRequested: S.optional(S.Number),
+        petsRequested: S.optional(
+          S.Number.check(
+            S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+          ),
+        ),
         type: S.Literals(['cat']),
       }).pipe(
         S.fieldsAssign(
           S.Struct({
             '@id': S.optional(S.String),
-            id: S.Number,
+            id: S.Number.check(
+              S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+            ),
             name: S.String,
             tag: S.optional(S.String),
             email: S.optional(

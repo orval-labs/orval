@@ -28,7 +28,11 @@ export const CreatePetsBody = S.Union([
     ),
   ),
   S.Struct({
-    id: S.optional(S.Number),
+    id: S.optional(
+      S.Number.check(
+        S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+      ),
+    ),
     name: S.optional(S.String),
     tag: S.optional(S.String),
   }).pipe(
@@ -66,7 +70,11 @@ export const CreatePetsResponse = S.Union([
     ),
   ),
   S.Struct({
-    id: S.optional(S.Number),
+    id: S.optional(
+      S.Number.check(
+        S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+      ),
+    ),
     name: S.optional(S.String),
     tag: S.optional(S.String),
   }).pipe(
