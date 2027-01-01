@@ -614,6 +614,26 @@ describe('getQueryArgumentsRequestType - fetcher support', () => {
     );
     expect(result).toBe('request?: SecondParameter<typeof customFetch>');
   });
+
+  it('should omit unused request option for two-argument Angular mutators', () => {
+    const mutator = {
+      name: 'angularMutator',
+      hasSecondArg: true,
+      mutatorFn: [],
+      hasThirdArg: false,
+      isHook: false,
+      bodyTypeName: undefined,
+      path: '/path/to/mutator.ts',
+      default: false,
+      hasErrorType: false,
+      errorTypeName: '',
+    };
+    const result = getQueryArgumentsRequestType(
+      OutputHttpClient.ANGULAR,
+      mutator,
+    );
+    expect(result).toBe('');
+  });
 });
 
 describe('getHookOptions - fetcher support', () => {
@@ -745,7 +765,7 @@ describe('getQueryOptions - fetcher support', () => {
       hasSignal: true,
       httpClient: OutputHttpClient.ANGULAR,
     });
-    expect(result).toBe('{ signal, ...fetchOptions }');
+    expect(result).toBe('{ ...fetchOptions, signal }');
   });
 
   it('should append fetcherFn with exactOptionalPropertyTypes for fetch when useRuntimeFetcher is true', () => {

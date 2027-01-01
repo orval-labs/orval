@@ -569,6 +569,12 @@ export const generateAngularHttpRequestFunction = (
 ${
   hasSignal
     ? `    if (options?.signal) {
+      if (options.signal.aborted) {
+        return Promise.reject(
+          options.signal.reason ??
+            new DOMException('The operation was aborted.', 'AbortError'),
+        );
+      }
       return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
     }
 `
@@ -947,6 +953,10 @@ export const getQueryArgumentsRequestType = (
       : requestType;
   }
 
+  if (mutator.hasSecondArg && httpClient === OutputHttpClient.ANGULAR) {
+    return '';
+  }
+
   if (mutator.hasSecondArg && !mutator.isHook) {
     return `request?: ${omitLocked(`SecondParameter<typeof ${mutator.name}>`)}`;
   }
@@ -1012,11 +1022,12 @@ export const getQueryOptions = ({
         : `${options}${fetcherArg}`;
     }
 
-    return `{ ${
-      isExactOptionalPropertyTypes
-        ? `...(${signalVar} ? { ${signalProp} } : {})`
-        : signalProp
-    }, ...${options}${extraOptions} }${fetcherArg}`;
+    const signalSpread = isExactOptionalPropertyTypes
+      ? `...(${signalVar} ? { ${signalProp} } : {})`
+      : signalProp;
+    return httpClient === OutputHttpClient.ANGULAR
+      ? `{ ...${options}${extraOptions}, ${signalSpread} }${fetcherArg}`
+      : `{ ${signalSpread}, ...${options}${extraOptions} }${fetcherArg}`;
   }
 
   // For Angular mutators with hasSecondArg, pass http through options parameter

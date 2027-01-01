@@ -906,7 +906,7 @@ describe('angular-query output for several media types (#4930)', () => {
       "http.request('GET', url, { headers: { Accept: $accept }, responseType: $responseType })",
     );
     expect(implementation).toContain(
-      'report(http, { signal, ...fetchOptions, accept: $accept })',
+      'report(http, { ...fetchOptions, accept: $accept, signal })',
     );
     expect(implementation).toContain('const $accept = options?.accept;');
     expect(implementation).toContain('getReportQueryKey($accept)');
@@ -1040,7 +1040,7 @@ describe('angular-query output for several media types (#4930)', () => {
       );
       expect(implementation).toContain('getReportQueryKey($accept)');
       expect(implementation).toContain(
-        '{ signal, ...fetchOptions, accept: $accept }',
+        '{ ...fetchOptions, accept: $accept, signal }',
       );
     });
 
@@ -1324,7 +1324,9 @@ describe('angular-query output for several media types (#4930)', () => {
     it('does not shadow an operation or a mutator', async () => {
       const operation = await generateWithMutator('appendTenant', '$accept');
       expect(operation).toContain('const $accept2 = options?.accept;');
-      expect(operation).toContain('...fetchOptions, accept: $accept2 }');
+      expect(operation).toContain(
+        '...fetchOptions, accept: $accept2, signal }',
+      );
       expect(operation).toContain('$accept2?: ReportAccept) => {');
 
       const mutator = await generateWithMutator('$queries');
