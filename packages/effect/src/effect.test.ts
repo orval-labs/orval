@@ -78,8 +78,33 @@ describe('primitives', () => {
     expect(gen({ type: 'number' }).effect).toBe('S.Number');
   });
 
-  it('emits S.Number for type: integer', () => {
-    expect(gen({ type: 'integer' }).effect).toBe('S.Number');
+  it('emits an integer check for type: integer', () => {
+    expect(gen({ type: 'integer' }).effect).toBe(
+      "S.Number.pipe(S.filter(Number.isInteger, { description: 'an integer' }))",
+    );
+    expect(genV4({ type: 'integer' }).effect).toBe(
+      "S.Number.check(S.makeFilter(Number.isInteger, { expected: 'an integer' }))",
+    );
+  });
+
+  it.each([3, 4] as const)('rejects a fraction on Effect %s', (version) => {
+    const decoderOf = (schema: OpenApiSchemaObject) => {
+      const { effect, consts } = gen(schema, { isEffectV4: version === 4 });
+      const code = `${consts}\nconst decoded = ${effect}`;
+      return version === 4
+        ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+        : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
+    };
+    const integer = decoderOf({ type: 'integer', minimum: 1 });
+    const nullable = decoderOf({ type: ['integer', 'null'] });
+    const number = decoderOf({ type: ['integer', 'number'] });
+
+    expect(integer(2)).toBe(2);
+    expect(() => integer(1.5)).toThrow();
+    expect(() => integer(0)).toThrow();
+    expect(nullable(null)).toBeNull();
+    expect(() => nullable(1.5)).toThrow();
+    expect(number(1.5)).toBe(1.5);
   });
 
   it('emits S.Boolean for type: boolean', () => {
@@ -292,7 +317,7 @@ describe('composites', () => {
     });
     expect(effect).toContain('S.Struct({');
     expect(effect).toContain('"name": S.String');
-    expect(effect).toContain('"age": S.optional(S.Number)');
+    expect(effect).toContain('"age": S.optional(S.Number.pipe(');
   });
 
   it('emits S.Record for additionalProperties', () => {

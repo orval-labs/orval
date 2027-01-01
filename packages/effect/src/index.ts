@@ -1473,11 +1473,7 @@ export const generateEffectValidationSchemaDefinition = (
         // A closed object without properties has no fields to declare. An empty
         // struct accepts any value but `null` and `undefined`.
         functions.push([type, type === 'object' ? {} : undefined]);
-        if (
-          type === 'number' &&
-          isSchemasOutput(context) &&
-          isInteger(schema)
-        ) {
+        if (type === 'number' && isInteger(schema)) {
           functions.push(['integer', undefined]);
         }
 
