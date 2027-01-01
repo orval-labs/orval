@@ -4669,3 +4669,58 @@ describe.each([
     });
   },
 );
+
+describe('getResReqTypes ($ref request body with readOnly properties)', () => {
+  const plain: OpenApiSchemaObject = {
+    type: 'object',
+    properties: { name: { type: 'string' } },
+  };
+
+  const getFlag = (content: Record<string, OpenApiSchemaObject>) => {
+    const context = extendContext({
+      spec: {
+        components: {
+          requestBodies: {
+            PetBody: {
+              content: Object.fromEntries(
+                Object.entries(content).map(([contentType, schema]) => [
+                  contentType,
+                  { schema },
+                ]),
+              ),
+            },
+          },
+        },
+      },
+    });
+
+    const [result] = getResReqTypes(
+      [['requestBody', { $ref: '#/components/requestBodies/PetBody' }]],
+      'CreatePet',
+      context,
+    );
+
+    return result.hasReadonlyProps;
+  };
+
+  it.each([
+    'application/json',
+    'multipart/form-data',
+    'application/x-www-form-urlencoded',
+  ])('flags a %s body', (contentType) => {
+    expect(getFlag({ [contentType]: schemaWithReadOnly })).toBe(true);
+  });
+
+  it('flags a readOnly property of a later media type', () => {
+    expect(
+      getFlag({
+        'application/json': plain,
+        'application/xml': schemaWithReadOnly,
+      }),
+    ).toBe(true);
+  });
+
+  it('does not flag a body without readOnly properties', () => {
+    expect(getFlag({ 'application/json': plain })).toBe(false);
+  });
+});

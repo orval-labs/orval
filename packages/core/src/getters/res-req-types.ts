@@ -248,6 +248,12 @@ function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
   );
 }
 
+/** Whether the schema has a `readOnly` property, at any depth. */
+const hasReadonlySchemaProps = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  context: ContextSpec,
+) => schema !== undefined && resolveValue({ schema, context }).hasReadonlyProps;
+
 export function getResReqTypes(
   responsesOrRequests: [
     string,
@@ -331,6 +337,14 @@ export function getResReqTypes(
           additionalRepresentations.length > 0
             ? { additionalRepresentations }
             : {};
+        // The named type covers every representation, so any of them counts.
+        const hasReadonlyProps = representations.some(
+          ({ contentType, mediaType }) =>
+            hasReadonlySchemaProps(
+              getMediaTypeSchema(mediaType, contentType, context),
+              context,
+            ),
+        );
 
         const isFormData = isFormDataContentType(contentType);
         const isFormUrlEncoded = isFormUrlEncodedContentType(contentType);
@@ -347,7 +361,7 @@ export function getResReqTypes(
               type: inlineBlob ? 'Blob' : 'unknown',
               isEnum: false,
               isRef: !inlineBlob,
-              hasReadonlyProps: false,
+              hasReadonlyProps: !inlineBlob && hasReadonlyProps,
               dependencies: inlineBlob ? [] : [name],
               originalSchema: getMediaTypeSchema(
                 mediaType,
@@ -414,7 +428,7 @@ export function getResReqTypes(
             schemas: [],
             type: 'unknown',
             isEnum: false,
-            hasReadonlyProps: false,
+            hasReadonlyProps,
             dependencies: [name],
             ...getFormCode(name, formData, formUrlEncoded),
             formatTypeError: formatTypeIssues.errors[0],
