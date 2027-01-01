@@ -25,13 +25,20 @@ export const getBaseMediaType = (contentType: string): string =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
 /**
+ * The `;`-separated segments of a media type. A `;` inside a quoted parameter
+ * value, where `\` escapes the next character, does not separate.
+ */
+const mediaTypeSegments = /(?:[^;"]|"(?:\\.|[^"\\])*"?)+/g;
+
+/**
  * Whether two media types are the same: the type/subtype name is
  * case-insensitive (RFC 9110 §8.3.1), so `Application/JSON` matches
  * `application/json`, but parameter values keep their case.
  */
 export const isSameMediaType = (a: string, b: string): boolean => {
   const normalize = (contentType: string) => {
-    const [base, ...parameters] = contentType.split(';');
+    const [base = '', ...parameters] =
+      contentType.match(mediaTypeSegments) ?? [];
     // Parameter names are case-insensitive too and their order does
     // not matter; values keep their case.
     const normalized = parameters

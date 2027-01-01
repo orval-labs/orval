@@ -96,6 +96,27 @@ describe('isSameMediaType', () => {
       isSameMediaType('application/json', 'application/problem+json'),
     ).toBe(false);
   });
+
+  it('does not split parameters inside quoted values', () => {
+    expect(
+      isSameMediaType(
+        'application/json; profile="Foo;Bar"',
+        'application/json; profile="Foo;bar"',
+      ),
+    ).toBe(false);
+    expect(
+      isSameMediaType(
+        String.raw`application/json; profile="a\";Bar"`,
+        String.raw`application/json; profile="a\";bar"`,
+      ),
+    ).toBe(false);
+    expect(
+      isSameMediaType(
+        'application/json; Profile="Foo;Bar"; charset=utf-8',
+        'application/json; charset=utf-8; profile="Foo;Bar"',
+      ),
+    ).toBe(true);
+  });
 });
 
 describe('isBinaryContentType', () => {
