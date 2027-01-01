@@ -1441,11 +1441,13 @@ const getSchemaContentKey = (node: unknown): string =>
   });
 
 // Whether a schema is sure to accept a value. It is not for a keyword that this
-// does not check, nor for a key that strict mode can reject.
+// does not check, nor for a key that strict mode can reject. Zod also checks the
+// defaults of the properties that the value leaves out.
 const surelyAccepts = (
   value: unknown,
   schema: OpenApiNonBooleanSchemaObject | undefined,
   context: ContextSpec,
+  applied: readonly string[] = [],
 ): boolean => {
   if (!schema || Array.isArray(value)) return false;
   const { default: _default, ...own } = schema;
@@ -1461,20 +1463,43 @@ const surelyAccepts = (
     [type].flat().includes('object') &&
     acceptsEnumValues(others, [value]) &&
     (required as string[]).every((key) => Object.hasOwn(value, key)) &&
-    Object.entries(value).every(
-      ([key, entry]) =>
-        Object.hasOwn(properties, key) &&
-        surelyAccepts(
-          entry,
-          resolveDefaultSchema(
-            (properties as Record<string, unknown>)[key],
-            context,
-          ),
-          context,
-        ),
+    Object.keys(value).every((key) => Object.hasOwn(properties, key)) &&
+    Object.entries(properties as Record<string, unknown>).every(
+      ([key, property]) => {
+        const resolved = resolveDefaultSchema(property, context);
+        if (Object.hasOwn(value, key)) {
+          return surelyAccepts(value[key], resolved, context, applied);
+        }
+        if (resolved?.default === undefined) return true;
+        const contentKey = getSchemaContentKey(property);
+        return (
+          !applied.includes(contentKey) &&
+          surelyAccepts(resolved.default, resolved, context, [
+            ...applied,
+            contentKey,
+          ])
+        );
+      },
     )
   );
 };
+
+// Whether a union can parse the members after the one that accepts a value, as
+// `zod.xor` does for a `oneOf`. Assumes so for a nested union, of which the
+// members are read as those of the outer one.
+const canParseAllMembers = (
+  { oneOf, anyOf }: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+  isZodV4: boolean,
+): boolean =>
+  isZodV4 &&
+  !!context.output.override.zod.generateXor &&
+  supportsZodXor(context.output.packageJson) &&
+  (oneOf !== undefined ||
+    (anyOf ?? []).some((member) => {
+      const resolved = resolveDefaultSchema(member, context);
+      return !!(resolved?.oneOf ?? resolved?.anyOf);
+    }));
 
 /**
  * Whether parsing the default of a schema applies that same default again, so
@@ -1485,6 +1510,7 @@ const isEndlessDefault = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
   name: string,
   context: ContextSpec,
+  isZodV4: boolean,
 ): boolean => {
   const start: unknown = resolveDefaultSchema(schema, context)?.default;
   // Only an object or a filled array can lead to another default.
@@ -1513,10 +1539,8 @@ const isEndlessDefault = (
     for (const { raw, resolved } of members) {
       if (!canBeUnionMember(value, resolved, name, context)) continue;
       if (reachesStart(value, raw)) return true;
-      // A union stops at the first member that accepts the value, but
-      // `zod.xor` parses all of them.
       if (
-        !context.output.override.zod.generateXor &&
+        !canParseAllMembers(own, context, isZodV4) &&
         surelyAccepts(value, resolved, context)
       ) {
         break;
@@ -1755,8 +1779,9 @@ const skipsDefaultParsing = (
   schema: OpenApiSchemaObject & { default?: unknown },
   name: string,
   context: ContextSpec,
+  isZodV4: boolean,
 ): boolean =>
-  isEndlessDefault(schema, name, context) &&
+  isEndlessDefault(schema, name, context, isZodV4) &&
   !hasEncodedValue(schema.default, schema, name, context) &&
   !(isFilledDefault(schema.default) && findCustomFormatType(schema, context));
 
@@ -2425,7 +2450,12 @@ export const generateZodValidationSchemaDefinition = (
         );
       // Zod 4 defaults take output values; wire values must pass through
       // transforms and acquire the reusable component's output brand.
-      const skipsParsing = skipsDefaultParsing(siblingSchema, name, context);
+      const skipsParsing = skipsDefaultParsing(
+        siblingSchema,
+        name,
+        context,
+        isZodV4,
+      );
       const defaultFn =
         isZodV4 &&
         !skipsParsing &&
@@ -3417,7 +3447,8 @@ export const generateZodValidationSchemaDefinition = (
   // would skip the key renaming or the formats' conversion and not
   // type-check; `.prefault()` feeds the value through them as input
   // instead. Zod v3 `.default()` already behaves that way.
-  const skipsParsing = hasDefault && skipsDefaultParsing(schema, name, context);
+  const skipsParsing =
+    hasDefault && skipsDefaultParsing(schema, name, context, isZodV4);
   const isWireDefault =
     hasDefault &&
     !skipsParsing &&

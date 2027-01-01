@@ -70,6 +70,7 @@ const generate = (
   components = schemas,
   client?: OutputClient,
   namingConvention = {},
+  packageJson?: object,
 ) => {
   const override = {
     namingConvention,
@@ -88,7 +89,7 @@ const generate = (
       override,
       context: {
         override,
-        ...(client && { output: { client } }),
+        ...((client ?? packageJson) && { output: { client, packageJson } }),
         spec: {
           paths: {
             '/save': {
@@ -1019,7 +1020,53 @@ describe.each([
       for (const schema of await load('Tree', true, rejects)) {
         expect(schema.safeParse({}).data).toEqual({ child: { name: 'a' } });
       }
+
+      // It rejects the default of its own property.
+      const invalid = object({
+        size: { type: 'number', minimum: 1, default: 0 },
+      });
+      const rejectsOwn = components([invalid, ref('Tree')], {});
+      for (const schema of await load('Tree', true, rejectsOwn)) {
+        expect(schema.safeParse({}).data).toEqual({ child: {} });
+      }
     });
+
+    it.each(['anyOf', 'oneOf', 'nested'])(
+      'parses the default of a union with `generateXor`, %s',
+      async (keyword) => {
+        const sized = object({ page_size: { type: 'number', default: 1 } });
+        const members = [sized, ref('Tree')];
+        const child =
+          keyword === 'nested'
+            ? { anyOf: [{ oneOf: members }] }
+            : { [keyword]: members };
+        const components = {
+          Tree: object({ child: { ...child, default: {} } }),
+        } as unknown as typeof schemas;
+
+        // Zod 4 parses this default because of the key to rename.
+        const { request } = await generate(
+          'Tree',
+          { ...options, generateXor: true },
+          true,
+          components,
+          undefined,
+          { properties: 'camelCase' },
+          { dependencies: { zod: '4.2.0' } },
+        );
+
+        const parses =
+          options.version === 3
+            ? '.default(saveBodyChildDefault)'
+            : 'prefault(';
+        // `zod.xor` also parses the recursive member, which never ends.
+        if (options.version === 4 && keyword !== 'anyOf') {
+          expect(request).not.toContain(parses);
+        } else {
+          expect(request).toContain(parses);
+        }
+      },
+    );
 
     it('sets a new value on each parse', async () => {
       if (options.version !== 3) return;
