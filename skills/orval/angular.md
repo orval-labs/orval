@@ -129,7 +129,7 @@ Key v8 `override.angular` options:
 
 ## TanStack Query errors (`angular-query`)
 
-Without a custom `mutator`, `TError` and the `*QueryError` and `*MutationError` aliases are `HttpErrorResponse` with a typed `error`: `string | null` for a `responseType: 'text'` request, `Blob | null` for `'blob'`, otherwise `ErrorSchema | null`, or `unknown` without an error schema. Read the status from `error.status` and the body from `error.error`. A `status` check does not validate the body: a network failure gives `0` with a `TypeError` or `ProgressEvent`, and a non-2xx body that is not JSON is a string.
+Without a custom `mutator`, `TError` and the `*QueryError` and `*MutationError` aliases are `HttpErrorResponse` with a typed `error`: `string | null` for a `responseType: 'text'` request, `Blob | null` for `'blob'`, otherwise `ErrorSchema | null`, or `unknown` without an error schema. Read the status from `error.status` and the body from `error.error`. A `status` check does not validate the body: a network failure gives `0` with the thrown error (usually a `TypeError`) or a `ProgressEvent`, and with `responseType: 'json'` a non-2xx body that is not JSON is a string.
 
 ## Angular Custom Mutator with `HttpClient`
 

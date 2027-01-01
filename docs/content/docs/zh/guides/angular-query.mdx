@@ -210,7 +210,7 @@ export type ShowPetByIdQueryError = $HttpErrorResponseWithBody<Error>;
 export type ShowPetTextQueryError = $HttpErrorResponseWithBody<string>;
 ```
 
-响应体类型取决于请求的 `responseType`。对 `'text'` 或 `'blob'` 请求，即使错误响应体是 JSON，`HttpClient` 也不会解析它，因此类型是 `string` 或 `Blob`。其他情况下是操作的错误 schema，没有错误 schema 时为 `unknown`。如果调用方可以选择媒体类型，则为这些类型的联合。`instanceof HttpErrorResponse` 判断会保留响应体类型。
+响应体类型取决于请求的 `responseType`。对 `'text'` 或 `'blob'` 请求，即使错误响应体是 JSON，`HttpClient` 也不会解析它，因此类型是 `string` 或 `Blob`。其他情况下是操作的错误 schema，没有错误 schema 时为 `unknown`。当 hook 能通过 `options.accept` 或 `Accept` 请求头参数传递调用方选择的媒体类型时，则为这些类型的联合；否则取决于默认媒体类型。`instanceof HttpErrorResponse` 判断会保留响应体类型。
 
 ```ts
 @Component({
@@ -227,9 +227,9 @@ export class PetComponent {
 
 Orval 不会在运行时校验响应体，检查 `status` 也不能代替校验：
 
-- 网络失败时 `status` 为 `0`，`error` 是 `fetch` 抛出的 `TypeError`；使用 XHR 后端时是 `ProgressEvent`。
-- 不是 JSON 的非 2xx 响应体以字符串返回。
-- 2xx 响应的 JSON 无效时请求会失败，`error` 是 `SyntaxError`（fetch 后端）或 `{ error, text }`（XHR 后端）。
+- 网络失败时 `status` 为 `0`，`error` 是 `fetch` 抛出的错误，通常是 `TypeError`；使用 XHR 后端时是 `ProgressEvent`。
+- `responseType: 'json'` 时，不是 JSON 的非 2xx 响应体以字符串返回。
+- `responseType: 'json'` 时，2xx 响应的 JSON 无效会使请求失败，`error` 是 `SyntaxError`（fetch 后端）或 `{ error, text }`（XHR 后端）。
 - Angular 会将 `false`、`0` 或 `''` 响应体转为 `null`。
 
 启用 [`runtimeValidation`](#zod-运行时校验) 后，未通过校验的响应会以校验错误拒绝请求。

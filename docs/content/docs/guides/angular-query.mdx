@@ -243,7 +243,7 @@ export type ShowPetByIdQueryError = $HttpErrorResponseWithBody<Error>;
 export type ShowPetTextQueryError = $HttpErrorResponseWithBody<string>;
 ```
 
-The body type follows the `responseType` of the request. `HttpClient` does not parse the error body of a `'text'` or `'blob'` request, even when it is JSON, so that body is a `string` or a `Blob`. Otherwise it is the error schema of the operation, or `unknown` without one. When the caller can choose the media type, it is the union of these. An `instanceof HttpErrorResponse` check keeps the body type.
+The body type follows the `responseType` of the request. `HttpClient` does not parse the error body of a `'text'` or `'blob'` request, even when it is JSON, so that body is a `string` or a `Blob`. Otherwise it is the error schema of the operation, or `unknown` without one. When the hook can pass on a media type from the caller, through `options.accept` or an `Accept` header parameter, it is the union of these. Otherwise it follows the default media type. An `instanceof HttpErrorResponse` check keeps the body type.
 
 ```ts
 @Component({
@@ -260,9 +260,9 @@ export class PetComponent {
 
 Orval does not check the body at runtime, and a `status` check does not validate it either:
 
-- On a network failure `status` is `0`, and `error` is the `TypeError` that `fetch` threw, or a `ProgressEvent` with the XHR backend.
-- A non-2xx body that is not JSON arrives as a string.
-- A 2xx response with invalid JSON rejects with `error` set to a `SyntaxError` (fetch backend) or `{ error, text }` (XHR backend).
+- On a network failure `status` is `0`, and `error` is what `fetch` threw, usually a `TypeError`, or a `ProgressEvent` with the XHR backend.
+- With `responseType: 'json'`, a non-2xx body that is not JSON arrives as a string.
+- With `responseType: 'json'`, a 2xx response with invalid JSON rejects with `error` set to a `SyntaxError` (fetch backend) or `{ error, text }` (XHR backend).
 - Angular turns a `false`, `0` or `''` body into `null`.
 
 With [`runtimeValidation`](#zod-runtime-validation), a response that fails validation rejects with the validation error instead.
