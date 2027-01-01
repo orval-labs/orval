@@ -40,11 +40,14 @@ Orval 会生成使用 Angular 原生 `HttpClient` 的可注入查询函数：
 export const showPetById = (
   http: HttpClient,
   petId: string,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
   const url = `/pets/${petId}`;
-  const request$ = http.get<Pet>(url);
+  const request$ = http.get<Pet>(url, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -59,7 +62,10 @@ export const getShowPetByIdQueryKey = (petId?: string) =>
 // 可注入查询函数
 export function injectShowPetById<TData = Pet, TError = unknown>(
   petId: string | (() => string),
-  options?: { query?: Partial<CreateQueryOptions<Pet, TError, TData>> },
+  options?: {
+    query?: Partial<CreateQueryOptions<Pet, TError, TData>>;
+    http?: HttpClientOptions;
+  },
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
   const query = injectQuery(() => {
@@ -93,6 +99,98 @@ export class PetDetailComponent {
   createPet = injectCreatePets(() => ({ mutation: { retry: this.retries() } }));
 }
 ```
+
+## 请求选项
+
+每个生成的函数都通过 `http` 接收 Angular `HttpClient` 的选项：
+
+```ts
+pets = injectListPets({ limit: 10 }, () => ({
+  http: {
+    headers: { 'X-Request-Id': this.requestId() },
+    timeout: 5000,
+    withCredentials: true,
+  },
+}));
+```
+
+该类型包含所用 Angular 版本的全部 `HttpClient` 选项，但不包含由生成代码设置的 `observe` 和 `responseType`。它也没有 `signal`，因为 TanStack Query 会传入自己的 signal。如果直接调用请求函数并传入已经中止的 signal，函数会 reject，且不发送请求。
+
+`http` 不属于 query key。如果其中的请求头或参数会改变响应，请同时设置 `query.queryKey`。
+
+在配置中使用 [`override.requestOptions`](/zh/docs/reference/configuration/output#requestoptions) 设置默认值，使用 `override.lockedRequestOptions` 设置调用方无法更改的选项：
+
+```ts title="orval.config.ts"
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'angular-query',
+      httpClient: 'angular',
+      override: {
+        requestOptions: { timeout: 5000 },
+        lockedRequestOptions: { withCredentials: true },
+      },
+    },
+  },
+});
+```
+
+`requestOptions` 的优先级最低，其次是 `http`，最高的是 `lockedRequestOptions`。对于相同的 `requestOptions`，`angular` client 会发送相同的请求：
+
+- `http.params` 覆盖查询参数，查询参数覆盖静态 `params`。同时带有查询参数和 `accept` 选项的 operation 会忽略静态 `params`。
+- `http.headers` 覆盖请求头参数，并替换全部静态 `headers`。
+- 锁定的 `headers` 替换同名请求头，并保留其他请求头。
+- 配置无法包含 `HttpContext` 实例，因此请在 `http` 中传入 `context`。
+
+<Callout type="warn">
+  在 9.0.0 之前，该选项是 `fetch?: RequestInit`，请求只使用其中的 `signal`。请将 `fetch` 替换为 `http`。静态 `requestOptions` 和 `lockedRequestOptions` 以前不起作用，现在会生效，因此请检查配置中设置的内容。
+</Callout>
+
+### 自定义 mutator
+
+[`mutator`](/zh/docs/reference/configuration/output#mutator) 接收请求配置和 `HttpClient`。只有声明了第三个参数时，它才会接收单次调用的选项：
+
+```ts title="custom-client.ts"
+import type { HttpClient } from '@angular/common/http';
+import { lastValueFrom } from 'rxjs';
+
+interface RequestConfig {
+  url: string;
+  method: string;
+  params?: Record<
+    string,
+    string | number | boolean | (string | number | boolean)[]
+  >;
+  data?: unknown;
+  headers?: Record<string, string | string[]>;
+  signal?: AbortSignal;
+}
+
+export const customClient = <T>(
+  { url, method, params, data, headers }: RequestConfig,
+  http?: HttpClient,
+  options?: { timeout?: number; withCredentials?: boolean },
+): Promise<T> => {
+  if (!http) throw new Error('HttpClient is required.');
+  return lastValueFrom(
+    http.request<T>(method, url, { params, body: data, headers, ...options }),
+  );
+};
+```
+
+此时，生成的函数接收 `request` 而不是 `http`，其类型与该参数一致：
+
+```ts
+pets = injectListPets({ limit: 10 }, { request: { timeout: 5000 } });
+```
+
+`requestOptions` 和 `lockedRequestOptions` 也会传入第三个参数。带有两个参数的 mutator 不会收到这些选项，对应的函数也没有 `request` 选项。
+
+<Callout type="warn">
+  在 9.0.0 之前，使用两个参数的 mutator 时，函数带有一个不起作用的 `request?: HttpClient` 选项。请从调用中移除它。带有三个参数的 mutator 以前收不到第三个参数。现在，其导出的请求函数在 `http` 和 `signal` 之间接收 `options`。
+</Callout>
 
 ## 响应媒体类型
 
@@ -157,12 +255,12 @@ export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>
       { data: CreatePetsBody },
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
   const mutationKey = ['createPets'];
   const mutationFn = async (props: { data: CreatePetsBody }) => {
-    return createPets(http, props.data, options?.fetch);
+    return createPets(http, props.data, options?.http);
   };
 
   return { mutationKey, mutationFn, ...options?.mutation };
@@ -171,8 +269,8 @@ export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>
 // 可注入 mutation 函数
 export const injectCreatePets = <TError = Error, TContext = unknown>(
   options?:
-    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
-    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
+    | { mutation?: CreateMutationOptions<...>; http?: HttpClientOptions }
+    | (() => { mutation?: CreateMutationOptions<...>; http?: HttpClientOptions }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);

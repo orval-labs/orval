@@ -4503,7 +4503,7 @@ getUser(user.id); // OK
 
 使用 `angular` client 时，对象形式也会为生成的 `httpResource` 函数设置默认值。这些函数只使用 Angular `HttpResourceRequest` 中存在的键，参见 [Request headers 和 HttpContext](/zh/docs/guides/angular#request-headers-和-httpcontext)。
 
-使用 [`mutator`](#mutator) 时，对象形式的 `requestOptions` 会作为 mutator options 参数的默认值（大多数 client（如 `axios`）为第二个参数；`angular` client 为第三个参数，因为其第二个参数是 `HttpClient`），并与调用方传入的 `options` 合并（调用方的值优先）：
+使用 [`mutator`](#mutator) 时，对象形式的 `requestOptions` 会作为 mutator options 参数的默认值（大多数 client（如 `axios`）为第二个参数；`angular` 和 `angular-query` client 为第三个参数，因为其第二个参数是 `HttpClient`），并与调用方传入的 `options` 合并（调用方的值优先）：
 
 ```ts
 // 生成的代码
@@ -4529,7 +4529,7 @@ export const customInstance = <T>(
   }).then(({ data }) => data);
 ```
 
-生成函数的 `options` 参数类型为 `SecondParameter<typeof customInstance>`（`angular` client 为 `ThirdParameter<typeof customInstance>`），`requestOptions` 中的值必须符合该类型。
+生成函数的 `options` 参数类型为 `SecondParameter<typeof customInstance>`（`angular` 和 `angular-query` client 为 `ThirdParameter<typeof customInstance>`），`requestOptions` 中的值必须符合该类型。
 
 ### jsDoc.filter
 

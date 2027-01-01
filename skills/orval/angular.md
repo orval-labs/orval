@@ -52,8 +52,8 @@ export function injectShowPetById<TData = Pet, TError = unknown>(
 
 export const injectCreatePets = <TError = Error, TContext = unknown>(
   options?:
-    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
-    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
+    | { mutation?: CreateMutationOptions<...>; http?: HttpClientOptions }
+    | (() => { mutation?: CreateMutationOptions<...>; http?: HttpClientOptions }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
@@ -81,6 +81,8 @@ export class PetDetailComponent {
   });
 }
 ```
+
+Pass the options of one request under `http`, for example `injectListPets(params, { http: { timeout: 5000, headers: { 'X-Request-Id': id } } })`. The type is that of Angular's `HttpClient` without `observe` and `responseType`, and without `signal`, which TanStack Query supplies. `http` is not part of the query key. From lowest to highest precedence: `override.requestOptions`, `http`, `override.lockedRequestOptions`. `http.headers` replace all static `headers`.
 
 An operation with several success media types requests the first declared JSON media type by default, or the first declared media type when none is JSON. Pass `accept` in the options to pick another one whose runtime value matches its schema type, for example `injectReport(() => ({ accept: 'text/plain' }))` for an operation `report` without parameters. Parameters come before the options. Each media type has its own cache entry. Operations with a custom mutator do not take `accept`, and neither do operations with only one such type, such as JSON plus XML with an object schema.
 
@@ -171,3 +173,5 @@ export const customAngularClient = <Result>(
 
 export default customAngularClient;
 ```
+
+With `angular-query`, a third argument receives the options of one call. The functions then take them as `request`, typed from that argument, and `override.requestOptions` and `override.lockedRequestOptions` go into it too. A mutator with two arguments gets no options, and its functions have no `request` option.
