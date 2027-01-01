@@ -1,0 +1,245 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import {
+  dynamicImport,
+  type FetchOptions,
+  type OpenApiDocument,
+  type OutputOptions,
+  type OverrideOutput,
+} from '@orval/core';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vite-plus/test';
+
+import { typeCheck } from '../../core/src/test-utils/typescript';
+import { generateSpec } from './generate-spec';
+import { normalizeOptions } from './utils/options';
+
+const pet = {
+  type: 'object',
+  required: ['name'],
+  properties: { name: { type: 'string' } },
+};
+const spec = {
+  openapi: '3.1.0',
+  info: { title: 'Demo', version: '0.0.0' },
+  paths: {
+    '/pet': {
+      get: {
+        operationId: 'getPet',
+        responses: {
+          200: {
+            description: 'A pet.',
+            content: { 'application/json': { schema: pet } },
+          },
+        },
+      },
+    },
+    '/events': {
+      get: {
+        operationId: 'watchPets',
+        responses: {
+          200: {
+            description: 'Events.',
+            content: { 'text/event-stream': { schema: pet } },
+          },
+        },
+      },
+    },
+  },
+} as unknown as OpenApiDocument;
+
+const apiFetch = `(input, init) => {
+  const headers = new Headers(init?.headers);
+  headers.set('Authorization', 'Bearer token');
+  return fetch(input, { ...init, headers });
+};
+`;
+
+let workspace: string;
+
+beforeEach(async () => {
+  workspace = await mkdtemp(
+    path.resolve(import.meta.dirname, '../../../tests/.orval-client-fetch-'),
+  );
+  await writeFile(
+    path.join(workspace, 'api-fetch.ts'),
+    `export const apiFetch: typeof fetch = ${apiFetch}export default apiFetch;\n`,
+  );
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await rm(workspace, { recursive: true, force: true });
+});
+
+const generate = async (
+  fetch: FetchOptions = {},
+  override: OverrideOutput = {},
+  output: Partial<OutputOptions> = {},
+) => {
+  const options = await normalizeOptions(
+    {
+      input: { target: spec },
+      output: {
+        target: './client.ts',
+        client: 'fetch',
+        ...output,
+        override: {
+          header: false,
+          ...override,
+          fetch: {
+            runtimeImplementationStyle: 'shared',
+            clientFetch: { path: './api-fetch.ts', name: 'apiFetch' },
+            ...fetch,
+          },
+        },
+      },
+    },
+    workspace,
+  );
+  await generateSpec(workspace, options);
+};
+
+type Call = (options?: RequestInit & { fetch?: typeof fetch }) => Promise<{
+  data?: unknown;
+  error?: unknown;
+  stream?: AsyncIterable<unknown>;
+}>;
+const load = () =>
+  dynamicImport<{ getPet: Call; watchPets: Call }>(
+    './client.ts',
+    workspace,
+    false,
+  );
+
+const mockFetch = (respond: () => Response) =>
+  vi.fn<typeof fetch>().mockImplementation(async () => respond());
+const petResponse = () => Response.json({ name: 'Rex' });
+const sentAuthorization = (mock: ReturnType<typeof mockFetch>) =>
+  new Headers(mock.mock.calls[0]?.[1]?.headers).get('Authorization');
+
+describe('fetch clientFetch', () => {
+  it.each([
+    ['a named export', { path: './api-fetch.ts', name: 'apiFetch' }],
+    ['a default export', './api-fetch.ts'],
+  ])('sends requests through %s', async (_, clientFetch) => {
+    await generate({ clientFetch });
+    const globalFetch = mockFetch(petResponse);
+    vi.stubGlobal('fetch', globalFetch);
+    const { getPet } = await load();
+    expect(await getPet()).toMatchObject({ data: { name: 'Rex' } });
+    expect(sentAuthorization(globalFetch)).toBe('Bearer token');
+  });
+
+  it('keeps `{ data, error }` with returnErrors', async () => {
+    await generate({ returnErrors: true });
+    const globalFetch = mockFetch(() =>
+      Response.json({ message: 'No' }, { status: 404 }),
+    );
+    vi.stubGlobal('fetch', globalFetch);
+    const { getPet } = await load();
+    expect(await getPet()).toMatchObject({
+      data: undefined,
+      error: { status: 404, info: { message: 'No' } },
+    });
+    expect(sentAuthorization(globalFetch)).toBe('Bearer token');
+  });
+
+  it('is used by event streams', async () => {
+    await generate();
+    const globalFetch = mockFetch(
+      () =>
+        new Response('data: {"name":"Rex"}\n\n', {
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+    );
+    vi.stubGlobal('fetch', globalFetch);
+    const { watchPets } = await load();
+    const { stream } = await watchPets();
+    for await (const event of stream ?? []) {
+      expect(event).toEqual({ name: 'Rex' });
+      break;
+    }
+    expect(sentAuthorization(globalFetch)).toBe('Bearer token');
+  });
+
+  it.each([false, true])(
+    'gives way to a `fetch` in the call options (returnErrors: %s)',
+    async (returnErrors) => {
+      await generate({ returnErrors });
+      const globalFetch = mockFetch(petResponse);
+      vi.stubGlobal('fetch', globalFetch);
+      const callFetch = mockFetch(petResponse);
+      const { getPet } = await load();
+      await getPet({ fetch: callFetch });
+      expect(callFetch).toHaveBeenCalledOnce();
+      expect(globalFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    'react-query',
+    'vue-query',
+    'svelte-query',
+    'solid-query',
+    'swr',
+    'pinia-colada',
+  ] as const)('is used by %s', async (client) => {
+    await generate({}, {}, { client, httpClient: 'fetch' });
+    const source = await readFile(path.join(workspace, 'client.ts'), 'utf8');
+    expect(source).toMatch(
+      /import \{[^}]*\bexecute\b[^}]*\} from '.\/client-config'/,
+    );
+  });
+
+  it('typechecks', async () => {
+    await generate({ returnErrors: true });
+    expect(
+      typeCheck(
+        {
+          'consumer.ts': `import { getPet, watchPets } from './client';
+export const name = async (): Promise<string | undefined> => (await getPet()).data?.name;
+export const pet = async (): Promise<string> => (await getPet({ throwOnError: true })).name;
+export const events = () => watchPets({ retryDelay: 1 });
+`,
+        },
+        {
+          cwd: workspace,
+          compilerOptions: {
+            strict: true,
+            exactOptionalPropertyTypes: true,
+            noUnusedLocals: true,
+            skipLibCheck: true,
+            types: [],
+            lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+            module: 'ESNext',
+            moduleResolution: 'Bundler',
+            target: 'ES2022',
+          },
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it('needs the shared runtime', async () => {
+    await expect(
+      generate({ runtimeImplementationStyle: 'inline' }),
+    ).rejects.toThrow(/clientFetch.*runtimeImplementationStyle: 'shared'/);
+  });
+
+  it('rejects options that would bypass it', async () => {
+    await expect(
+      generate({}, { mutator: { path: './api-fetch.ts', name: 'apiFetch' } }),
+    ).rejects.toThrow(/clientFetch.*override\.mutator/);
+    await expect(generate({ httpClientInjection: 'factory' })).rejects.toThrow(
+      /clientFetch.*httpClientInjection/,
+    );
+  });
+});

@@ -1481,15 +1481,15 @@ export const executeResult = async <
 >(
   getArgs: () => ExecuteArgs<ResultCallOptions>,
   throwOnError?: ThrowOnError,
+  config?: ClientConfig,
 ): Promise<ResultOf<Data, R, ThrowOnError>> => {
   try {
     const args = getArgs();
     const { throwOnError: _throwOnError, ...options } = args.options ?? {};
-    const data = await execute<Data>({
-      ...args,
-      options,
-      emptyBodyAsUndefined: true,
-    });
+    const data = await execute<Data>(
+      { ...args, options, emptyBodyAsUndefined: true },
+      config,
+    );
     return (
       throwOnError ? data : { data, error: undefined }
     ) as ResultOf<Data, R, ThrowOnError>;
@@ -1572,3 +1572,27 @@ export const execute = <R>(args: ExecuteArgs) =>
   runtime.execute<R>(args, config);
 `;
 };
+
+/** Builds the adapter that makes `clientFetch` the runtime's default `fetch`. */
+export const clientFetchConfigTemplate = (
+  runtimeImportPath: string,
+  clientFetchImport: string,
+) => `import * as runtime from '${runtimeImportPath}';
+import type { ClientConfig, ExecuteArgs, ResultCallOptions } from '${runtimeImportPath}';
+${clientFetchImport}
+
+const config: ClientConfig = { fetch: clientFetch };
+
+export const execute = <R>(args: ExecuteArgs) =>
+  runtime.execute<R>(args, config);
+
+export const executeResult = <
+  Data,
+  Info = unknown,
+  ThrowOnError extends boolean = false,
+>(
+  getArgs: () => ExecuteArgs<ResultCallOptions>,
+  throwOnError?: ThrowOnError,
+) =>
+  runtime.executeResult<Data, Info, ThrowOnError>(getArgs, throwOnError, config);
+`;

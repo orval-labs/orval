@@ -2385,6 +2385,7 @@ export interface NormalizedFetchOptions {
   runtimeImplementationStyle: FetchRuntimeImplementationStyle;
   runtimeOutputPath: string;
   clientConfigOutputPath: string;
+  clientFetch?: NormalizedMutator;
 }
 
 export type FetchRuntimeImplementationStyle = 'inline' | 'shared';
@@ -2478,8 +2479,17 @@ export interface FetchOptions {
   runtimeImplementationStyle?: FetchRuntimeImplementationStyle;
   /** @default `runtime.ts` next to the target */
   runtimeOutputPath?: string;
-  /** Emitted only with a global `mutator`. @default `client-config.ts` next to the target */
+  /** Emitted only with a global `mutator` or `clientFetch`. @default `client-config.ts` next to the target */
   clientConfigOutputPath?: string;
+  /**
+   * The `fetch` implementation the shared runtime sends every request with,
+   * unless the call passes its own. Requires
+   * `runtimeImplementationStyle: 'shared'`, and is read from
+   * `output.override.fetch` only.
+   *
+   * @default the global `fetch`
+   */
+  clientFetch?: Mutator;
 }
 
 export type InputTransformerFn = (

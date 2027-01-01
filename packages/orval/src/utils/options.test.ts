@@ -6144,6 +6144,23 @@ describe('output.contentMapper', () => {
     },
   );
 
+  it('rejects `clientFetch` for a client served from the spec', async () => {
+    await expect(
+      normalize({
+        client: 'fetch',
+        contentMapper: { schemas: true, client: true },
+        override: {
+          fetch: {
+            runtimeImplementationStyle: 'shared',
+            clientFetch: './api-fetch.ts',
+          },
+        },
+      }),
+    ).rejects.toThrow(
+      '`override.fetch.clientFetch` cannot be combined with `output.contentMapper.client`',
+    );
+  });
+
   it('accepts enums set to unions', async () => {
     const { output } = await normalize({
       override: { enumGenerationType: 'union' },

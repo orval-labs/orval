@@ -946,6 +946,36 @@ function validateReturnErrors({
   }
 }
 
+/** `clientFetch` is the default `fetch` of the shared runtime. */
+function validateClientFetch({
+  contentMapper,
+  override,
+}: NormalizedOutputOptions): void {
+  if (!override.fetch.clientFetch) return;
+  if (override.fetch.runtimeImplementationStyle !== 'shared') {
+    throw new Error(
+      styleText(
+        'red',
+        "`override.fetch.clientFetch` requires `override.fetch.runtimeImplementationStyle: 'shared'`.",
+      ),
+    );
+  }
+  const conflict = [
+    override.mutator && '`override.mutator`',
+    override.fetch.httpClientInjection === 'factory' &&
+      "`override.fetch.httpClientInjection: 'factory'`",
+    contentMapper?.client && '`output.contentMapper.client`',
+  ].find(Boolean);
+  if (conflict) {
+    throw new Error(
+      styleText(
+        'red',
+        `\`override.fetch.clientFetch\` cannot be combined with ${conflict}, which would bypass it.`,
+      ),
+    );
+  }
+}
+
 function validateRuntimeValidation(output: NormalizedOutputOptions): void {
   const { client, httpClient, override } = output;
   // A custom client or the mcp generator may read any of them.
@@ -1860,6 +1890,11 @@ export async function normalizeOptions(
                 ),
               }
             : {}),
+          clientFetch: normalizeMutator(
+            outputWorkspace,
+            outputOptions.override?.fetch?.clientFetch,
+            resolveTsconfigPath,
+          ),
           runtimeImplementationStyle:
             outputOptions.override?.fetch?.runtimeImplementationStyle ??
             'inline',
@@ -1984,6 +2019,7 @@ export async function normalizeOptions(
   await validateSchemaRoutes(normalizedOptions.output);
   validateKyHttpClient(normalizedOptions.output);
   validateReturnErrors(normalizedOptions.output);
+  validateClientFetch(normalizedOptions.output);
   validateRuntimeValidation(normalizedOptions.output);
 
   if (
