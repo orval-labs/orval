@@ -2,6 +2,8 @@ import {
   buildAngularParamsFilterExpression,
   camel,
   type ClientHeaderBuilder,
+  type ContextSpec,
+  dedupeUnionType,
   emitResponseValidation,
   encodeDateRouteParameters,
   generateFormDataAndUrlEncodedFunction,
@@ -40,7 +42,6 @@ import {
   getSuccessResponseType,
   getUniqueName,
   hasSchemaImport,
-  isBodylessResponse,
   isPrimitiveResponseType,
   isStringNextToBodyless,
   getBaseMediaType,
@@ -62,14 +63,15 @@ import {
 import { generateFetchHeader } from '@orval/fetch';
 
 import {
+  defaultsToUntypedJson,
   getAcceptCondition,
   getAcceptExpression,
   getAcceptResponseType,
   getAcceptTypeDefinition,
+  getDeclaredSuccess,
   getJsonResponses,
   getOnlyAccept,
   getResponseAccept,
-  type ResponseAccept,
 } from './accept';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
@@ -126,18 +128,40 @@ const getSuccessMediaTypes = (response: GetterResponse) =>
     .map(({ contentType }) => getBaseMediaType(contentType));
 
 /**
- * The type of a success body that `HttpClient` returns unparsed, or `undefined`
- * when the body keeps its schema type. A response that also declares JSON keeps
- * its union. A string that is the only media type next to a response without a
- * body keeps its name, except with `useBrandedTypes`, where the type is
- * `string | void`.
+ * The type of the success responses of an angular-query operation. It adds the
+ * `void` of a response without a body that `types.success` leaves out.
+ */
+export const getAngularSuccessType = (response: GetterResponse): string => {
+  const { definition, types } = response;
+  const { mediaTypes, bodylessStatuses } = getDeclaredSuccess(response);
+  const omitsBodyless = bodylessStatuses.some(
+    (status) => !types.success.some(({ key }) => key === status),
+  );
+  if (!omitsBodyless) return definition.success || 'unknown';
+  if (types.success.length === 0) {
+    return mediaTypes.length === 0 ? 'void' : 'unknown';
+  }
+  return dedupeUnionType(`${definition.success} | void`);
+};
+
+/**
+ * The type of a success body that no schema describes: one that `HttpClient`
+ * returns unparsed, or JSON that the spec gives no schema. `undefined` when the
+ * body keeps its schema type. A response that also declares JSON with a schema
+ * keeps its union. A string that is the only media type next to a response
+ * without a body keeps its name, except with `useBrandedTypes`, where the type
+ * is `string | void`.
  */
 export const getRawResponseType = (
-  response: GetterResponse,
-  accept?: ResponseAccept,
-  useBrandedTypes = false,
+  verbOptions: GeneratorVerbOptions,
+  context: ContextSpec,
 ): string | undefined => {
+  const { response } = verbOptions;
   const { blobTypeName = 'Blob' } = response;
+  if (defaultsToUntypedJson(verbOptions, context)) return 'unknown';
+  const accept = getResponseAccept(verbOptions, context);
+  const voidTypes =
+    getDeclaredSuccess(response).bodylessStatuses.length > 0 ? ['void'] : [];
   if (accept) {
     const responseTypes = new Set(accept.responseTypes.values());
     if (responseTypes.has('json')) return;
@@ -145,14 +169,16 @@ export const getRawResponseType = (
       ...[...responseTypes].map((type) =>
         type === 'text' ? 'string' : blobTypeName,
       ),
-      ...(response.types.success.some(isBodylessResponse) ? ['void'] : []),
+      ...voidTypes,
     ].join(' | ');
   }
   if (isStringNextToBodyless(response)) {
     // `formatType` can type a binary body as a string.
     if (response.isBlob) return `${blobTypeName} | void`;
     // The string that `HttpClient` returns is not assignable to a branded type.
-    return useBrandedTypes ? 'string | void' : response.definition.success;
+    return context.output.override.useBrandedTypes
+      ? 'string | void'
+      : response.definition.success;
   }
   const responseType = getSuccessResponseType(response);
   if (
@@ -163,7 +189,9 @@ export const getRawResponseType = (
   ) {
     return;
   }
-  return responseType === 'text' ? 'string' : blobTypeName;
+  return [responseType === 'text' ? 'string' : blobTypeName, ...voidTypes].join(
+    ' | ',
+  );
 };
 
 const ANGULAR_HTTP_CLIENT_REQUIRED =
@@ -271,7 +299,7 @@ export const generateAngularHttpRequestFunction = (
         : ''
     } ${getSignalDefinition({ hasSignal, hasSignalParam })}) => {
       ${bodyForm}${paramsEncoding ? `\n      ${paramsEncoding}` : ''}
-      return ${mutator.name}<${response.definition.success || 'unknown'}>(
+      return ${mutator.name}<${getAngularSuccessType(response)}>(
       ${mutatorConfig},
       ${requestOptions})${deserializers[0]?.helper ? `.then(${deserializers[0].helper.name})` : ''};
     }
@@ -291,7 +319,7 @@ export const generateAngularHttpRequestFunction = (
   const errorAlias = resolveErrorSchemaAlias(context);
   const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   // Detect if Zod runtime validation should be applied
-  const responseType = response.definition.success || 'unknown';
+  const responseType = getAngularSuccessType(response);
   const isZodOutput = getSchemaLibrary(context.output) !== undefined;
   // An inline array response (`Item[]`) is validated through its element
   // schema, since the exact-name check never matches it (#3718, #4106).
@@ -304,11 +332,7 @@ export const generateAngularHttpRequestFunction = (
   const accept = getResponseAccept(verbOptions, context);
   // `HttpClient` returns a text or blob body unparsed, so it has no schema to
   // go through.
-  const rawResponseType = getRawResponseType(
-    response,
-    accept,
-    context.output.override.useBrandedTypes,
-  );
+  const rawResponseType = getRawResponseType(verbOptions, context);
   const shouldValidateResponse =
     !rawResponseType &&
     override.query.runtimeValidation?.enabled &&

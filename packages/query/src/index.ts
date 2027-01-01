@@ -7,7 +7,6 @@ import {
   getSchemaLibrary,
   getSchemaNamespaceImport,
   hasSchemaImport,
-  isBodylessResponse,
   isFetchBasedHttpClient,
   isPrimitiveResponseType,
   omitSuccessImports,
@@ -29,7 +28,12 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import { getQueryHeader, getRawResponseType } from './client';
+import { getDeclaredSuccess } from './accept';
+import {
+  getAngularSuccessType,
+  getQueryHeader,
+  getRawResponseType,
+} from './client';
 import {
   getAngularQueryDependencies,
   getReactQueryDependencies,
@@ -203,16 +207,14 @@ const generateQueryWithMutators = async (
       : undefined;
 
   const isZodOutput = getSchemaLibrary(options.context.output) !== undefined;
-  const responseType = verbOptions.response.definition.success;
+  const responseType = adapter.isAngularHttp
+    ? getAngularSuccessType(verbOptions.response)
+    : verbOptions.response.definition.success;
   // A custom mutator and a text or blob body skip the generated parse, so their
   // schema imports stay type-only and need no rewrite.
   const usesAngularHttp = adapter.isAngularHttp && !verbOptions.mutator;
   const rawResponseType = usesAngularHttp
-    ? getRawResponseType(
-        verbOptions.response,
-        adapter.getResponseAccept?.(verbOptions, options.context),
-        options.context.output.override.useBrandedTypes,
-      )
+    ? getRawResponseType(verbOptions, options.context)
     : undefined;
   const validatesAngularResponse =
     usesAngularHttp &&
@@ -264,7 +266,8 @@ const generateQueryWithMutators = async (
   const omitsSchemaName =
     !!rawResponseType &&
     rawResponseType !== responseType &&
-    verbOptions.response.types.success.some(isBodylessResponse);
+    (rawResponseType === 'unknown' ||
+      getDeclaredSuccess(verbOptions.response).bodylessStatuses.length > 0);
   const imports = generateVerbImports(
     omitsSchemaName
       ? {

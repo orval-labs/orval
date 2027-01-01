@@ -44,17 +44,21 @@ describe('getRawResponseType', () => {
     ['Upload', 'Blob'],
     ['Blob', 'globalThis.Blob'],
   ])('names the built-in Blob next to a schema named %s', (name, expected) => {
+    const context = createTestContextSpec({
+      output: { httpClient: OutputHttpClient.ANGULAR },
+      spec: { components: { schemas: { [name]: { type: 'object' } } } },
+    });
     const response = getResponse({
       responses: {
         200: { description: 'OK', content: { 'application/octet-stream': {} } },
       },
       operationName: 'getFile',
-      context: createTestContextSpec({
-        spec: { components: { schemas: { [name]: { type: 'object' } } } },
-      }),
+      context,
     });
 
-    expect(getRawResponseType(response)).toBe(expected);
+    expect(
+      getRawResponseType(createTestGeneratorVerbOptions({ response }), context),
+    ).toBe(expected);
   });
 });
 
