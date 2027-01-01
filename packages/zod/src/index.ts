@@ -142,6 +142,7 @@ import {
   withoutUnsupportedError,
   joinPath,
   haveDistinctDiscriminators,
+  hasRenderablePropertyNames,
   reportIgnoredKeywords,
   reportUncheckedConstraints,
   reportUncheckedEncoding,
@@ -363,6 +364,11 @@ export interface ZodValidationSchemaDefinition {
    * when the text itself is not valid.
    */
   decodeJson?: 'always' | 'fallback';
+  /**
+   * Key schema of an `additionalProperties` record, rendered from a string
+   * `propertyNames`.
+   */
+  propertyNames?: ZodValidationSchemaDefinition;
 }
 
 const minAndMaxTypes = new Set(['number', 'integer', 'string', 'array']);
@@ -1866,7 +1872,8 @@ const isFaithfullyRendered = (
           key === 'not' &&
           isObject(concrete.not) &&
           Object.keys(concrete.not).length === 0
-        ),
+        ) &&
+        !(key === 'propertyNames' && hasRenderablePropertyNames(concrete)),
     ) ||
     leavesOutObjectEnum(concrete)
   ) {
@@ -4097,8 +4104,7 @@ export const generateZodValidationSchemaDefinition = (
         }
 
         if (schema.additionalProperties) {
-          functions.push([
-            'additionalProperties',
+          const additionalPropertiesDefinition =
             generateZodValidationSchemaDefinition(
               isBoolean(schema.additionalProperties)
                 ? {}
@@ -4115,7 +4121,33 @@ export const generateZodValidationSchemaDefinition = (
                 schemaExtension: rules?.schemaExtension,
                 urlEncoded,
               },
-            ),
+            );
+          if (hasRenderablePropertyNames(schema)) {
+            const propertyNames =
+              schema.propertyNames as OpenApiNonBooleanSchemaObject;
+            additionalPropertiesDefinition.propertyNames =
+              generateZodValidationSchemaDefinition(
+                {
+                  ...propertyNames,
+                  type: propertyNames.type ?? 'string',
+                },
+                additionalContext,
+                camel(`${name}-property-names`),
+                strict,
+                isZodV4,
+                {
+                  required: true,
+                  path: joinPath(path, 'propertyNames'),
+                  constNameRegistry,
+                  useReusableSchemas,
+                  schemaExtension: rules?.schemaExtension,
+                  urlEncoded,
+                },
+              );
+          }
+          functions.push([
+            'additionalProperties',
+            additionalPropertiesDefinition,
           ]);
 
           break;
@@ -4666,6 +4698,7 @@ const hasRenamedKeys = (parts: ZodValidationSchemaDefinition[]): boolean =>
 const isUnconstrainedAdditionalValue = (
   valueDef: ZodValidationSchemaDefinition,
 ): boolean => {
+  if (valueDef.propertyNames !== undefined) return false;
   const core = valueDef.functions.filter(
     ([fn]) => !ANNOTATION_FUNCTIONS.has(fn),
   );
@@ -6743,6 +6776,15 @@ ${Object.entries(objectArgs)
 
       if (fn === 'additionalProperties') {
         const additionalPropertiesArgs = args as ZodValidationSchemaDefinition;
+        let keyExpr = zodMiniCall('string');
+        if (additionalPropertiesArgs.propertyNames) {
+          const key = renderMiniDefinition(
+            additionalPropertiesArgs.propertyNames,
+            fieldPath,
+          );
+          appendConsts(additionalPropertiesArgs.propertyNames.consts);
+          keyExpr = key.expr;
+        }
         const rendered = renderMiniDefinition(
           additionalPropertiesArgs,
           fieldPath,
@@ -6751,10 +6793,7 @@ ${Object.entries(objectArgs)
           appendConsts(additionalPropertiesArgs.consts);
         }
         current = {
-          expr: zodMiniCall(
-            'record',
-            `${zodMiniCall('string')}, ${rendered.expr}`,
-          ),
+          expr: zodMiniCall('record', `${keyExpr}, ${rendered.expr}`),
           kind: 'object',
         };
         continue;
@@ -7332,6 +7371,17 @@ ${Object.entries(mergedProperties)
 
     if (fn === 'additionalProperties') {
       const additionalPropertiesArgs = args as ZodValidationSchemaDefinition;
+      let keyWithZod = 'zod.string()';
+      if (additionalPropertiesArgs.propertyNames) {
+        const key = parsePropertyChain(
+          additionalPropertiesArgs.propertyNames.functions,
+          fieldPath,
+        );
+        keyWithZod = `${key.startsWith('.') ? 'zod' : ''}${key}`;
+        if (Array.isArray(additionalPropertiesArgs.propertyNames.consts)) {
+          appendConsts(additionalPropertiesArgs.propertyNames.consts);
+        }
+      }
       const value = parsePropertyChain(
         additionalPropertiesArgs.functions,
         fieldPath,
@@ -7340,7 +7390,7 @@ ${Object.entries(mergedProperties)
       if (Array.isArray(additionalPropertiesArgs.consts)) {
         appendConsts(additionalPropertiesArgs.consts);
       }
-      return `zod.record(zod.string(), ${valueWithZod})`;
+      return `zod.record(${keyWithZod}, ${valueWithZod})`;
     }
 
     if (fn === 'catchall') {
