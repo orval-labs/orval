@@ -1379,14 +1379,19 @@ describe('nested compositions in strict mode', () => {
       },
     });
     const definition = generateZodValidationSchemaDefinition(
-      ref('S0') as OpenApiSchemaObject,
+      {
+        allOf: [ref('S0')],
+        default: { p0: 'ok' },
+      } as OpenApiSchemaObject,
       context,
       'S0',
       true,
       true,
       { useReusableSchemas: true },
     );
-    expect(definition.functions.some(([fn]) => fn === 'namedRef')).toBe(true);
+    const defaultCall = definition.functions.find(([fn]) => fn === 'default');
+    expect(defaultCall?.[1]).toBe('S0Default');
+    expect(definition.consts.join('\n')).toContain('"p0": "ok"');
   });
 
   it('generates reusable schemas for an 18-layer diamond allOf DAG without stack overflow', () => {
@@ -1414,14 +1419,19 @@ describe('nested compositions in strict mode', () => {
       },
     });
     const definition = generateZodValidationSchemaDefinition(
-      ref('L0A') as OpenApiSchemaObject,
+      {
+        allOf: [ref('L0A')],
+        default: { leaf: 'ok' },
+      } as OpenApiSchemaObject,
       context,
       'L0A',
       true,
       true,
       { useReusableSchemas: true },
     );
-    expect(definition.functions.some(([fn]) => fn === 'namedRef')).toBe(true);
+    const defaultCall = definition.functions.find(([fn]) => fn === 'default');
+    expect(defaultCall?.[1]).toBe('L0ADefault');
+    expect(definition.consts.join('\n')).toContain('"leaf": "ok"');
   });
 
   it('preserves later-member precedence and own-property precedence across diamond allOf defaults', () => {

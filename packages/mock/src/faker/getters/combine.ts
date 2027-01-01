@@ -111,12 +111,22 @@ export function combineSchemasMock({
   splitMockImplementations,
 }: CombineSchemasMockOptions): MockDefinition {
   const combineImports: GeneratorImport[] = [];
+  const isNullableItemType =
+    Array.isArray(item.type) && item.type.includes('null');
   const allOfState: VisitedAllOfState | undefined =
     separator === 'allOf'
-      ? (visitedAllOfRefs ?? {
-          seen: new Set<string>(),
-          baseRefs: new Set(existingReferencedProperties),
-        })
+      ? visitedAllOfRefs
+        ? isNullableItemType && !mockOptions?.nonNullable
+          ? {
+              seen: new Set<string>(),
+              baseRefs: visitedAllOfRefs.baseRefs,
+              taint: visitedAllOfRefs.taint,
+            }
+          : visitedAllOfRefs
+        : {
+            seen: new Set<string>(),
+            baseRefs: new Set(existingReferencedProperties),
+          }
       : undefined;
   const includedProperties: string[] = [...(combine?.includedProperties ?? [])];
   const separatorItems = (item[separator] ?? []) as MockSchema[];
@@ -211,8 +221,6 @@ export function combineSchemasMock({
   // merged value below. Left nullable, they resolved to a complete
   // `arrayElement([{...}, null])` expression, which was then pasted into the
   // object literal as if it were a property list.
-  const isNullableItemType =
-    Array.isArray(item.type) && item.type.includes('null');
   if (Array.isArray(item.type) && isNullableItemType) {
     const nonNullTypes = item.type.filter((type) => type !== 'null');
     itemSchemaForResolve.type =
@@ -432,11 +440,24 @@ export function combineSchemasMock({
       splitMockImplementations,
     });
 
-    if (memberTaint?.value) {
+    const resolvedMemberType = resolvedValue.type as
+      | string
+      | string[]
+      | undefined;
+    const isObjectLikeExpansion =
+      resolvedValue.value.startsWith('{') ||
+      !resolvedValue.type ||
+      resolvedMemberType === 'object' ||
+      (Array.isArray(resolvedMemberType) &&
+        resolvedMemberType.includes('object') &&
+        resolvedMemberType.every(
+          (type) => type === 'object' || type === 'null',
+        ));
+    if (memberTaint?.value || resolvedValue.nullWrapped) {
       if (allOfState?.taint) {
         allOfState.taint.value = true;
       }
-    } else if (pureRef && allOfState) {
+    } else if (pureRef && allOfState && isObjectLikeExpansion) {
       allOfState.seen.add(pureRef);
     }
 

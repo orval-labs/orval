@@ -2328,4 +2328,73 @@ describe('combineSchemasMock', () => {
     expect(result.value).toContain('refToB:');
     expect(result.value).toContain('bField:');
   });
+
+  it('isolates seen entries inside a nullable nested allOf composition', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string' } },
+        },
+        N: {
+          type: ['object', 'null'],
+          properties: { n: { type: 'string' } },
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+        },
+      },
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'Root',
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/N' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    // Base must still be emitted unconditionally before the nullable wrapper spread.
+    expect(result.value).toMatch(
+      /^\{\.\.\.\{id:\s*faker\.string\.alpha\(\)\},/,
+    );
+  });
+
+  it('does not record scalar references as object-merge duplicates in allOf', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: { type: 'string' },
+        Wrapper: {
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+        },
+      },
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'Root',
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/Wrapper' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    expect(result.value).toBe('faker.string.alpha()');
+  });
 });
