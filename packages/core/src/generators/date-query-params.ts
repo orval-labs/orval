@@ -34,15 +34,40 @@ export function canHoldArray(
   );
 }
 
-/** Whether the schema can hold an array with `Date` items. */
-export const holdsDateArray = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+/**
+ * Whether the schema, or a member of its composition, is an array that can have
+ * `Date` items.
+ */
+export function holdsDateArray(
+  root: OpenApiSchemaObject | OpenApiReferenceObject,
   context: ContextSpec,
-): boolean =>
-  !getStandardSchemaLibrary(context.output) &&
-  canHoldArray(schema, context) &&
-  getDateFormats(schema, context, { items: true }).size >
-    getDateFormats(schema, context).size;
+): boolean {
+  if (getStandardSchemaLibrary(context.output)) return false;
+  const seen = new Set<OpenApiSchemaObject | OpenApiReferenceObject>();
+  const visit = (
+    member: OpenApiSchemaObject | OpenApiReferenceObject,
+  ): boolean => {
+    if (seen.has(member)) return false;
+    seen.add(member);
+    const schema = isInlineSchema(member)
+      ? member
+      : resolveRef<OpenApiSchemaObject>(member, context).schema;
+    if (typeof schema === 'boolean') return false;
+    const { items, prefixItems } = schema;
+    return (
+      ([schema.type].flat().includes('array') &&
+        getDateFormats(
+          { type: 'array', items, prefixItems } as OpenApiSchemaObject,
+          context,
+          { items: true },
+        ).size > 0) ||
+      [schema.allOf, schema.oneOf, schema.anyOf].some((members) =>
+        members?.some(visit),
+      )
+    );
+  };
+  return visit(root);
+}
 
 /**
  * The query parameters whose every `Date` has `format: date`. One with its own

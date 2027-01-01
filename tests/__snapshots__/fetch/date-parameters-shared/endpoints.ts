@@ -6,6 +6,8 @@
  * OpenAPI spec version: 1.0.0
  */
 import type {
+  GetDayOrDaysParams,
+  GetDayOrStringsParams,
   GetDeepObjectAllOfParams,
   GetDeepObjectOneOfParams,
   GetDeepObjectParams,
@@ -15,6 +17,7 @@ import type {
   GetJoinedBesideScalarParams,
   GetJoinedDaysParams,
   GetJoinedInstantsParams,
+  GetNamedParams,
   GetScalarParams,
   GetTupleParams,
   Range,
@@ -143,6 +146,79 @@ export const getGetTupleUrl = (params?: GetTupleParams) => {
 export const getTuple = (params?: GetTupleParams, options?: CallOptions) =>
   execute<getTupleResponse>({
     url: getGetTupleUrl(params),
+    method: 'GET',
+    responseType: 'void',
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export type getDayOrStringsResponse = ResponseOf<{ 204: void }>;
+
+export const getGetDayOrStringsUrl = (params?: GetDayOrStringsParams) => {
+  const stringifiedParams = serializeQuery(params, {
+    explode: ['value'],
+    dateOnly: ['value'],
+  });
+
+  return stringifiedParams.length > 0
+    ? `/day-or-strings?${stringifiedParams}`
+    : `/day-or-strings`;
+};
+
+export const getDayOrStrings = (
+  params?: GetDayOrStringsParams,
+  options?: CallOptions,
+) =>
+  execute<getDayOrStringsResponse>({
+    url: getGetDayOrStringsUrl(params),
+    method: 'GET',
+    responseType: 'void',
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export type getDayOrDaysResponse = ResponseOf<{ 204: void }>;
+
+export const getGetDayOrDaysUrl = (params?: GetDayOrDaysParams) => {
+  const stringifiedParams = serializeQuery(params, { dateOnly: ['value'] });
+
+  return stringifiedParams.length > 0
+    ? `/day-or-days?${stringifiedParams}`
+    : `/day-or-days`;
+};
+
+export const getDayOrDays = (
+  params?: GetDayOrDaysParams,
+  options?: CallOptions,
+) =>
+  execute<getDayOrDaysResponse>({
+    url: getGetDayOrDaysUrl(params),
+    method: 'GET',
+    responseType: 'void',
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export type getNamedResponse = ResponseOf<{ 204: void }>;
+
+export const getGetNamedUrl = (
+  dateOnlyProperties: string,
+  params?: GetNamedParams,
+) => {
+  const stringifiedParams = serializeQuery(params, {
+    flattenObject: ['range'],
+    dateOnlyProperties: [['range', ['from', 'days']]],
+  });
+
+  return stringifiedParams.length > 0
+    ? `/named/${dateOnlyProperties}?${stringifiedParams}`
+    : `/named/${dateOnlyProperties}`;
+};
+
+export const getNamed = (
+  dateOnlyProperties: string,
+  params?: GetNamedParams,
+  options?: CallOptions,
+) =>
+  execute<getNamedResponse>({
+    url: getGetNamedUrl(dateOnlyProperties, params),
     method: 'GET',
     responseType: 'void',
     ...(options !== undefined ? { options } : {}),

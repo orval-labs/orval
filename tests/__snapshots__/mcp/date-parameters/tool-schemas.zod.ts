@@ -90,6 +90,65 @@ export const GetTupleInput = zod.object({
 
 export const GetTupleResponse = zod.void();
 
+export const GetDayOrStringsQueryParams = zod.object({
+  value: zod
+    .union([
+      zod.iso.date().transform((value) => new Date(value)),
+      zod.array(zod.string()),
+    ])
+    .optional(),
+});
+
+export const GetDayOrStringsInput = zod.object({
+  queryParams: GetDayOrStringsQueryParams,
+});
+
+export const GetDayOrStringsResponse = zod.void();
+
+export const GetDayOrDaysQueryParams = zod.object({
+  value: zod
+    .union([
+      zod.iso.date().transform((value) => new Date(value)),
+      zod.array(zod.iso.date().transform((value) => new Date(value))),
+    ])
+    .optional(),
+});
+
+export const GetDayOrDaysInput = zod.object({
+  queryParams: GetDayOrDaysQueryParams,
+});
+
+export const GetDayOrDaysResponse = zod.void();
+
+export const GetNamedParams = zod.object({
+  dateOnlyProperties: zod.string(),
+});
+
+export const GetNamedQueryParams = zod.object({
+  range: zod
+    .object({
+      from: zod.iso
+        .date()
+        .transform((value) => new Date(value))
+        .optional(),
+      at: zod.iso
+        .datetime({ offset: true })
+        .transform((value) => new Date(value))
+        .optional(),
+      days: zod
+        .array(zod.iso.date().transform((value) => new Date(value)))
+        .optional(),
+    })
+    .optional(),
+});
+
+export const GetNamedInput = zod.object({
+  pathParams: GetNamedParams,
+  queryParams: GetNamedQueryParams,
+});
+
+export const GetNamedResponse = zod.void();
+
 export const GetFormObjectQueryParams = zod.object({
   range: zod
     .object({

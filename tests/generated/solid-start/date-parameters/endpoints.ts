@@ -8,6 +8,8 @@
 import { action, query } from '@solidjs/router';
 
 import type {
+  GetDayOrDaysParams,
+  GetDayOrStringsParams,
   GetDeepObjectAllOfParams,
   GetDeepObjectOneOfParams,
   GetDeepObjectParams,
@@ -17,6 +19,7 @@ import type {
   GetJoinedBesideScalarParams,
   GetJoinedDaysParams,
   GetJoinedInstantsParams,
+  GetNamedParams,
   GetScalarParams,
   GetTupleParams,
   Range,
@@ -46,17 +49,7 @@ export const DateParameters = {
         normalizedParams.append(
           key,
           Array.isArray(value)
-            ? value
-                .map((v: unknown) =>
-                  v === null
-                    ? 'null'
-                    : v instanceof Date
-                      ? ['day'].includes(key)
-                        ? v.toISOString().slice(0, 10)
-                        : v.toISOString()
-                      : String(v),
-                )
-                .join(',')
+            ? value.map((v) => (v === null ? 'null' : String(v))).join(',')
             : value === null
               ? 'null'
               : value instanceof Date
@@ -130,7 +123,7 @@ export const DateParameters = {
           key,
           Array.isArray(value)
             ? value
-                .map((v: unknown) =>
+                .map((v) =>
                   v === null
                     ? 'null'
                     : v instanceof Date
@@ -171,7 +164,7 @@ export const DateParameters = {
           key,
           Array.isArray(value)
             ? value
-                .map((v: unknown) =>
+                .map((v) =>
                   v === null
                     ? 'null'
                     : v instanceof Date
@@ -211,17 +204,7 @@ export const DateParameters = {
         normalizedParams.append(
           key,
           Array.isArray(value)
-            ? value
-                .map((v: unknown) =>
-                  v === null
-                    ? 'null'
-                    : v instanceof Date
-                      ? ['day'].includes(key)
-                        ? v.toISOString().slice(0, 10)
-                        : v.toISOString()
-                      : String(v),
-                )
-                .join(',')
+            ? value.map((v) => (v === null ? 'null' : String(v))).join(',')
             : value === null
               ? 'null'
               : value instanceof Date
@@ -286,16 +269,183 @@ export const DateParameters = {
     return (responseBody ? JSON.parse(responseBody) : undefined) as void;
   }, 'getTuple'),
 
+  getDayOrStrings: query(async (params?: GetDayOrStringsParams) => {
+    const normalizedParams = new URLSearchParams();
+
+    Object.entries(params || {}).forEach(([key, value]) => {
+      const explodeParameters = ['value'];
+
+      if (Array.isArray(value) && explodeParameters.includes(key)) {
+        value.forEach((v) => {
+          normalizedParams.append(key, v === null ? 'null' : String(v));
+        });
+        return;
+      }
+
+      if (value !== undefined) {
+        normalizedParams.append(
+          key,
+          Array.isArray(value)
+            ? value.map((v) => (v === null ? 'null' : String(v))).join(',')
+            : value === null
+              ? 'null'
+              : value instanceof Date
+                ? ['value'].includes(key)
+                  ? value.toISOString().slice(0, 10)
+                  : value.toISOString()
+                : String(value),
+        );
+      }
+    });
+
+    const queryString = normalizedParams.toString();
+    const url = queryString
+      ? `/day-or-strings?${queryString}`
+      : `/day-or-strings`;
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    const responseBody = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (responseBody ? JSON.parse(responseBody) : undefined) as void;
+  }, 'getDayOrStrings'),
+
+  getDayOrDays: query(async (params?: GetDayOrDaysParams) => {
+    const normalizedParams = new URLSearchParams();
+
+    Object.entries(params || {}).forEach(([key, value]) => {
+      if (value !== undefined) {
+        normalizedParams.append(
+          key,
+          Array.isArray(value)
+            ? value
+                .map((v) =>
+                  v === null
+                    ? 'null'
+                    : v instanceof Date
+                      ? ['value'].includes(key)
+                        ? v.toISOString().slice(0, 10)
+                        : v.toISOString()
+                      : String(v),
+                )
+                .join(',')
+            : value === null
+              ? 'null'
+              : value instanceof Date
+                ? ['value'].includes(key)
+                  ? value.toISOString().slice(0, 10)
+                  : value.toISOString()
+                : String(value),
+        );
+      }
+    });
+
+    const queryString = normalizedParams.toString();
+    const url = queryString ? `/day-or-days?${queryString}` : `/day-or-days`;
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    const responseBody = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (responseBody ? JSON.parse(responseBody) : undefined) as void;
+  }, 'getDayOrDays'),
+
+  getNamed: query(
+    async (dateOnlyProperties: string, params?: GetNamedParams) => {
+      const normalizedParams = new URLSearchParams();
+      const formObjectParameters = new Map<string, string>([
+        ['range', 'flatten'],
+      ]);
+
+      Object.entries(params || {}).forEach(([key, value]) => {
+        const dateOnlyProperties = new Map<string, string[]>([
+          ['range', ['from', 'days']],
+        ]);
+        if (
+          typeof value === 'object' &&
+          value !== null &&
+          !Array.isArray(value) &&
+          !(value instanceof Date) &&
+          formObjectParameters.has(key)
+        ) {
+          const commaParts: string[] = [];
+          Object.entries(value).forEach(([subKey, subValue]) => {
+            const items = (Array.isArray(subValue) ? subValue : [subValue])
+              .filter((v) => v !== undefined)
+              .map((v: unknown) =>
+                v === null
+                  ? 'null'
+                  : v instanceof Date
+                    ? dateOnlyProperties.get(key)?.includes(subKey)
+                      ? v.toISOString().slice(0, 10)
+                      : v.toISOString()
+                    : typeof v === 'object'
+                      ? JSON.stringify(v)
+                      : String(v),
+              );
+            if (formObjectParameters.get(key) === 'flatten') {
+              items.forEach((item) => normalizedParams.append(subKey, item));
+            } else if (items.length > 0) {
+              commaParts.push(subKey, ...items);
+            }
+          });
+          if (commaParts.length > 0) {
+            normalizedParams.append(key, commaParts.join(','));
+          }
+          return;
+        }
+
+        if (value !== undefined) {
+          normalizedParams.append(
+            key,
+            Array.isArray(value)
+              ? value.map((v) => (v === null ? 'null' : String(v))).join(',')
+              : value === null
+                ? 'null'
+                : String(value),
+          );
+        }
+      });
+
+      const queryString = normalizedParams.toString();
+      const url = queryString
+        ? `/named/${dateOnlyProperties}?${queryString}`
+        : `/named/${dateOnlyProperties}`;
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const responseBody = [204, 205, 304].includes(response.status)
+        ? null
+        : await response.text();
+      return (responseBody ? JSON.parse(responseBody) : undefined) as void;
+    },
+    'getNamed',
+  ),
+
   getFormObject: query(async (params?: GetFormObjectParams) => {
     const normalizedParams = new URLSearchParams();
     const formObjectParameters = new Map<string, string>([
       ['range', 'flatten'],
     ]);
-    const dateOnlyProperties = new Map<string, string[]>([
-      ['range', ['from', 'days']],
-    ]);
 
     Object.entries(params || {}).forEach(([key, value]) => {
+      const dateOnlyProperties = new Map<string, string[]>([
+        ['range', ['from', 'days']],
+      ]);
       if (
         typeof value === 'object' &&
         value !== null &&
@@ -360,11 +510,11 @@ export const DateParameters = {
   getFormObjectJoined: query(async (params?: GetFormObjectJoinedParams) => {
     const normalizedParams = new URLSearchParams();
     const formObjectParameters = new Map<string, string>([['range', 'comma']]);
-    const dateOnlyProperties = new Map<string, string[]>([
-      ['range', ['from', 'days']],
-    ]);
 
     Object.entries(params || {}).forEach(([key, value]) => {
+      const dateOnlyProperties = new Map<string, string[]>([
+        ['range', ['from', 'days']],
+      ]);
       if (
         typeof value === 'object' &&
         value !== null &&
@@ -431,11 +581,11 @@ export const DateParameters = {
   getDeepObject: query(async (params?: GetDeepObjectParams) => {
     const normalizedParams = new URLSearchParams();
     const deepObjectEntries: string[] = [];
-    const dateOnlyProperties = new Map<string, string[]>([
-      ['range', ['from', 'days']],
-    ]);
 
     Object.entries(params || {}).forEach(([key, value]) => {
+      const dateOnlyProperties = new Map<string, string[]>([
+        ['range', ['from', 'days']],
+      ]);
       const deepObjectParameters = ['range'];
 
       if (
@@ -502,11 +652,11 @@ export const DateParameters = {
   getDeepObjectAllOf: query(async (params?: GetDeepObjectAllOfParams) => {
     const normalizedParams = new URLSearchParams();
     const deepObjectEntries: string[] = [];
-    const dateOnlyProperties = new Map<string, string[]>([
-      ['range', ['from', 'days']],
-    ]);
 
     Object.entries(params || {}).forEach(([key, value]) => {
+      const dateOnlyProperties = new Map<string, string[]>([
+        ['range', ['from', 'days']],
+      ]);
       const deepObjectParameters = ['range'];
 
       if (
@@ -575,11 +725,11 @@ export const DateParameters = {
   getDeepObjectOneOf: query(async (params?: GetDeepObjectOneOfParams) => {
     const normalizedParams = new URLSearchParams();
     const deepObjectEntries: string[] = [];
-    const dateOnlyProperties = new Map<string, string[]>([
-      ['range', ['from', 'days']],
-    ]);
 
     Object.entries(params || {}).forEach(([key, value]) => {
+      const dateOnlyProperties = new Map<string, string[]>([
+        ['range', ['from', 'days']],
+      ]);
       const deepObjectParameters = ['range'];
 
       if (

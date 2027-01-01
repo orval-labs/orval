@@ -57,6 +57,39 @@ paths:
             type: array
             prefixItems: [{ $ref: '#/components/schemas/Instant' }]
       responses: { '204': { description: ok } }
+  /day-or-strings:
+    get:
+      operationId: getDayOrStrings
+      parameters:
+        - name: value
+          in: query
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/Day'
+              - { type: array, items: { type: string } }
+      responses: { '204': { description: ok } }
+  /day-or-days:
+    get:
+      operationId: getDayOrDays
+      parameters:
+        - name: value
+          in: query
+          explode: false
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/Day'
+              - { type: array, items: { $ref: '#/components/schemas/Day' } }
+      responses: { '204': { description: ok } }
+  /named/{dateOnlyProperties}:
+    get:
+      operationId: getNamed
+      parameters:
+        - name: dateOnlyProperties
+          in: path
+          required: true
+          schema: { type: string }
+        - { name: range, in: query, schema: { $ref: '#/components/schemas/Range' } }
+      responses: { '204': { description: ok } }
   /form-object:
     get:
       operationId: getFormObject

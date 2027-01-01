@@ -12,6 +12,9 @@ import type {
   GetJoinedInstantsParams,
   GetJoinedBesideScalarParams,
   GetTupleParams,
+  GetDayOrStringsParams,
+  GetDayOrDaysParams,
+  GetNamedParams,
   GetFormObjectParams,
   GetFormObjectJoinedParams,
   GetDeepObjectParams,
@@ -27,6 +30,9 @@ import {
   getJoinedInstants,
   getJoinedBesideScalar,
   getTuple,
+  getDayOrStrings,
+  getDayOrDays,
+  getNamed,
   getFormObject,
   getFormObjectJoined,
   getDeepObject,
@@ -269,6 +275,145 @@ export const getTupleHandler = async (
     | { success: false; error: { message: string } },
 ) => {
   const res = await getTuple(args.queryParams, options);
+
+  if (res.status >= 400) {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(res.data ?? null),
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  const text = JSON.stringify(res.data ?? null);
+  const result = toStructuredContent(res.data);
+
+  return result.success
+    ? {
+        content: [{ type: 'text' as const, text }],
+        structuredContent: result.data,
+      }
+    : {
+        content: [
+          { type: 'text' as const, text },
+          { type: 'text' as const, text: result.error.message },
+        ],
+        isError: true,
+      };
+};
+
+export type getDayOrStringsArgs = {
+  queryParams: GetDayOrStringsParams;
+};
+
+export const getDayOrStringsHandler = async (
+  args: getDayOrStringsArgs,
+  options: RequestInit,
+  toStructuredContent: (
+    data: unknown,
+  ) =>
+    | { success: true; data: Record<string, unknown> | undefined }
+    | { success: false; error: { message: string } },
+) => {
+  const res = await getDayOrStrings(args.queryParams, options);
+
+  if (res.status >= 400) {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(res.data ?? null),
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  const text = JSON.stringify(res.data ?? null);
+  const result = toStructuredContent(res.data);
+
+  return result.success
+    ? {
+        content: [{ type: 'text' as const, text }],
+        structuredContent: result.data,
+      }
+    : {
+        content: [
+          { type: 'text' as const, text },
+          { type: 'text' as const, text: result.error.message },
+        ],
+        isError: true,
+      };
+};
+
+export type getDayOrDaysArgs = {
+  queryParams: GetDayOrDaysParams;
+};
+
+export const getDayOrDaysHandler = async (
+  args: getDayOrDaysArgs,
+  options: RequestInit,
+  toStructuredContent: (
+    data: unknown,
+  ) =>
+    | { success: true; data: Record<string, unknown> | undefined }
+    | { success: false; error: { message: string } },
+) => {
+  const res = await getDayOrDays(args.queryParams, options);
+
+  if (res.status >= 400) {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(res.data ?? null),
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  const text = JSON.stringify(res.data ?? null);
+  const result = toStructuredContent(res.data);
+
+  return result.success
+    ? {
+        content: [{ type: 'text' as const, text }],
+        structuredContent: result.data,
+      }
+    : {
+        content: [
+          { type: 'text' as const, text },
+          { type: 'text' as const, text: result.error.message },
+        ],
+        isError: true,
+      };
+};
+
+export type getNamedArgs = {
+  pathParams: {
+    dateOnlyProperties: string;
+  };
+  queryParams: GetNamedParams;
+};
+
+export const getNamedHandler = async (
+  args: getNamedArgs,
+  options: RequestInit,
+  toStructuredContent: (
+    data: unknown,
+  ) =>
+    | { success: true; data: Record<string, unknown> | undefined }
+    | { success: false; error: { message: string } },
+) => {
+  const res = await getNamed(
+    args.pathParams.dateOnlyProperties,
+    args.queryParams,
+    options,
+  );
 
   if (res.status >= 400) {
     return {

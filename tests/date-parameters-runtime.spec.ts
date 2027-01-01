@@ -66,6 +66,26 @@ describe.each([
     ],
     ['a tuple', () => client.getTuple({ at: [date] }), `/tuple?at=${INSTANT}`],
     [
+      'a date or a string array',
+      () => client.getDayOrStrings({ value: date }),
+      `/day-or-strings?value=${DAY}`,
+    ],
+    [
+      'the strings of a date or a string array',
+      () => client.getDayOrStrings({ value: ['a', 'b'] }),
+      `/day-or-strings?value=a&value=b`,
+    ],
+    [
+      'the days of a date or a date array',
+      () => client.getDayOrDays({ value: [date, date] }),
+      `/day-or-days?value=${DAY},${DAY}`,
+    ],
+    [
+      'an object beside a path parameter named like the generated map',
+      () => client.getNamed('a', { range: { from: date } }),
+      `/named/a?from=${DAY}`,
+    ],
+    [
       'a form object',
       () => client.getFormObject({ range }),
       `/form-object?from=${DAY}&at=${INSTANT}&days=${DAY}&days=${DAY}`,

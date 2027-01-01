@@ -7,6 +7,8 @@
  */
 
 export * from './day';
+export * from './getDayOrDaysParams';
+export * from './getDayOrStringsParams';
 export * from './getDeepObjectAllOfParams';
 export * from './getDeepObjectOneOfParams';
 export * from './getDeepObjectParams';
@@ -16,6 +18,7 @@ export * from './getFormObjectParams';
 export * from './getJoinedBesideScalarParams';
 export * from './getJoinedDaysParams';
 export * from './getJoinedInstantsParams';
+export * from './getNamedParams';
 export * from './getScalarParams';
 export * from './getTupleParams';
 export * from './instant';

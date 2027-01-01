@@ -15,6 +15,9 @@ import {
   getJoinedInstantsHandler,
   getJoinedBesideScalarHandler,
   getTupleHandler,
+  getDayOrStringsHandler,
+  getDayOrDaysHandler,
+  getNamedHandler,
   getFormObjectHandler,
   getFormObjectJoinedHandler,
   getDeepObjectHandler,
@@ -29,6 +32,9 @@ import {
   GetJoinedInstantsInput,
   GetJoinedBesideScalarInput,
   GetTupleInput,
+  GetDayOrStringsInput,
+  GetDayOrDaysInput,
+  GetNamedInput,
   GetFormObjectInput,
   GetFormObjectJoinedInput,
   GetDeepObjectInput,
@@ -157,6 +163,63 @@ export const createMcpServer = (
     },
     (args, ctx) =>
       getTupleHandler(
+        args,
+        {
+          ...options,
+          signal: options?.signal
+            ? AbortSignal.any([options.signal, ctx.mcpReq.signal])
+            : ctx.mcpReq.signal,
+        },
+        () => ({ success: true as const, data: undefined }),
+      ),
+  );
+
+  tools.getDayOrStrings = server.registerTool(
+    'getDayOrStrings',
+    {
+      inputSchema: GetDayOrStringsInput,
+      annotations: { readOnlyHint: true },
+    },
+    (args, ctx) =>
+      getDayOrStringsHandler(
+        args,
+        {
+          ...options,
+          signal: options?.signal
+            ? AbortSignal.any([options.signal, ctx.mcpReq.signal])
+            : ctx.mcpReq.signal,
+        },
+        () => ({ success: true as const, data: undefined }),
+      ),
+  );
+
+  tools.getDayOrDays = server.registerTool(
+    'getDayOrDays',
+    {
+      inputSchema: GetDayOrDaysInput,
+      annotations: { readOnlyHint: true },
+    },
+    (args, ctx) =>
+      getDayOrDaysHandler(
+        args,
+        {
+          ...options,
+          signal: options?.signal
+            ? AbortSignal.any([options.signal, ctx.mcpReq.signal])
+            : ctx.mcpReq.signal,
+        },
+        () => ({ success: true as const, data: undefined }),
+      ),
+  );
+
+  tools.getNamed = server.registerTool(
+    'getNamed',
+    {
+      inputSchema: GetNamedInput,
+      annotations: { readOnlyHint: true },
+    },
+    (args, ctx) =>
+      getNamedHandler(
         args,
         {
           ...options,

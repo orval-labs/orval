@@ -438,9 +438,19 @@ const generateRequestFunctionParts = (
       : undefined,
   });
 
-  // The generated expression that stringifies one query value or array item.
-  const stringifyItem = (name: string, group: OpenApiParameterObject[]) =>
-    `${name} === null ? 'null' : ${getQueryValue(name, getDates(group))}`;
+  // The generated expression that stringifies one query array item. TypeScript
+  // rejects `instanceof` on the items of a `string[]`.
+  const stringifyItem = (group: OpenApiParameterObject[]) =>
+    `v === null ? 'null' : ${getQueryValue(
+      'v',
+      getDates(
+        group.filter(
+          (parameter) =>
+            isSchemaParameter(parameter) &&
+            holdsDateArray(parameter.schema, context),
+        ),
+      ),
+    )}`;
 
   // `pipeDelimited` / `spaceDelimited` arrays join their percent-encoded items
   // with `%7C` / `%20`. They bypass `URLSearchParams`, which would write the
@@ -479,7 +489,7 @@ const generateRequestFunctionParts = (
   const delimitedArrayImplementation =
     delimitedParameters.length > 0
       ? `if (Array.isArray(value) && delimitedParameters.has(key)) {
-      delimitedEntries.push(encodeURIComponent(key) + '=' + value.map((v) => encodeURIComponent(${stringifyItem('v', delimitedParameters)})).join(delimitedParameters.get(key)));
+      delimitedEntries.push(encodeURIComponent(key) + '=' + value.map((v) => encodeURIComponent(${stringifyItem(delimitedParameters)})).join(delimitedParameters.get(key)));
       return;
     }
       `
@@ -491,7 +501,7 @@ const generateRequestFunctionParts = (
 
     if (Array.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {
-        normalizedParams.append(key, ${stringifyItem('v', explodeParameters)});
+        normalizedParams.append(key, ${stringifyItem(explodeParameters)});
       });
       return;
     }
@@ -505,10 +515,10 @@ const generateRequestFunctionParts = (
     if (Array.isArray(value) && arrayFormatParameters.includes(key)) {
       ${
         arrayFormat === 'repeat'
-          ? `value.forEach((v) => { normalizedParams.append(key, ${stringifyItem('v', arrayFormatParameters)}); });`
+          ? `value.forEach((v) => { normalizedParams.append(key, ${stringifyItem(arrayFormatParameters)}); });`
           : arrayFormat === 'brackets'
-            ? `value.forEach((v) => { normalizedParams.append(key + '[]', ${stringifyItem('v', arrayFormatParameters)}); });`
-            : `normalizedParams.append(key, value.map((v) => ${stringifyItem('v', arrayFormatParameters)}).join(','));`
+            ? `value.forEach((v) => { normalizedParams.append(key + '[]', ${stringifyItem(arrayFormatParameters)}); });`
+            : `normalizedParams.append(key, value.map((v) => ${stringifyItem(arrayFormatParameters)}).join(','));`
       }
       return;
     }
@@ -623,9 +633,9 @@ const generateRequestFunctionParts = (
     : `${getUrlExportKeyword} ${getUrlFnName} = (${getUrlFnProps}) => {\n${
         queryParams
           ? `${paramsEncoding ? `${paramsEncoding}\n` : ''}  const normalizedParams = new URLSearchParams();
-${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n  const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '  const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '  ')}${getDateOnlyPropertiesDeclaration(dateOnlyProperties, '  ')}
+${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n  const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '  const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '  ')}
   Object.entries(${paramsEncoding ? 'encodedParams' : 'params || {}'}).forEach(([key, value]) => {
-    ${jsonImplementation}${emptyArrayImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
+    ${getDateOnlyPropertiesDeclaration(dateOnlyProperties, '')}${jsonImplementation}${emptyArrayImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
     ${isExplodeParametersOnly ? '' : normalParamsImplementation}
   });`
           : ''
