@@ -75,6 +75,79 @@ const ANGULAR_ERROR_IMPORT =
 const namedLikeTheHelper = (moreParameters = '') =>
   `export const external$HttpErrorResponseWithBody = <T>(config: { url: string; method: string; signal?: AbortSignal }${moreParameters}): Promise<T> => Promise.resolve(config as T);\n`;
 
+/** Operations whose success responses offer several media types. */
+const negotiated = (
+  content: Record<string, OpenApiSchemaObject>,
+  { acceptHeader = false } = {},
+): OpenApiDocument => {
+  const operation = (operationId: string) => ({
+    operationId,
+    parameters: acceptHeader
+      ? [
+          {
+            name: 'Accept',
+            in: 'header' as const,
+            schema: { type: 'string' as const },
+          },
+        ]
+      : [],
+    responses: {
+      '200': {
+        description: 'd',
+        content: Object.fromEntries(
+          Object.entries(content).map(([type, schema]) => [type, { schema }]),
+        ),
+      },
+      default: json({ $ref: '#/components/schemas/Problem' }),
+    },
+  });
+  return {
+    openapi: '3.1.0',
+    info: { title: 'Errors', version: '1.0.0' },
+    paths: {
+      '/report': {
+        get: operation('getReport'),
+        post: operation('createReport'),
+      },
+    },
+    components: { schemas: { Problem: object } },
+  };
+};
+
+/** A JSON operation with a `custom` string next to a file download. */
+const withCustomFormat: OpenApiDocument = {
+  openapi: '3.1.0',
+  info: { title: 'Errors', version: '1.0.0' },
+  paths: {
+    '/items': {
+      get: {
+        operationId: 'getItems',
+        responses: {
+          '200': json({
+            type: 'object',
+            properties: { id: { type: 'string', format: 'custom' } },
+          }),
+        },
+      },
+    },
+    '/file': {
+      get: {
+        operationId: 'getFile',
+        responses: {
+          '200': {
+            description: 'd',
+            content: {
+              'application/octet-stream': {
+                schema: { type: 'string', format: 'binary' },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
 describe('the generated error type of angular-query (#4939)', () => {
   let workspace: string;
 
@@ -242,4 +315,81 @@ describe('the generated error type of angular-query (#4939)', () => {
     expect(code(files)).not.toMatch(ANGULAR_ERROR_IMPORT);
     expect(check(files)).toEqual([]);
   });
+
+  /** Maps the `custom` format to `name`, declared in `foreign.ts`. */
+  const generateWithForeign = async (name: string, declaration: string) => {
+    await writeFile(path.join(workspace, 'foreign.ts'), declaration);
+    const files = await generate(withCustomFormat, {
+      override: {
+        formatType: {
+          custom: { type: name, import: { name, importPath: '../foreign' } },
+        },
+      },
+    });
+    return { ...files, 'foreign.ts': declaration };
+  };
+
+  it('compiles next to a format type with the name of the helper', async () => {
+    const files = await generateWithForeign(
+      '$HttpErrorResponseWithBody',
+      'export interface $HttpErrorResponseWithBody { id: string }\n',
+    );
+
+    expect(check(files)).toEqual([]);
+  });
+
+  it('types a blob body as the global next to a format type named Blob', async () => {
+    const files = await generateWithForeign(
+      'Blob',
+      'export interface Blob { size: number }\n',
+    );
+    const read = `import type { GetFileQueryError } from './out/api';
+export const read = (failure: GetFileQueryError) => failure.error?.text();
+`;
+    await writeFile(path.join(workspace, 'read.ts'), read);
+
+    expect(check({ ...files, 'read.ts': read })).toEqual([]);
+  });
+
+  const jsonAndText = {
+    'application/json': object,
+    'text/plain': { type: 'string' },
+  } satisfies Record<string, OpenApiSchemaObject>;
+
+  const aliases = ['GetReportQueryError', 'CreateReportMutationError'];
+
+  it('has the body of the default media type when the hooks cannot choose', async () => {
+    const files = await generate(negotiated(jsonAndText), {
+      override: { requestOptions: false },
+    });
+    const read = `import type { ${aliases.join(', ')} } from './out/api';
+export const read = (query: ${aliases[0]}, mutation: ${aliases[1]}) => [
+  query.error?.code,
+  mutation.error?.code,
+];
+`;
+    await writeFile(path.join(workspace, 'read.ts'), read);
+
+    expect(check({ ...files, 'read.ts': read })).toEqual([]);
+  });
+
+  it.each([
+    { by: 'request options', requestOptions: true, acceptHeader: false },
+    { by: 'a declared header', requestOptions: false, acceptHeader: true },
+  ])(
+    'joins the bodies when the hooks can choose by $by',
+    async ({ requestOptions, acceptHeader }) => {
+      const files = await generate(negotiated(jsonAndText, { acceptHeader }), {
+        headers: true,
+        override: { requestOptions },
+      });
+
+      for (const alias of aliases) {
+        expect(code(files)).toContain(
+          `export type ${alias} = $HttpErrorResponseWithBody<Problem | string>`,
+        );
+      }
+      expect(check(files)).toEqual([]);
+    },
+  );
 });

@@ -169,7 +169,8 @@ export const getRawResponseType = (
 
 /**
  * How `HttpClient` reads the response of an operation: the `responseType`
- * option of the request, and the values that the request can send it with.
+ * option of the request, the values that the request can send it with, and the
+ * value without a choice from the caller.
  */
 export const getAngularResponseType = (
   verbOptions: GeneratorVerbOptions,
@@ -193,6 +194,10 @@ export const getAngularResponseType = (
     values: dependsOnAccept
       ? [...new Set(accept.responseTypes.values())]
       : [constant ?? 'json'],
+    defaultValue:
+      constant ??
+      accept?.responseTypes.get(accept.defaultContentType) ??
+      'json',
   };
 };
 

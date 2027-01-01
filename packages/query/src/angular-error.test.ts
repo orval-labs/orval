@@ -12,6 +12,7 @@ describe('getAngularRequestError (#4939)', () => {
       originalSchema?: { type: 'string' };
     }[],
     errors = 'Problem',
+    { choosesAccept = true, reservedSchemaNames = new Set<string>() } = {},
   ) => {
     const verbOptions = createTestGeneratorVerbOptions({
       operationName: 'items',
@@ -29,13 +30,15 @@ describe('getAngularRequestError (#4939)', () => {
       },
       isBlob: success.length === 1 && success[0].value === 'Blob',
     } as never;
-    return getAngularRequestError(verbOptions, {
+    const context = {
+      reservedSchemaNames,
       output: {
         httpClient: 'angular',
         override: { components: { schemas: { prefix: '', suffix: '' } } },
       },
       spec: {},
-    } as unknown as ContextSpec).type;
+    } as unknown as ContextSpec;
+    return getAngularRequestError(verbOptions, context, choosesAccept).type;
   };
 
   const text = {
@@ -66,5 +69,25 @@ describe('getAngularRequestError (#4939)', () => {
 
   it('types the body of a text request without error responses', () => {
     expect(typeFor([text], '')).toBe('$HttpErrorResponseWithBody<string>');
+  });
+
+  it('has the body of the default media type without a choice', () => {
+    expect(
+      typeFor([text, blob, json], 'Problem', { choosesAccept: false }),
+    ).toBe('$HttpErrorResponseWithBody<Problem>');
+  });
+
+  it('numbers the type when an import has its name', () => {
+    expect(
+      typeFor([json], 'Problem', {
+        reservedSchemaNames: new Set(['$HttpErrorResponseWithBody']),
+      }),
+    ).toBe('$HttpErrorResponseWithBody2<Problem>');
+  });
+
+  it('names the global Blob when an import has its name', () => {
+    expect(
+      typeFor([blob], '', { reservedSchemaNames: new Set(['Blob']) }),
+    ).toBe('$HttpErrorResponseWithBody<globalThis.Blob>');
   });
 });

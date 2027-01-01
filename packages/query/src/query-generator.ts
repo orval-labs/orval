@@ -1919,7 +1919,7 @@ export const generateQueryHook = async (
   let mutators: GeneratorMutator[] | undefined;
   const requestError = mutator
     ? undefined
-    : adapter.getRequestError?.(verbOptions, context);
+    : adapter.getRequestError?.(verbOptions, context, !!accept);
 
   const {
     effectiveUseQuery,
@@ -2346,6 +2346,7 @@ ${queryKeyFns}`;
       httpClient,
       doc: baseHookDoc,
       adapter,
+      requestErrorType: requestError?.type,
       resolvedMutationOptionsMutator: resolvedQueryMutators?.mutationOptions,
     });
 

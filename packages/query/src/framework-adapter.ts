@@ -183,11 +183,14 @@ export interface FrameworkAdapter {
 
   /**
    * The error type of a hook, for an adapter whose client rejects with its own
-   * error class. Only for an operation without a custom mutator. Angular only.
+   * error class. Only for an operation without a custom mutator.
+   * `choosesAccept` is whether the hooks can pass a media type to the request.
+   * Angular only.
    */
   getRequestError?(
     verbOptions: GeneratorVerbOptions,
     context: ContextSpec,
+    choosesAccept: boolean,
   ): RequestError;
 
   /**
