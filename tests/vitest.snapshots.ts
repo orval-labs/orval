@@ -36,6 +36,7 @@ export default defineConfig({
             'effect-schemas-runtime.spec.ts',
             'valibot-reusable-runtime.spec.ts',
             'valibot-schemas-runtime.spec.ts',
+            'validator-defaults-runtime.spec.ts',
             'valibot-model-type-checks.spec.ts',
             'zod-model-type-checks.spec.ts',
             'content-query-params-and-raw-bodies.spec.ts',
