@@ -11,11 +11,15 @@ import * as mini from 'zod/mini';
 import * as zod3 from 'zod/v3';
 
 import {
+  createTestContextSpec,
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
 import { toScript } from '../../core/src/test-utils/typescript';
-import { generateZodSections } from './index';
+import {
+  generateZodSections,
+  generateZodValidationSchemaDefinition,
+} from './index';
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const content = (schema: OpenApiReferenceObject) => ({
@@ -1348,5 +1352,269 @@ describe('nested compositions in strict mode', () => {
     const result = await parse(components, 4, {});
     expect(result.success).toBe(true);
     expect(result.data).toEqual({ config: { extra: 1, label: 'x' } });
+  });
+
+  it('generates reusable schemas for 9 mutually referencing allOf components without exponential blowup', () => {
+    const components: Record<string, unknown> = {};
+    for (let i = 0; i < 9; i++) {
+      components[`S${i}`] = {
+        allOf: [
+          ...Array.from({ length: 9 }, (_, j) => j)
+            .filter((j) => j !== i)
+            .map((j) => ref(`S${j}`)),
+          {
+            type: 'object',
+            required: [`p${i}`],
+            properties: { [`p${i}`]: text },
+          },
+        ],
+      };
+    }
+
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: components as Record<string, OpenApiSchemaObject>,
+        },
+      },
+    });
+    const definition = generateZodValidationSchemaDefinition(
+      {
+        allOf: [ref('S0')],
+        default: { p0: 'ok' },
+      } as OpenApiSchemaObject,
+      context,
+      'S0',
+      true,
+      true,
+      { useReusableSchemas: true },
+    );
+    const defaultCall = definition.functions.find(([fn]) => fn === 'default');
+    expect(defaultCall?.[1]).toBe('S0Default');
+    expect(definition.consts.join('\n')).toContain('"p0": "ok"');
+  });
+
+  it('generates reusable schemas for an 18-layer diamond allOf DAG without stack overflow', () => {
+    const components: Record<string, unknown> = {
+      Leaf: {
+        type: 'object',
+        required: ['leaf'],
+        properties: { leaf: text },
+      },
+    };
+    for (let layer = 18; layer >= 0; layer--) {
+      const children =
+        layer === 18
+          ? [ref('Leaf')]
+          : [ref(`L${layer + 1}A`), ref(`L${layer + 1}B`)];
+      components[`L${layer}A`] = { allOf: children };
+      components[`L${layer}B`] = { allOf: children };
+    }
+
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: components as Record<string, OpenApiSchemaObject>,
+        },
+      },
+    });
+    const definition = generateZodValidationSchemaDefinition(
+      {
+        allOf: [ref('L0A')],
+        default: { leaf: 'ok' },
+      } as OpenApiSchemaObject,
+      context,
+      'L0A',
+      true,
+      true,
+      { useReusableSchemas: true },
+    );
+    const defaultCall = definition.functions.find(([fn]) => fn === 'default');
+    expect(defaultCall?.[1]).toBe('L0ADefault');
+    expect(definition.consts.join('\n')).toContain('"leaf": "ok"');
+  });
+
+  it('preserves later-member precedence and own-property precedence across diamond allOf defaults', () => {
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: {
+            Shared: {
+              type: 'object',
+              properties: {
+                shared: { type: 'string', enum: ['fromShared'] },
+              },
+            },
+            Left: {
+              allOf: [
+                ref('Shared'),
+                {
+                  type: 'object',
+                  properties: {
+                    kind: { type: 'string', enum: ['fromLeft'] },
+                    tupleOrArr: { type: 'array', items: text },
+                  },
+                },
+              ],
+            },
+            Right: {
+              allOf: [
+                ref('Shared'),
+                {
+                  type: 'object',
+                  properties: {
+                    kind: { type: 'string', enum: ['fromRight'] },
+                    tupleOrArr: {
+                      type: 'array',
+                      prefixItems: [text],
+                    },
+                  },
+                },
+              ],
+            },
+          } as unknown as Record<string, OpenApiSchemaObject>,
+        },
+      },
+    });
+
+    const definition = generateZodValidationSchemaDefinition(
+      {
+        allOf: [ref('Left'), ref('Right')],
+        default: {
+          shared: 'fromShared',
+          kind: 'fromRight',
+          tupleOrArr: ['a'],
+        },
+      } as OpenApiSchemaObject,
+      context,
+      'Diamond',
+      true,
+      true,
+    );
+    // Right overrides Left's array with a tuple, forcing inline default formatting.
+    const defaultCall = definition.functions.find(([fn]) => fn === 'default');
+    expect(defaultCall?.[1]).toContain('"kind": "fromRight" as const');
+    expect(definition.consts).toEqual([]);
+  });
+
+  it('reports the first forward path when a shared allOf member has boolean required', () => {
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: {
+            First: {
+              allOf: [
+                {
+                  type: 'object',
+                  required: true,
+                  properties: { a: text },
+                },
+              ],
+            },
+            Second: {
+              allOf: [
+                {
+                  type: 'object',
+                  required: true,
+                  properties: { b: text },
+                },
+              ],
+            },
+          } as unknown as Record<string, OpenApiSchemaObject>,
+        },
+      },
+    });
+
+    expect(() =>
+      generateZodValidationSchemaDefinition(
+        {
+          allOf: [ref('First'), ref('Second')],
+          default: { a: 'x' },
+        } as OpenApiSchemaObject,
+        context,
+        'Root',
+        true,
+        true,
+      ),
+    ).toThrow(/schema "#\/components\/schemas\/First\.allOf\[0\]"/);
+  });
+
+  it('handles a 5000-node linear allOf chain with an object default without stack overflow', () => {
+    const components: Record<string, unknown> = {
+      Leaf: {
+        type: 'object',
+        required: ['leaf'],
+        properties: { leaf: text },
+      },
+    };
+    for (let i = 4999; i >= 0; i--) {
+      const target = i === 4999 ? 'Leaf' : `N${i + 1}`;
+      components[`N${i}`] = { allOf: [ref(target)] };
+    }
+
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: components as Record<string, OpenApiSchemaObject>,
+        },
+      },
+    });
+
+    const definition = generateZodValidationSchemaDefinition(
+      {
+        allOf: [ref('N0')],
+        default: { leaf: 'ok' },
+      } as OpenApiSchemaObject,
+      context,
+      'ChainRoot',
+      true,
+      true,
+      { useReusableSchemas: true },
+    );
+    expect(definition.functions.some(([fn]) => fn === 'default')).toBe(true);
+  });
+
+  it('does not pollute Object.prototype when an allOf property is named __proto__', () => {
+    const protoProps: Record<string, unknown> = {};
+    Object.defineProperty(protoProps, '__proto__', {
+      value: { type: 'array', prefixItems: [text] },
+      enumerable: true,
+      configurable: true,
+    });
+    const defaultObj: Record<string, unknown> = {};
+    Object.defineProperty(defaultObj, '__proto__', {
+      value: ['ok'],
+      enumerable: true,
+      configurable: true,
+    });
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: {
+            ProtoSchema: {
+              type: 'object',
+              properties: protoProps,
+            },
+          } as unknown as Record<string, OpenApiSchemaObject>,
+        },
+      },
+    });
+
+    const definition = generateZodValidationSchemaDefinition(
+      {
+        allOf: [ref('ProtoSchema')],
+        default: defaultObj,
+      } as OpenApiSchemaObject,
+      context,
+      'ProtoRoot',
+      true,
+      true,
+    );
+    expect(({} as Record<string, unknown>).type).toBeUndefined();
+    // Only an own enumerable `__proto__` property reaches `Object.values(properties)`
+    // and triggers inline tuple default formatting (`consts` stays empty).
+    expect(definition.consts).toEqual([]);
+    const defaultCall = definition.functions.find(([fn]) => fn === 'default');
+    expect(defaultCall?.[1]).toContain('"__proto__": ["ok" as const]');
   });
 });

@@ -38,6 +38,7 @@ import {
   resolveMockValue,
 } from '../resolvers';
 import { extractArrayItemMock } from './array-item-factory';
+import type { VisitedAllOfState } from './combine';
 import { getMockObject } from './object';
 
 interface GetMockScalarOptions {
@@ -59,6 +60,7 @@ interface GetMockScalarOptions {
   // inheritance; threaded through to `combineSchemasMock`.
   // See `existingReferencedAllOfRefs` docs in getters/combine.ts.
   existingReferencedAllOfRefs?: string[];
+  visitedAllOfRefs?: VisitedAllOfState;
   splitMockImplementations: string[];
   // This is used to add the overrideResponse to the object
   allowOverride?: boolean;
@@ -183,6 +185,7 @@ export function getMockScalar({
   context,
   existingReferencedProperties,
   existingReferencedAllOfRefs = [],
+  visitedAllOfRefs,
   splitMockImplementations,
   allowOverride = false,
   isArrayItems,
@@ -1019,6 +1022,7 @@ export function getMockScalar({
         imports,
         existingReferencedProperties,
         existingReferencedAllOfRefs,
+        visitedAllOfRefs,
         splitMockImplementations,
         allowOverride,
       });
