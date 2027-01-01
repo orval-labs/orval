@@ -1,4 +1,4 @@
-import type { GeneratorImport } from '@orval/core';
+import type { GeneratorImport, OpenApiSchemaObject } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../../../core/src/test-utils/context';
@@ -29,6 +29,23 @@ describe('formatSchemaExampleValue', () => {
     expect(value).toBe(
       '{ id: 1, createdAt: new Date("2023-12-31T06:46:39.477Z"), birthDate: new Date("2023-12-31") }',
     );
+  });
+
+  it.each([
+    { type: 'string', format: 'date', enum: ['2026-01-01'] },
+    { type: 'string', format: 'date', const: '2026-01-01' },
+    { anyOf: [{ type: 'string', format: 'date', enum: ['2026-01-01'] }] },
+  ] as OpenApiSchemaObject[])('keeps a literal example a string: %j', (day) => {
+    expect(formatSchemaExampleValue('2026-01-01', day, dateContext)).toBe(
+      '"2026-01-01"',
+    );
+    expect(
+      formatSchemaExampleValue(
+        { day: '2026-01-01' },
+        { type: 'object', properties: { day } },
+        dateContext,
+      ),
+    ).toBe('{ day: "2026-01-01" }');
   });
 
   it('converts date fields inside array response examples', () => {

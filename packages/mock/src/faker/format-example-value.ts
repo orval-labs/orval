@@ -72,7 +72,11 @@ function getEffectiveScalarFormat(
   resolved: OpenApiNonBooleanSchemaObject | undefined,
   context: ContextSpec,
 ): string | undefined {
-  if (!resolved) {
+  // An enum or a constant is typed as its literals, whatever its format.
+  const isLiteral = (schema: OpenApiNonBooleanSchemaObject) =>
+    !!schema.enum || schema.const !== undefined;
+
+  if (!resolved || isLiteral(resolved)) {
     return undefined;
   }
 
@@ -91,7 +95,11 @@ function getEffectiveScalarFormat(
     const resolvable = isSchemaObject(variant) ? variant : undefined;
     const resolvedVariant = resolveSchema(resolvable, context);
 
-    if (isConvertedFormat(resolvedVariant?.format)) {
+    if (
+      resolvedVariant &&
+      !isLiteral(resolvedVariant) &&
+      isConvertedFormat(resolvedVariant.format)
+    ) {
       return resolvedVariant.format;
     }
   }

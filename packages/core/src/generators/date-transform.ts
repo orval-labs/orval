@@ -14,7 +14,7 @@ import {
   isPlainStringFormatType,
   isSchemaParameter,
 } from '../getters';
-import { getGlobalTypeNames } from '../getters/scalar';
+import { getGlobalTypeNames, hasScalarEnum } from '../getters/scalar';
 import { resolveRef } from '../resolvers/ref';
 import {
   getProjectedDiscriminatorMember,
@@ -809,6 +809,9 @@ const buildResolvedStatements = ({
   seenStringLeaves: Set<string>;
 }): BuildResult => {
   if (isBooleanJsonSchema(schema)) return emptyResult();
+  // The enum types the value as its literals, so a date in the composition
+  // beside it must not convert the value.
+  if (hasScalarEnum(schema)) return emptyResult();
 
   const scopedSeenStringLeaves = ref
     ? new Set(seenStringLeaves)

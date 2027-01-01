@@ -2466,12 +2466,12 @@ describe('getMockScalar (enum and const next to a format)', () => {
     expect(getValue({ format, const: value })).toBe(`"${value}"`);
   });
 
-  it('only uses the const of a date with useDates, which types enums as Date', () => {
+  it('only uses the const or enum values of a date with useDates', () => {
     expect(getValue({ format: 'date', const: '2026-01-01' }, true)).toBe(
       '"2026-01-01"',
     );
     expect(getValue({ format: 'date', enum: ['2026-01-01'] }, true)).toBe(
-      'new Date(faker.date.past().toISOString().slice(0, 10))',
+      "faker.helpers.arrayElement(['2026-01-01'] as const)",
     );
   });
 

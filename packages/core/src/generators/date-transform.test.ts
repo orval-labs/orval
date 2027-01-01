@@ -55,6 +55,28 @@ const toRunnableJs = (implementation: string): string => {
 };
 
 describe('buildDateTransformStatements', () => {
+  it('leaves an enum with a date in its allOf as it is', () => {
+    const date = { type: 'string', format: 'date' };
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          type: 'object',
+          properties: {
+            day: { ...date, enum: ['2026-01-01'], allOf: [date] },
+            other: { allOf: [date] },
+          },
+        } as OpenApiSchemaObject,
+        accessor: 'data',
+        context: makeContext(),
+      }),
+    ).toEqual([
+      'if (data.other != null) {',
+      "  data.other = typeof data.other === 'string' ? new Date(data.other) : data.other;",
+      '}',
+    ]);
+  });
+
   it('emits a guarded assignment for an optional date property', () => {
     const schema: OpenApiSchemaObject = {
       type: 'object',

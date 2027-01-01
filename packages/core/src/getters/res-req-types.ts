@@ -1363,6 +1363,7 @@ function getSchemaFormDataAndUrlEncoded({
     let stringOnlyItems = false;
     let scalarOnlyItems = false;
     let skipBlobDateItems = false;
+    let skipNullItems = false;
     const schemaItems = getSchemaItems(schema);
     if (schemaItems) {
       const { schema: resolvedItem } = resolveSchemaRef(schemaItems, context);
@@ -1437,6 +1438,10 @@ function getSchemaFormDataAndUrlEncoded({
         itemType === 'boolean'
       ) {
         valueStr = 'value.toString()';
+      } else {
+        // A date enum is a plain string, but can be null like a date.
+        skipNullItems =
+          usesFormValueHelper(context) && isItemNullable(resolvedItem, context);
       }
     }
 
@@ -1447,7 +1452,9 @@ function getSchemaFormDataAndUrlEncoded({
         ? `{ if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') { ${append}; } }`
         : stringOnlyItems
           ? `{ if (typeof value === 'string') { ${append}; } }`
-          : append;
+          : skipNullItems
+            ? `{ if (value !== null && value !== undefined) { ${append}; } }`
+            : append;
     return withFormValueHelper(
       `${form}${propName}.forEach(value => ${body})\n`,
     );
@@ -1811,7 +1818,8 @@ const usesFormValueHelper = (context: ContextSpec) =>
 
 /**
  * The schema's `date` / `date-time` format, directly or through an `allOf` /
- * `anyOf` / `oneOf` member (e.g. `allOf: [{ $ref: Timestamp }]`).
+ * `anyOf` / `oneOf` member (e.g. `allOf: [{ $ref: Timestamp }]`). An enum is
+ * typed as its literals, so it has none.
  */
 function getDateFormat(
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -2507,6 +2515,11 @@ function resolveSchemaPropertiesToFormData({
             (Array.isArray(itemType) && itemType.includes('boolean'))
           ) {
             valueStr = 'value.toString()';
+          } else {
+            // A date enum is a plain string, but can be null like a date.
+            skipNullItems =
+              usesFormValueHelper(context) &&
+              isItemNullable(resolvedItem, context);
           }
         }
       }

@@ -373,10 +373,8 @@ export function getMockScalar({
     !modelFormatType?.mock &&
     !hasExplicitBinaryFormatOverride;
   // `enum` and `const` list the only allowed values, so they win over the
-  // format. A date enum stays a `Date` where `getScalar` types it as `Date`.
-  const hasFixedValues =
-    'const' in item ||
-    (!!item.enum && !isDateFormatType(item.format, context.output.override));
+  // format.
+  const hasFixedValues = 'const' in item || !!item.enum;
   if (
     item.format &&
     Object.hasOwn(ALL_FORMAT, item.format) &&

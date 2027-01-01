@@ -1380,6 +1380,44 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       ['history', '2026-01-02T03:04:05.000Z'],
     ];
 
+    it.each([
+      {
+        type: ['string', 'null'],
+        format: 'date',
+        enum: ['2026-01-01', null],
+      },
+      {
+        anyOf: [
+          { type: 'string', format: 'date', enum: ['2026-01-01'] },
+          { type: 'null' },
+        ],
+      },
+    ] as OpenApiSchemaObject[])(
+      'skips the null items of a date enum array: %j',
+      (items) => {
+        const days: OpenApiSchemaObject = { type: 'array', items };
+        const values = ['2026-01-01', null];
+
+        const [field] = getResReqTypes(
+          requestBody({ type: 'object', properties: { days } }),
+          'Event',
+          useDatesContext,
+        );
+        expect(formEntries(field.formData, { days: values })).toEqual([
+          ['days', '2026-01-01'],
+        ]);
+
+        const [root] = getResReqTypes(
+          requestBody(days),
+          'Event',
+          useDatesContext,
+        );
+        expect(formEntries(root.formData, values)).toEqual([
+          ['data', '2026-01-01'],
+        ]);
+      },
+    );
+
     it('serializes Date values as ISO strings in multipart bodies', () => {
       const [result] = getResReqTypes(
         requestBody(eventSchema),

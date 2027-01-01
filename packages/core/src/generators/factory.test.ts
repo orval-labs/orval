@@ -720,6 +720,26 @@ describe('generateFactory', () => {
     expect(result?.model).toContain("dateField: new Date('2026-01-01')");
   });
 
+  it('keeps the default of a date enum a string with useDates = true', () => {
+    const result = generateFactory(
+      {
+        type: 'object',
+        required: ['day'],
+        properties: {
+          day: {
+            type: 'string',
+            format: 'date',
+            enum: ['2026-01-01', '2026-01-02'],
+            default: '2026-01-02',
+          },
+        },
+      },
+      'DateEnumDefault',
+      createMockContext({ override: { useDates: true } }),
+    );
+    expect(result?.model).toContain('day: "2026-01-02"');
+  });
+
   it('escapes a quote in a date default so it cannot close the literal', () => {
     // The default is document text spliced into a hand-built single-quoted
     // literal. An unescaped quote appended expressions to the `new Date(...)`

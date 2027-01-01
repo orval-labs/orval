@@ -5,7 +5,7 @@ import {
   getGlobalTypeNames,
   getModelFormatType,
   getFormatTypeError,
-  isDateFormatType,
+  isDateModelSchema,
 } from '../getters/scalar';
 import type {
   ContextSpec,
@@ -852,7 +852,7 @@ function fitsValue(
     isBigIntModel(schema, context) ||
     isBlobModel(schema) ||
     getModelFormatType(schema, context) ||
-    isDateFormatType(schema.format, context.output.override)
+    isDateModelSchema(schema, context.output.override)
   ) {
     return false;
   }
@@ -3188,7 +3188,7 @@ function buildDefaultPayload(
   }
   if (
     typeof schema.default === 'string' &&
-    isDateFormatType(schema.format, context.output.override)
+    isDateModelSchema(schema, context.output.override)
   ) {
     // The default is document text, and this builds a single-quoted literal by
     // hand: an unescaped `'` closed it and appended expressions to the
@@ -3232,8 +3232,7 @@ function buildPrimitivePayload(
       return formatValue(sampleEnumValue(schema, enumValues));
     }
     const isDateFormat =
-      !schema.enum &&
-      (schema.format === 'date' || schema.format === 'date-time');
+      schema.format === 'date' || schema.format === 'date-time';
     const wireValue = isDateFormat ? `'${new Date(0).toISOString()}'` : "''";
     const formatType = getModelFormatType(schema, context);
     if (formatType) {
@@ -3246,7 +3245,7 @@ function buildPrimitivePayload(
         imports,
       );
     }
-    return isDateFormatType(schema.format, context.output.override)
+    return isDateModelSchema(schema, context.output.override)
       ? 'new Date(0)'
       : wireValue;
   }
