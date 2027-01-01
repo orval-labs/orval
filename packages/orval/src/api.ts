@@ -94,7 +94,9 @@ function aliasCollidingMutators(
   output: NormalizedOutputOptions,
 ): void {
   const isSingleFile =
-    output.mode === OutputMode.SINGLE || output.mode === OutputMode.SPLIT;
+    output.client === OutputClient.MCP ||
+    output.mode === OutputMode.SINGLE ||
+    output.mode === OutputMode.SPLIT;
   const files = groupBy(verbOptions, (verbOption) =>
     isSingleFile ? '' : getOperationTagKey(verbOption),
   );
@@ -139,10 +141,17 @@ function aliasCollidingMutators(
 
     if (collidingSources.length === 0) continue;
 
+    // Seed generated operation names only when selecting replacement aliases
+    // so non-colliding mutator names stay untouched.
+    const aliasTaken = new Set(taken);
+    for (const operation of operations) {
+      if (operation.operationName) aliasTaken.add(operation.operationName);
+    }
+
     for (const { source, bindingName } of collidingSources) {
-      const uniqueName = getUniqueName(bindingName, taken);
+      const uniqueName = getUniqueName(bindingName, aliasTaken);
       assignedBySource.set(source, uniqueName);
-      taken.add(uniqueName);
+      aliasTaken.add(uniqueName);
     }
 
     for (const { verbOption, slot, mutator, source, bindingName } of slots) {

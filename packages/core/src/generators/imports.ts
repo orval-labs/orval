@@ -118,16 +118,13 @@ export function generateMutatorImports({
   implementation,
   oneMore,
 }: GenerateMutatorImportsOptions) {
+  const usedMutators = implementation
+    ? filterUsedMutators(mutators, implementation)
+    : mutators;
+  const emittedValueImports = new Set<string>();
+  const emittedTypeImports = new Set<string>();
   let imports = '';
-  for (const mutator of uniqueWith(
-    implementation ? filterUsedMutators(mutators, implementation) : mutators,
-    (a, b) =>
-      a.name === b.name &&
-      a.localAlias === b.localAlias &&
-      a.default === b.default &&
-      a.path === b.path &&
-      a.exportName === b.exportName,
-  )) {
+  for (const mutator of usedMutators) {
     // Relative mutator paths are written relative to the output root, so in
     // tags-split mode (`oneMore`) they need an extra `../` to reach the file
     // from the deeper per-tag directory. Bare specifiers (e.g. `@scope/axios`)
@@ -139,8 +136,11 @@ export function generateMutatorImports({
       ? (mutator.localAlias ?? mutator.name)
       : `{ ${mutator.exportName ? `${mutator.exportName} as ${mutator.localAlias ?? mutator.name}` : `${mutator.name}${mutator.localAlias ? ` as ${mutator.localAlias}` : ''}`} }`;
 
-    imports += `import ${importDefault} from '${path}';`;
-    imports += '\n';
+    const valueImportLine = `import ${importDefault} from '${path}';\n`;
+    if (!emittedValueImports.has(valueImportLine)) {
+      emittedValueImports.add(valueImportLine);
+      imports += valueImportLine;
+    }
 
     if (implementation && (mutator.hasErrorType || mutator.bodyTypeName)) {
       let errorImportName = '';
@@ -150,8 +150,9 @@ export function generateMutatorImports({
       if (
         mutator.hasErrorType &&
         implementation.includes(mutator.errorTypeName) &&
-        !imports.includes(`{ ${targetErrorImportName} `)
+        !emittedTypeImports.has(mutator.errorTypeName)
       ) {
+        emittedTypeImports.add(mutator.errorTypeName);
         errorImportName = targetErrorImportName;
       }
 
@@ -162,16 +163,16 @@ export function generateMutatorImports({
       if (
         mutator.bodyTypeName &&
         implementation.includes(mutator.bodyTypeName) &&
-        !imports.includes(` ${targetBodyImportName} }`)
+        !emittedTypeImports.has(mutator.bodyTypeName)
       ) {
+        emittedTypeImports.add(mutator.bodyTypeName);
         bodyImportName = targetBodyImportName ?? '';
       }
 
       if (bodyImportName || errorImportName) {
         imports += `import type { ${errorImportName}${
           errorImportName && bodyImportName ? ' , ' : ''
-        }${bodyImportName} } from '${path}';`;
-        imports += '\n';
+        }${bodyImportName} } from '${path}';\n`;
       }
     }
   }

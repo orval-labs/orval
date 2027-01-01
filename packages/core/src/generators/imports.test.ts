@@ -668,5 +668,63 @@ export type MyError = Error;
         "import { customA } from './m/a';\nimport { customA as customA2 } from './m/b';\n",
       );
     });
+
+    it('keeps operation-specific ErrorType and BodyType imports for shared default mutators (#5154)', () => {
+      const first = {
+        ...makeMutator('./m/default'),
+        name: 'customDefault',
+        default: true,
+        hasErrorType: true,
+        errorTypeName: 'GetPetErrorType',
+        bodyTypeName: 'GetPetBodyType',
+      };
+      const second = {
+        ...makeMutator('./m/default'),
+        name: 'customDefault',
+        default: true,
+        hasErrorType: true,
+        errorTypeName: 'CreatePetErrorType',
+        bodyTypeName: 'CreatePetBodyType',
+      };
+
+      expect(
+        generateMutatorImports({
+          mutators: [first, second],
+          implementation:
+            'customDefault<GetPetBodyType, GetPetErrorType>(); customDefault<CreatePetBodyType, CreatePetErrorType>();',
+        }),
+      ).toBe(
+        "import customDefault from './m/default';\n" +
+          "import type { ErrorType as GetPetErrorType , BodyType as GetPetBodyType } from './m/default';\n" +
+          "import type { ErrorType as CreatePetErrorType , BodyType as CreatePetBodyType } from './m/default';\n",
+      );
+    });
+
+    it('emits named ErrorType only once across colliding mutator files (#5154)', () => {
+      const first = {
+        ...makeMutator('./m/a'),
+        name: 'customA',
+        hasErrorType: true,
+        errorTypeName: 'ErrorType',
+      };
+      const second = {
+        ...makeMutator('./m/b'),
+        name: 'customA2',
+        exportName: 'customA',
+        hasErrorType: true,
+        errorTypeName: 'ErrorType',
+      };
+
+      expect(
+        generateMutatorImports({
+          mutators: [first, second],
+          implementation: 'customA<ErrorType>(); customA2<ErrorType>();',
+        }),
+      ).toBe(
+        "import { customA } from './m/a';\n" +
+          "import type { ErrorType } from './m/a';\n" +
+          "import { customA as customA2 } from './m/b';\n",
+      );
+    });
   });
 });

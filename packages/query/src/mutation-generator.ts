@@ -605,6 +605,7 @@ export interface MutationHookContext {
   httpClient: OutputHttpClient;
   doc: string;
   adapter: FrameworkAdapter;
+  resolvedMutationOptionsMutator?: GeneratorMutator;
 }
 
 export const generateMutationHook = async ({
@@ -614,6 +615,7 @@ export const generateMutationHook = async ({
   httpClient,
   doc,
   adapter,
+  resolvedMutationOptionsMutator,
 }: MutationHookContext): Promise<{
   implementation: string;
   mutators: GeneratorMutator[] | undefined;
@@ -633,15 +635,17 @@ export const generateMutationHook = async ({
   const { route, context, output } = options;
   const query = override.query;
 
-  const mutationOptionsMutator = query.mutationOptions
-    ? await generateMutator({
-        output,
-        mutator: query.mutationOptions,
-        name: `${operationName}MutationOptions`,
-        workspace: context.workspace,
-        tsconfig: context.output.tsconfig,
-      })
-    : undefined;
+  const mutationOptionsMutator =
+    resolvedMutationOptionsMutator ??
+    (query.mutationOptions
+      ? await generateMutator({
+          output,
+          mutator: query.mutationOptions,
+          name: `${operationName}MutationOptions`,
+          workspace: context.workspace,
+          tsconfig: context.output.tsconfig,
+        })
+      : undefined);
 
   const bodyOptionalMark = body.isOptional ? '?' : '';
   const variables = props.map((prop) => {
