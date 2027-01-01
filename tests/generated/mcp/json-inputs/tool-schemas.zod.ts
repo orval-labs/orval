@@ -123,6 +123,16 @@ export const UploadBody = zod.object({
     )
     .min(uploadBodyImagesMin)
     .optional(),
+  imagesOrNames: zod
+    .array(
+      zod.union([
+        zod
+          .base64()
+          .transform((value) => new Blob([zod.util.base64ToUint8Array(value)])),
+        zod.string(),
+      ]),
+    )
+    .optional(),
   fileOrText: zod
     .union([
       zod

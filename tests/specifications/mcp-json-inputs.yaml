@@ -37,6 +37,14 @@ paths:
                   items:
                     type: string
                     contentMediaType: image/png
+                  default: [aGk=]
+                imagesOrNames:
+                  type: array
+                  items:
+                    oneOf:
+                      - type: string
+                        contentMediaType: image/png
+                      - type: string
                 fileOrText:
                   oneOf:
                     - type: string

@@ -7832,15 +7832,54 @@ export const dereference = (
 };
 
 /**
- * Rewrites the items of a multipart array that are files, so that the array is
- * generated like any other one.
+ * Rewrites the items of a multipart array that are files, also as members of a
+ * `oneOf` or `anyOf`, so that the array is generated like any other one.
+ * Returns `undefined` when no item is a file.
+ *
+ * `original` is `items` before its references were resolved. Members that are
+ * not files are taken from there.
  */
 const toFileItems = (
-  items: OpenApiNonBooleanSchemaObject,
-  fileType: 'binary' | 'text',
+  items: OpenApiSchemaObject,
+  original: unknown,
+  contentType: string | undefined,
   context: ContextSpec,
-): OpenApiSchemaObject => {
-  const file: OpenApiSchemaObject = {
+): OpenApiNonBooleanSchemaObject | undefined => {
+  if (typeof items !== 'object') return undefined;
+  const { override } = context.output;
+  // What the type generator does not type as a file, whatever its media type.
+  // The generic path already makes a `format: binary` item a Blob.
+  if (
+    resolveZodType(items) === 'never' ||
+    items.const !== undefined ||
+    items.format === 'binary' ||
+    isDateFormatType(items.format, override) ||
+    getCustomFormatType(items, override)
+  ) {
+    return undefined;
+  }
+
+  const unionKey = items.oneOf ? 'oneOf' : items.anyOf ? 'anyOf' : undefined;
+  if (unionKey) {
+    const originalMembers = isObject(original) ? original[unionKey] : undefined;
+    const members = items[unionKey] as OpenApiSchemaObject[];
+    const originals = Array.isArray(originalMembers)
+      ? (originalMembers as OpenApiSchemaObject[])
+      : members;
+    const files = members.map((member, index) =>
+      toFileItems(member, originals[index], contentType, context),
+    );
+    return files.some(Boolean)
+      ? {
+          ...items,
+          [unionKey]: files.map((file, index) => file ?? originals[index]),
+        }
+      : undefined;
+  }
+
+  const fileType = getFormDataFieldFileType(items, contentType);
+  if (!fileType) return undefined;
+  const file: OpenApiNonBooleanSchemaObject = {
     type: 'string',
     contentMediaType: 'application/octet-stream',
   };
@@ -7855,6 +7894,18 @@ const toFileItems = (
   const { contentMediaType: _, ...text } = items;
   // The client makes a text file of a string.
   return context.jsonInput ? text : { anyOf: [file, text] };
+};
+
+// Whether items from `toFileItems` are files only, so that no default fits.
+const isFileOnly = (items: OpenApiSchemaObject): boolean => {
+  if (typeof items !== 'object') return false;
+  const members = (items.oneOf ?? items.anyOf) as
+    | OpenApiSchemaObject[]
+    | undefined;
+  return members
+    ? members.every((member) => isFileOnly(member))
+    : items.format === 'binary' ||
+        isOctetStreamContentType(items.contentMediaType);
 };
 
 /**
@@ -7955,22 +8006,22 @@ export const generateFormDataZodSchema = (
           joinPath(joinPath(name, key), 'items'),
           { quiet: true },
         );
-        // `format: binary` wins over a media type in the type generator, and
-        // the generic path already makes such an item a Blob.
-        const itemFileType =
-          resolvedItems.format === 'binary'
-            ? undefined
-            : getFormDataFieldFileType(
-                resolvedItems,
-                encoding?.[key]?.contentType,
-              );
-        if (itemFileType) {
+        const fileItems = toFileItems(
+          resolvedItems,
+          resolvedPropSchema.items,
+          encoding?.[key]?.contentType,
+          context,
+        );
+        if (fileItems) {
           // Only the items change, so the array keeps its bounds, default,
           // metadata and nullability.
-          fileArrays[key] = {
-            ...resolvedPropSchema,
-            items: toFileItems(resolvedItems, itemFileType, context),
-          };
+          const fileArray = { ...resolvedPropSchema, items: fileItems };
+          // A filled default has strings, which are not files. It is dropped,
+          // like the default of a single file.
+          if (isFilledDefault(fileArray.default) && isFileOnly(fileItems)) {
+            delete fileArray.default;
+          }
+          fileArrays[key] = fileArray;
         }
       }
     }

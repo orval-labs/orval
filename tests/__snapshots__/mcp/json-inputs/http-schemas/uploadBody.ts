@@ -17,6 +17,7 @@ export type UploadBody = {
   files?: (Blob | File)[];
   /** @minItems 1 */
   images?: (Blob | File)[];
+  imagesOrNames?: (Blob | File | string)[];
   fileOrText?: Blob | File | string;
   withDefault?: Blob | File;
   csv?: Blob | File | string;

@@ -32,11 +32,13 @@ const build = (
     contentType,
     reusable = false,
     jsonInput,
+    useDates = false,
   }: {
     target?: keyof typeof TARGETS;
     contentType?: string;
     reusable?: boolean;
     jsonInput?: ContextSpec['jsonInput'];
+    useDates?: boolean;
   } = {},
 ) => {
   const { isZodV4, variant, library } = TARGETS[target];
@@ -47,7 +49,10 @@ const build = (
           schemas: { Images: { type: 'array', items: image }, Image: image },
         },
       },
-      output: { packageJson: { dependencies: { zod: '^4.2.0' } } },
+      output: {
+        packageJson: { dependencies: { zod: '^4.2.0' } },
+        override: { useDates },
+      },
     }),
     jsonInput,
   };
@@ -75,7 +80,7 @@ const build = (
   );
   const schema = runInNewContext(
     `${consts.replaceAll('export const', 'const')}\n(${code})`,
-    { zod: library, Blob },
+    { zod: library, Blob, Date },
   ) as zod.ZodType;
   return {
     parse: (value: unknown) => schema.parse(value),
@@ -152,6 +157,69 @@ describe('multipart array items that are files (#5158)', () => {
         expect(accepts([''])).toBe(false);
         expect(accepts(['xyz'])).toBe(false);
       });
+
+      it.each(['image/png', 'text/plain'])(
+        'keeps impossible and constant %s items',
+        (contentMediaType) => {
+          const item = { type: 'string', contentMediaType } as const;
+          const never = build(
+            { type: 'array', items: { ...item, not: {} } },
+            { target },
+          );
+          expect(never.accepts([])).toBe(true);
+          expect(never.accepts([file])).toBe(false);
+
+          const constant = build(
+            { type: 'array', items: { ...item, const: 'abc' } },
+            { target },
+          );
+          expect(constant.accepts(['abc'])).toBe(true);
+          expect(constant.accepts([file])).toBe(false);
+        },
+      );
+
+      it('keeps items with a date format dates', () => {
+        const { accepts } = build(
+          { type: 'array', items: { ...image, format: 'date' } },
+          { target, useDates: true },
+        );
+        expect(accepts([new Date()])).toBe(true);
+        expect(accepts([file])).toBe(false);
+      });
+
+      it('drops a default with strings when the items are files', () => {
+        expect(
+          build(
+            { type: 'array', default: ['aGk='], items: image },
+            { target },
+          ).parse({}),
+        ).toEqual({});
+        expect(
+          build(
+            {
+              type: 'array',
+              default: ['abc'],
+              items: { type: 'string', contentMediaType: 'text/plain' },
+            },
+            { target },
+          ).parse({}),
+        ).toEqual({ files: ['abc'] });
+      });
+
+      it.each(['oneOf', 'anyOf'] as const)(
+        'validates files that are %s members',
+        (key) => {
+          const { accepts } = build(
+            {
+              type: 'array',
+              items: { [key]: [image, { type: 'integer' }] },
+            },
+            { target },
+          );
+          expect(accepts([file, 1])).toBe(true);
+          expect(accepts(['text'])).toBe(false);
+        },
+      );
     },
   );
 
