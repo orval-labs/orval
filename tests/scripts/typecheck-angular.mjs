@@ -16,6 +16,9 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { dynamicImport } from '@orval/core';
 
+// The workspace of the fixtures does not depend on this package.
+import { getHttpClientOptionsTemplate } from '../../packages/angular/dist/index.mjs';
+
 const angular = process.argv[2];
 if (!angular) {
   console.error(
@@ -194,7 +197,30 @@ try {
     );
   }
 
-  typecheck(toFixtures(files));
+  // The `http` option has to take exactly the options of this Angular version.
+  const template = getHttpClientOptionsTemplate(
+    { dependencies: { '@angular/core': version } },
+    undefined,
+    { isExact: true },
+  );
+  const imports = [
+    'HttpClient',
+    'HttpClientCommonOptions',
+    'HttpContext',
+    'HttpHeaders',
+    'HttpParams',
+  ].filter((name) => name === 'HttpClient' || template.includes(name));
+  writeFileSync(
+    join(project, 'generated/http-client-options.ts'),
+    `import type { ${imports.join(', ')} } from '@angular/common/http';
+${template}
+type AngularOptions = Omit<NonNullable<Parameters<HttpClient['get']>[1]>, 'observe' | 'responseType'>;
+export const accepted: Required<AngularOptions> = {} as Required<HttpClientOptions>;
+export const generated: Required<HttpClientOptions> = {} as Required<AngularOptions>;
+`,
+  );
+
+  typecheck([...toFixtures(files), 'generated/http-client-options.ts']);
   // The gate of #3909, which typecheck-generated.mjs runs on the workspace
   // version. `HttpClient` services do not compile under this flag.
   typecheck(toFixtures(findFiles(project, /\bhttpResource\b/)), {
