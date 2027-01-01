@@ -1440,6 +1440,42 @@ const getSchemaContentKey = (node: unknown): string =>
     );
   });
 
+// Whether a schema is sure to accept a value. It is not for a keyword that this
+// does not check, nor for a key that strict mode can reject.
+const surelyAccepts = (
+  value: unknown,
+  schema: OpenApiNonBooleanSchemaObject | undefined,
+  context: ContextSpec,
+): boolean => {
+  if (!schema || Array.isArray(value)) return false;
+  const { default: _default, ...own } = schema;
+  if (!isObject(value)) return acceptsEnumValues(own, [value]);
+  const {
+    type,
+    properties = {},
+    required = [],
+    additionalProperties: _additional,
+    ...others
+  } = own;
+  return (
+    [type].flat().includes('object') &&
+    acceptsEnumValues(others, [value]) &&
+    (required as string[]).every((key) => Object.hasOwn(value, key)) &&
+    Object.entries(value).every(
+      ([key, entry]) =>
+        Object.hasOwn(properties, key) &&
+        surelyAccepts(
+          entry,
+          resolveDefaultSchema(
+            (properties as Record<string, unknown>)[key],
+            context,
+          ),
+          context,
+        ),
+    )
+  );
+};
+
 /**
  * Whether parsing the default of a schema applies that same default again, so
  * that a parse of it never ends. That is the case for a property that refers to
@@ -1469,20 +1505,22 @@ const isEndlessDefault = (
   const reachesStart = (value: unknown, node: unknown): boolean => {
     const own = resolveDefaultSchema(node, context);
     if (!own) return false;
-    const members = own.oneOf ?? own.anyOf;
-    if (
-      members &&
-      collectUnionMembers(
-        members,
-        context,
-        new Set<unknown>(isObject(node) ? [getSchemaNodeKey(node)] : []),
-      ).some(
-        ({ raw, resolved }) =>
-          canBeUnionMember(value, resolved, name, context) &&
-          reachesStart(value, raw),
-      )
-    ) {
-      return true;
+    const members = collectUnionMembers(
+      own.oneOf ?? own.anyOf ?? [],
+      context,
+      new Set<unknown>(isObject(node) ? [getSchemaNodeKey(node)] : []),
+    );
+    for (const { raw, resolved } of members) {
+      if (!canBeUnionMember(value, resolved, name, context)) continue;
+      if (reachesStart(value, raw)) return true;
+      // A union stops at the first member that accepts the value, but
+      // `zod.xor` parses all of them.
+      if (
+        !context.output.override.zod.generateXor &&
+        surelyAccepts(value, resolved, context)
+      ) {
+        break;
+      }
     }
     if (Array.isArray(value)) {
       const layer = findArrayLayer(node, context);
@@ -3412,7 +3450,8 @@ export const generateZodValidationSchemaDefinition = (
     const formatted = formatDefault(false);
     const datedDefault = formatted.isChanged ? formatted.literal : undefined;
 
-    if (isCircular && formatted.hasTuple) {
+    // Zod 3 returns an unparsed default itself, so each parse needs its own.
+    if ((isCircular && formatted.hasTuple) || (skipsParsing && !isZodV4)) {
       // Keep literal values and keys out of the reference-sentinel rewrite.
       defaultVarName = formatDefault(true).literal.replaceAll(
         '__REF_',
@@ -9020,34 +9059,15 @@ export const loosensRequiredKeys = (
   definition: ZodValidationSchemaDefinition,
   context: ContextSpec,
 ): boolean => {
-  const isUnknown = (
-    { functions }: ZodValidationSchemaDefinition,
-    refs: readonly string[] = [],
-  ): boolean => {
-    const [first, ...rest] = functions;
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (!first || rest.some(([fn]) => fn === 'optional' || fn === 'nullish')) {
-      return false;
-    }
-    const [fn, args] = first;
-    if (fn === 'unknown' || fn === 'any') return true;
-    if (isUnionFunction(fn)) {
-      return (args as ZodValidationSchemaDefinition[]).some((member) =>
-        isUnknown(member, refs),
-      );
-    }
-    if (fn === 'allOf') {
-      return (args as ZodValidationSchemaDefinition[]).every((member) =>
-        isUnknown(member, refs),
-      );
-    }
-    if (fn !== 'namedRef') return false;
-    const { sourceRef, circularRef } = args as NamedRefArgs;
-    const target =
-      circularRef || refs.includes(sourceRef)
-        ? undefined
-        : tryResolveRefSchema(sourceRef, context);
-    return (
+  const unknownRefs = new Map<string, boolean>();
+  const isUnknownRef = ({ sourceRef, circularRef }: NamedRefArgs): boolean => {
+    if (circularRef) return false;
+    const known = unknownRefs.get(sourceRef);
+    if (known !== undefined) return known;
+    // Ends a cycle of refs.
+    unknownRefs.set(sourceRef, false);
+    const target = tryResolveRefSchema(sourceRef, context);
+    const result =
       target !== undefined &&
       isUnknown(
         generateZodValidationSchemaDefinition(
@@ -9058,9 +9078,29 @@ export const loosensRequiredKeys = (
           false,
           { required: true, useReusableSchemas: true },
         ),
-        [...refs, sourceRef],
-      )
-    );
+      );
+    unknownRefs.set(sourceRef, result);
+    return result;
+  };
+  const isUnknown = ({ functions }: ZodValidationSchemaDefinition): boolean => {
+    const [first, ...rest] = functions;
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    if (!first || rest.some(([fn]) => fn === 'optional' || fn === 'nullish')) {
+      return false;
+    }
+    const [fn, args] = first;
+    if (fn === 'unknown' || fn === 'any') return true;
+    if (isUnionFunction(fn)) {
+      return (args as ZodValidationSchemaDefinition[]).some((member) =>
+        isUnknown(member),
+      );
+    }
+    if (fn === 'allOf') {
+      return (args as ZodValidationSchemaDefinition[]).every((member) =>
+        isUnknown(member),
+      );
+    }
+    return fn === 'namedRef' && isUnknownRef(args as NamedRefArgs);
   };
   const isDefinition = (
     value: unknown,

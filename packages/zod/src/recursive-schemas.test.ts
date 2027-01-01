@@ -745,7 +745,10 @@ describe.each([
       [
         'an object',
         plain,
-        'ConfigDefault = { "next": { "kind": "a" as const, "flag": true as const, "extra": 1 as const, "list": [] }, "extra": 1 as const };',
+        // Parsing it never ends, so Zod 3 sets a new value on each parse.
+        options.version === 3
+          ? '(value = { ...{ "next": { ...{ "kind": "a" as const, "flag": true as const, "extra": 1 as const, "list": [] } }, "extra": 1 as const } }) => value'
+          : 'ConfigDefault = { "next": { "kind": "a" as const, "flag": true as const, "extra": 1 as const, "list": [] }, "extra": 1 as const };',
       ],
       [
         'an object with a tuple',
@@ -977,6 +980,68 @@ describe.each([
           schema.safeParse({ child: 1, list: 1, config: 1, other: 1, map: 1 })
             .success,
         ).toBe(false);
+      }
+    });
+
+    it('parses the default of a union whose first member ends', async () => {
+      const sized = object({ size: { type: 'number', default: 1 } });
+      const components = (members: object[], value: object) =>
+        ({
+          Tree: object({ child: { anyOf: members, default: value } }),
+        }) as unknown as typeof schemas;
+
+      const ends = components([sized, ref('Tree')], {});
+      for (const schema of await load('Tree', true, ends)) {
+        // Zod 4 does not parse this default, as it takes an output value.
+        expect(schema.safeParse({}).data).toEqual({
+          child: options.version === 3 ? { size: 1 } : {},
+        });
+      }
+      if (options.version === 4) {
+        // It does parse one with a key to rename.
+        const renamed = object({ page_size: { type: 'number', default: 1 } });
+        const { request } = await generate(
+          'Tree',
+          options,
+          true,
+          components([renamed, ref('Tree')], {}),
+          undefined,
+          { properties: 'camelCase' },
+        );
+        expect(request).toContain('prefault(');
+      }
+
+      // The first member rejects this default, so the second one parses it.
+      const long = { type: 'string', minLength: 3 };
+      const rejects = components([object({ name: long }), ref('Tree')], {
+        name: 'a',
+      });
+      for (const schema of await load('Tree', true, rejects)) {
+        expect(schema.safeParse({}).data).toEqual({ child: { name: 'a' } });
+      }
+    });
+
+    it('sets a new value on each parse', async () => {
+      if (options.version !== 3) return;
+      const components = {
+        Tree: object({
+          name,
+          child: { allOf: [ref('Tree')], default: { name: 'a' } },
+          list: { type: 'array', items: ref('Tree'), default: [{}] },
+        }),
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Tree', true, components)) {
+        const first = schema.safeParse({}).data as {
+          child: { name: string };
+          list: { name?: string }[];
+        };
+        first.child.name = 'b';
+        first.list[0].name = 'b';
+        expect(schema.safeParse({}).data).toEqual({
+          child: { name: 'a' },
+          list: [{}],
+        });
       }
     });
 
