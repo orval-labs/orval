@@ -14,7 +14,7 @@
     "format": "prettier --write ."
   },
   "dependencies": {
-    "next": "15.5.29",
+    "next": "16.5.3",
     "react": "catalog:react",
     "react-dom": "^18.3.1"
   },
