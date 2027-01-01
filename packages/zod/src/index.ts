@@ -7844,6 +7844,7 @@ const toFileItems = (
   original: unknown,
   contentType: string | undefined,
   context: ContextSpec,
+  path: string,
 ): OpenApiNonBooleanSchemaObject | undefined => {
   if (typeof items !== 'object') return undefined;
   const { override } = context.output;
@@ -7867,18 +7868,38 @@ const toFileItems = (
       ? (originalMembers as OpenApiSchemaObject[])
       : members;
     const files = members.map((member, index) =>
-      toFileItems(member, originals[index], contentType, context),
+      toFileItems(
+        member,
+        originals[index],
+        contentType,
+        context,
+        joinPath(path, `${unionKey}[${index}]`),
+      ),
     );
-    return files.some(Boolean)
-      ? {
-          ...items,
-          [unionKey]: files.map((file, index) => file ?? originals[index]),
-        }
-      : undefined;
+    if (!files.some(Boolean)) return undefined;
+    reportIgnoredKeywords(items, context, path);
+    const { [unionKey]: _, ...siblings } = items;
+    // A text member becomes a union, which hides that the members of a `oneOf`
+    // are exclusive. Where they are, `anyOf` accepts the same values.
+    const isExclusive =
+      unionKey === 'oneOf' &&
+      areExclusive(
+        members.map((member) =>
+          typeof member === 'object' ? member : undefined,
+        ),
+      );
+    return {
+      ...siblings,
+      [isExclusive ? 'anyOf' : unionKey]: files.map(
+        (file, index) => file ?? originals[index],
+      ),
+    };
   }
 
   const fileType = getFormDataFieldFileType(items, contentType);
   if (!fileType) return undefined;
+  // The rewrite drops or moves the keywords, so report them where they are.
+  reportIgnoredKeywords(items, context, path);
   const file: OpenApiNonBooleanSchemaObject = {
     type: 'string',
     contentMediaType: 'application/octet-stream',
@@ -7998,12 +8019,13 @@ export const generateFormDataZodSchema = (
         resolvedPropSchema?.items &&
         resolveZodType(resolvedPropSchema) === 'array'
       ) {
+        const itemsPath = joinPath(joinPath(name, key), 'items');
         const resolvedItems = dereference(
           resolvedPropSchema.items as
             | OpenApiSchemaObject
             | OpenApiReferenceObject,
           context,
-          joinPath(joinPath(name, key), 'items'),
+          itemsPath,
           { quiet: true },
         );
         const fileItems = toFileItems(
@@ -8011,6 +8033,7 @@ export const generateFormDataZodSchema = (
           resolvedPropSchema.items,
           encoding?.[key]?.contentType,
           context,
+          itemsPath,
         );
         if (fileItems) {
           // Only the items change, so the array keeps its bounds, default,

@@ -33,12 +33,14 @@ const build = (
     reusable = false,
     jsonInput,
     useDates = false,
+    unsupported = 'warn',
   }: {
     target?: keyof typeof TARGETS;
     contentType?: string;
     reusable?: boolean;
     jsonInput?: ContextSpec['jsonInput'];
     useDates?: boolean;
+    unsupported?: 'warn' | 'error';
   } = {},
 ) => {
   const { isZodV4, variant, library } = TARGETS[target];
@@ -55,6 +57,10 @@ const build = (
       },
     }),
     jsonInput,
+  };
+  context.output.override.zod = {
+    ...context.output.override.zod,
+    unsupported,
   };
   const body: OpenApiSchemaObject = { type: 'object', properties: { files } };
   const { zod: code, consts } = parseZodValidationSchemaDefinition(
@@ -276,5 +282,31 @@ describe('multipart array items that are files (#5158)', () => {
     expect(accepts(['a,b'])).toBe(true);
     expect(accepts([''])).toBe(false);
     expect(accepts([file])).toBe(false);
+  });
+
+  describe("`unsupported: 'error'`", () => {
+    const text = { type: 'string', contentMediaType: 'text/plain' } as const;
+    const not = { const: 'bad' };
+    const strict = (items: OpenApiSchemaObject) =>
+      build({ type: 'array', items }, { unsupported: 'error' });
+
+    it.each([image, text])('reports the ignored keywords of %o', (item) => {
+      expect(() => strict({ ...(item as object), not })).toThrow(
+        '`not` is not validated. At body > files > items.',
+      );
+      expect(() =>
+        strict({ oneOf: [{ ...(item as object), not }, { type: 'integer' }] }),
+      ).toThrow('`not` is not validated. At body > files > items > oneOf[0].');
+      expect(() => strict(item)).not.toThrow();
+    });
+
+    it('accepts a file next to members it cannot be confused with', () => {
+      const { accepts } = strict({ oneOf: [text, { type: 'integer' }] });
+      expect(accepts([file, 'a', 1])).toBe(true);
+      expect(accepts([true])).toBe(false);
+      expect(() => strict({ oneOf: [text, { type: 'string' }] })).toThrow(
+        '`oneOf` is validated like `anyOf`',
+      );
+    });
   });
 });
