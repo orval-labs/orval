@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -20,6 +21,10 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
 import type { Pet, PetFilter, QueryPetsParams } from './model';
+
+type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+  readonly error: TBody | null;
+};
 
 type AngularHttpParamValue =
   | string
@@ -124,7 +129,7 @@ export const queryPets = (
 export const getQueryPetsMutationKey = () => ['queryPets'] as const;
 
 export const getQueryPetsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -168,13 +173,16 @@ export type QueryPetsMutationResult = NonNullable<
   Awaited<ReturnType<typeof queryPets>>
 >;
 export type QueryPetsMutationBody = PetFilter;
-export type QueryPetsMutationError = unknown;
+export type QueryPetsMutationError = $HttpErrorResponseWithBody<unknown>;
 export type QueryPetsMutationVariables = {
   data: PetFilter;
   params?: QueryPetsParams;
 };
 
-export const injectQueryPets = <TError = unknown, TContext = unknown>(
+export const injectQueryPets = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -235,7 +243,7 @@ export type QueryPetReportAccept = 'application/json' | 'text/plain';
 export const getQueryPetReportMutationKey = () => ['queryPetReport'] as const;
 
 export const getQueryPetReportMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -283,10 +291,13 @@ export type QueryPetReportMutationResult = NonNullable<
   Awaited<ReturnType<typeof queryPetReport>>
 >;
 export type QueryPetReportMutationBody = PetFilter;
-export type QueryPetReportMutationError = unknown;
+export type QueryPetReportMutationError = $HttpErrorResponseWithBody<unknown>;
 export type QueryPetReportMutationVariables = { data: PetFilter };
 
-export const injectQueryPetReport = <TError = unknown, TContext = unknown>(
+export const injectQueryPetReport = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -345,7 +356,7 @@ export const queryPetNames = (
 export const getQueryPetNamesMutationKey = () => ['queryPetNames'] as const;
 
 export const getQueryPetNamesMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -387,9 +398,12 @@ export type QueryPetNamesMutationResult = NonNullable<
   Awaited<ReturnType<typeof queryPetNames>>
 >;
 
-export type QueryPetNamesMutationError = unknown;
+export type QueryPetNamesMutationError = $HttpErrorResponseWithBody<unknown>;
 
-export const injectQueryPetNames = <TError = unknown, TContext = unknown>(
+export const injectQueryPetNames = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<

@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -18,6 +19,10 @@ import type {
 import { fromEvent, lastValueFrom } from 'rxjs';
 
 import { takeUntil } from 'rxjs/operators';
+
+type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+  readonly error: TBody | null;
+};
 
 export const readText = (
   http: HttpClient,
@@ -39,7 +44,7 @@ export const getReadTextQueryKey = () => {
 
 export const getReadTextQueryOptions = <
   TData = Awaited<ReturnType<typeof readText>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -67,11 +72,11 @@ export const getReadTextQueryOptions = <
 export type ReadTextQueryResult = NonNullable<
   Awaited<ReturnType<typeof readText>>
 >;
-export type ReadTextQueryError = unknown;
+export type ReadTextQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectReadText<
   TData = Awaited<ReturnType<typeof readText>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {
@@ -126,7 +131,7 @@ export const getReadImageQueryKey = () => {
 
 export const getReadImageQueryOptions = <
   TData = Awaited<ReturnType<typeof readImage>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -154,11 +159,11 @@ export const getReadImageQueryOptions = <
 export type ReadImageQueryResult = NonNullable<
   Awaited<ReturnType<typeof readImage>>
 >;
-export type ReadImageQueryError = unknown;
+export type ReadImageQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectReadImage<
   TData = Awaited<ReturnType<typeof readImage>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {
@@ -222,7 +227,7 @@ export const getReadTextsQueryKey = ($accept?: ReadTextsAccept) => {
 
 export const getReadTextsQueryOptions = <
   TData = Awaited<ReturnType<typeof readTexts>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -253,11 +258,11 @@ export const getReadTextsQueryOptions = <
 export type ReadTextsQueryResult = NonNullable<
   Awaited<ReturnType<typeof readTexts>>
 >;
-export type ReadTextsQueryError = unknown;
+export type ReadTextsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectReadTexts<
   TData = Awaited<ReturnType<typeof readTexts>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {

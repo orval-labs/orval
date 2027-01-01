@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -23,6 +24,10 @@ import type { SearchParams, SearchResult } from './model';
 
 import { customParamsSerializer } from '../../../mutators/params-serializer';
 import { flattenParamsFilter } from '../../../mutators/params-filter';
+type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+  readonly error: TBody | null;
+};
+
 export const search = (
   http: HttpClient,
   params?: SearchParams,
@@ -45,7 +50,7 @@ export const getSearchQueryKey = (params?: SearchParams) => {
 
 export const getSearchQueryOptions = <
   TData = Awaited<ReturnType<typeof search>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: SearchParams,
@@ -72,11 +77,11 @@ export const getSearchQueryOptions = <
 };
 
 export type SearchQueryResult = NonNullable<Awaited<ReturnType<typeof search>>>;
-export type SearchQueryError = unknown;
+export type SearchQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectSearch<
   TData = Awaited<ReturnType<typeof search>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?: SearchParams | (() => SearchParams | undefined),
   options?:

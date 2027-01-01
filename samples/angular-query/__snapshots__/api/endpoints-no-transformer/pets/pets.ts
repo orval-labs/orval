@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -32,6 +33,10 @@ import type {
   SearchPetsParams,
   UploadFormDataBody,
 } from '../../model-no-transformer';
+
+type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+  readonly error: TBody | null;
+};
 
 type AngularHttpParamValue =
   | string
@@ -143,7 +148,7 @@ export const getSearchPetsQueryKey = (params?: SearchPetsParams) => {
 
 export const getSearchPetsQueryOptions = <
   TData = Awaited<ReturnType<typeof searchPets>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   http: HttpClient,
   params: SearchPetsParams,
@@ -172,12 +177,12 @@ export const getSearchPetsQueryOptions = <
 export type SearchPetsQueryResult = NonNullable<
   Awaited<ReturnType<typeof searchPets>>
 >;
-export type SearchPetsQueryError = Error;
+export type SearchPetsQueryError = $HttpErrorResponseWithBody<Error>;
 
 /** @summary search by query params */
 export function injectSearchPets<
   TData = Awaited<ReturnType<typeof searchPets>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   params: SearchPetsParams | (() => SearchPetsParams),
   options?:
@@ -242,7 +247,7 @@ export const getListPetsQueryKey = (params?: ListPetsParams) => {
 
 export const getListPetsQueryOptions = <
   TData = Awaited<ReturnType<typeof listPets>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   http: HttpClient,
   params?: ListPetsParams,
@@ -271,12 +276,12 @@ export const getListPetsQueryOptions = <
 export type ListPetsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listPets>>
 >;
-export type ListPetsQueryError = Error;
+export type ListPetsQueryError = $HttpErrorResponseWithBody<Error>;
 
 /** @summary List all pets */
 export function injectListPets<
   TData = Awaited<ReturnType<typeof listPets>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   params?: ListPetsParams | (() => ListPetsParams | undefined),
   options?:
@@ -332,7 +337,7 @@ export const createPets = (
 export const getCreatePetsMutationKey = () => ['createPets'] as const;
 
 export const getCreatePetsMutationOptions = <
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -376,11 +381,14 @@ export type CreatePetsMutationResult = NonNullable<
   Awaited<ReturnType<typeof createPets>>
 >;
 export type CreatePetsMutationBody = CreatePetsBody;
-export type CreatePetsMutationError = Error;
+export type CreatePetsMutationError = $HttpErrorResponseWithBody<Error>;
 export type CreatePetsMutationVariables = { data: CreatePetsBody };
 
 /** @summary Create a pet */
-export const injectCreatePets = <TError = Error, TContext = unknown>(
+export const injectCreatePets = <
+  TError = $HttpErrorResponseWithBody<Error>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -437,7 +445,7 @@ export const getShowPetByIdQueryKey = (petId: string) => {
 
 export const getShowPetByIdQueryOptions = <
   TData = Awaited<ReturnType<typeof showPetById>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   http: HttpClient,
   petId: string,
@@ -471,12 +479,12 @@ export const getShowPetByIdQueryOptions = <
 export type ShowPetByIdQueryResult = NonNullable<
   Awaited<ReturnType<typeof showPetById>>
 >;
-export type ShowPetByIdQueryError = Error;
+export type ShowPetByIdQueryError = $HttpErrorResponseWithBody<Error>;
 
 /** @summary Info for a specific pet */
 export function injectShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   petId: string | (() => string),
   options?:
@@ -531,7 +539,10 @@ export const deletePet = (
 
 export const getDeletePetMutationKey = () => ['deletePet'] as const;
 
-export const getDeletePetMutationOptions = <TError = Error, TContext = unknown>(
+export const getDeletePetMutationOptions = <
+  TError = $HttpErrorResponseWithBody<Error>,
+  TContext = unknown,
+>(
   http: HttpClient,
   options?: {
     mutation?: CreateMutationOptions<
@@ -573,11 +584,14 @@ export type DeletePetMutationResult = NonNullable<
   Awaited<ReturnType<typeof deletePet>>
 >;
 
-export type DeletePetMutationError = Error;
+export type DeletePetMutationError = $HttpErrorResponseWithBody<Error>;
 export type DeletePetMutationVariables = { petId: string };
 
 /** @summary Delete a pet */
-export const injectDeletePet = <TError = Error, TContext = unknown>(
+export const injectDeletePet = <
+  TError = $HttpErrorResponseWithBody<Error>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -629,7 +643,10 @@ export const updatePet = (
 
 export const getUpdatePetMutationKey = () => ['updatePet'] as const;
 
-export const getUpdatePetMutationOptions = <TError = Error, TContext = unknown>(
+export const getUpdatePetMutationOptions = <
+  TError = $HttpErrorResponseWithBody<Error>,
+  TContext = unknown,
+>(
   http: HttpClient,
   options?: {
     mutation?: CreateMutationOptions<
@@ -671,11 +688,14 @@ export type UpdatePetMutationResult = NonNullable<
   Awaited<ReturnType<typeof updatePet>>
 >;
 export type UpdatePetMutationBody = Pet;
-export type UpdatePetMutationError = Error;
+export type UpdatePetMutationError = $HttpErrorResponseWithBody<Error>;
 export type UpdatePetMutationVariables = { petId: string; data: Pet };
 
 /** @summary Update a pet */
-export const injectUpdatePet = <TError = Error, TContext = unknown>(
+export const injectUpdatePet = <
+  TError = $HttpErrorResponseWithBody<Error>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -727,7 +747,10 @@ export const patchPet = (
 
 export const getPatchPetMutationKey = () => ['patchPet'] as const;
 
-export const getPatchPetMutationOptions = <TError = Error, TContext = unknown>(
+export const getPatchPetMutationOptions = <
+  TError = $HttpErrorResponseWithBody<Error>,
+  TContext = unknown,
+>(
   http: HttpClient,
   options?: {
     mutation?: CreateMutationOptions<
@@ -769,11 +792,14 @@ export type PatchPetMutationResult = NonNullable<
   Awaited<ReturnType<typeof patchPet>>
 >;
 export type PatchPetMutationBody = PatchPetBody;
-export type PatchPetMutationError = Error;
+export type PatchPetMutationError = $HttpErrorResponseWithBody<Error>;
 export type PatchPetMutationVariables = { petId: string; data: PatchPetBody };
 
 /** @summary Partially update a pet */
-export const injectPatchPet = <TError = Error, TContext = unknown>(
+export const injectPatchPet = <
+  TError = $HttpErrorResponseWithBody<Error>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -828,7 +854,7 @@ export const getShowPetTextQueryKey = (petId: string) => {
 
 export const getShowPetTextQueryOptions = <
   TData = Awaited<ReturnType<typeof showPetText>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   http: HttpClient,
   petId: string,
@@ -862,12 +888,12 @@ export const getShowPetTextQueryOptions = <
 export type ShowPetTextQueryResult = NonNullable<
   Awaited<ReturnType<typeof showPetText>>
 >;
-export type ShowPetTextQueryError = Error;
+export type ShowPetTextQueryError = $HttpErrorResponseWithBody<Error>;
 
 /** @summary Info for a specific pet */
 export function injectShowPetText<
   TData = Awaited<ReturnType<typeof showPetText>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   petId: string | (() => string),
   options?:
@@ -924,7 +950,7 @@ export const uploadFile = (
 export const getUploadFileMutationKey = () => ['uploadFile'] as const;
 
 export const getUploadFileMutationOptions = <
-  TError = void | Error,
+  TError = $HttpErrorResponseWithBody<void | Error>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -968,14 +994,17 @@ export type UploadFileMutationResult = NonNullable<
   Awaited<ReturnType<typeof uploadFile>>
 >;
 export type UploadFileMutationBody = Blob | undefined;
-export type UploadFileMutationError = void | Error;
+export type UploadFileMutationError = $HttpErrorResponseWithBody<void | Error>;
 export type UploadFileMutationVariables = { petId: number; data?: Blob };
 
 /**
  * Upload image of the pet.
  * @summary Uploads an image.
  */
-export const injectUploadFile = <TError = void | Error, TContext = unknown>(
+export const injectUploadFile = <
+  TError = $HttpErrorResponseWithBody<void | Error>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -1036,7 +1065,7 @@ export const uploadFormData = (
 export const getUploadFormDataMutationKey = () => ['uploadFormData'] as const;
 
 export const getUploadFormDataMutationOptions = <
-  TError = void | Error,
+  TError = $HttpErrorResponseWithBody<void | Error>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1080,7 +1109,8 @@ export type UploadFormDataMutationResult = NonNullable<
   Awaited<ReturnType<typeof uploadFormData>>
 >;
 export type UploadFormDataMutationBody = UploadFormDataBody;
-export type UploadFormDataMutationError = void | Error;
+export type UploadFormDataMutationError =
+  $HttpErrorResponseWithBody<void | Error>;
 export type UploadFormDataMutationVariables = {
   petId: number;
   data: UploadFormDataBody;
@@ -1090,7 +1120,10 @@ export type UploadFormDataMutationVariables = {
  * Upload a file for a pet using multipart/form-data.
  * @summary Upload a file via multipart form data.
  */
-export const injectUploadFormData = <TError = void | Error, TContext = unknown>(
+export const injectUploadFormData = <
+  TError = $HttpErrorResponseWithBody<void | Error>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -1150,7 +1183,7 @@ export const getDownloadFileQueryKey = (petId: number) => {
 
 export const getDownloadFileQueryOptions = <
   TData = Awaited<ReturnType<typeof downloadFile>>,
-  TError = void | Error,
+  TError = $HttpErrorResponseWithBody<void | Error>,
 >(
   http: HttpClient,
   petId: number,
@@ -1188,7 +1221,7 @@ export const getDownloadFileQueryOptions = <
 export type DownloadFileQueryResult = NonNullable<
   Awaited<ReturnType<typeof downloadFile>>
 >;
-export type DownloadFileQueryError = void | Error;
+export type DownloadFileQueryError = $HttpErrorResponseWithBody<void | Error>;
 
 /**
  * Download image of the pet.
@@ -1196,7 +1229,7 @@ export type DownloadFileQueryError = void | Error;
  */
 export function injectDownloadFile<
   TData = Awaited<ReturnType<typeof downloadFile>>,
-  TError = void | Error,
+  TError = $HttpErrorResponseWithBody<void | Error>,
 >(
   petId: number | (() => number),
   options?:
@@ -1254,7 +1287,7 @@ export const getHealthCheckQueryKey = () => {
 
 export const getHealthCheckQueryOptions = <
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   http: HttpClient,
   options?: {
@@ -1282,12 +1315,12 @@ export const getHealthCheckQueryOptions = <
 export type HealthCheckQueryResult = NonNullable<
   Awaited<ReturnType<typeof healthCheck>>
 >;
-export type HealthCheckQueryError = Error;
+export type HealthCheckQueryError = $HttpErrorResponseWithBody<Error>;
 
 /** @summary Health check */
 export function injectHealthCheck<
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   options?:
     | {

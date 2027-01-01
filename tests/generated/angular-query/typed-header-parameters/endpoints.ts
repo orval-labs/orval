@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpHeaders } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -20,6 +21,10 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
 import type { ListItemsHeaders } from './model';
+
+type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+  readonly error: TBody | null;
+};
 
 export const listItems = (
   http: HttpClient,
@@ -60,7 +65,7 @@ export const getListItemsQueryKey = () => {
 
 export const getListItemsQueryOptions = <
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   headers: ListItemsHeaders,
@@ -89,11 +94,11 @@ export const getListItemsQueryOptions = <
 export type ListItemsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItems>>
 >;
-export type ListItemsQueryError = unknown;
+export type ListItemsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListItems<
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   headers: ListItemsHeaders | (() => ListItemsHeaders),
   options?:

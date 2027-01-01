@@ -51,7 +51,14 @@ import {
   getHeaderAcceptExpression,
   type ResponseAccept,
 } from './accept';
-import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
+import {
+  type AngularHttpErrorName,
+  getAngularHttpErrorImport,
+  getAngularHttpErrorName,
+  getHookOptions,
+  getQueryErrorType,
+  getQueryOptions,
+} from './client';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
 import { generateMutationHook } from './mutation-generator';
@@ -970,6 +977,7 @@ const generateQueryImplementation = ({
   fetcherInOptions,
   forceSuccessResponse,
   includeHttpErrorResponse,
+  angularHttpErrorName,
   route,
   doc,
   cacheHelperDoc,
@@ -1024,6 +1032,7 @@ const generateQueryImplementation = ({
   fetcherInOptions?: boolean;
   forceSuccessResponse?: boolean;
   includeHttpErrorResponse?: boolean;
+  angularHttpErrorName?: AngularHttpErrorName;
   route: string;
   doc?: string;
   cacheHelperDoc: string;
@@ -1192,6 +1201,7 @@ const generateQueryImplementation = ({
     mutator,
     forceSuccessResponse,
     includeHttpErrorResponse,
+    angularHttpErrorName,
   );
 
   const definedInitialDataQueryArguments = adapter.generateQueryArguments({
@@ -1914,6 +1924,9 @@ export const generateQueryHook = async (
 
   let implementation = '';
   let mutators: GeneratorMutator[] | undefined;
+  const angularHttpErrorName = adapter.isAngularHttp
+    ? getAngularHttpErrorName(context.reservedSchemaNames)
+    : undefined;
 
   const {
     effectiveUseQuery,
@@ -2115,6 +2128,7 @@ export const generateQueryHook = async (
         mutator,
         isStreamedQuery || override.fetch.forceSuccessResponse,
         override.fetch.includeHttpErrorResponse,
+        angularHttpErrorName,
       );
       for (const queryOption of uniqueQueryOptionsByKeys) {
         const queryKeyFnSignature = buildKeyShapedProps({
@@ -2283,6 +2297,7 @@ ${queryKeyFns}`;
         forceSuccessResponse:
           isStreamedQuery || override.fetch.forceSuccessResponse,
         includeHttpErrorResponse: override.fetch.includeHttpErrorResponse,
+        angularHttpErrorName,
         queryOptionsMutator,
         queryKeyMutator,
         route,
@@ -2346,6 +2361,11 @@ ${queryKeyFns}`;
       ? [...(mutators ?? []), ...mutationResult.mutators]
       : mutators;
     imports = mutationResult.imports;
+  }
+
+  // Dropped again from a file whose code does not name it.
+  if (adapter.isAngularHttp && !mutator) {
+    imports.push(getAngularHttpErrorImport(context.reservedSchemaNames));
   }
 
   return {

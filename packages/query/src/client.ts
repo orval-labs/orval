@@ -1116,6 +1116,52 @@ const dedupeUnionTypes = (types: string): string => {
   return unique.join(' | ');
 };
 
+// The local names that the Angular `HttpErrorResponse` can have in a file.
+const ANGULAR_HTTP_ERROR_NAMES = [
+  'HttpErrorResponse',
+  'AngularHttpErrorResponse',
+] as const;
+
+export type AngularHttpErrorName = (typeof ANGULAR_HTTP_ERROR_NAMES)[number];
+
+// `$` cannot appear in a schema's type name, so no type here can clash with one.
+const getAngularHttpErrorTypeName = (name: AngularHttpErrorName) =>
+  `$${name}WithBody`;
+
+/** The declarations of the error types that `code` names. */
+export const getAngularHttpErrorTypes = (code: string) =>
+  ANGULAR_HTTP_ERROR_NAMES.filter((name) =>
+    code.includes(`${getAngularHttpErrorTypeName(name)}<`),
+  )
+    .map(
+      (name) =>
+        `type ${getAngularHttpErrorTypeName(name)}<TBody> = Omit<${name}, 'error'> & {\n  readonly error: TBody | null;\n};\n\n`,
+    )
+    .join('');
+
+/** A schema can have the name of the Angular class, which then gets an alias. */
+export const getAngularHttpErrorName = (
+  reservedSchemaNames?: ReadonlySet<string>,
+): AngularHttpErrorName =>
+  reservedSchemaNames?.has('HttpErrorResponse')
+    ? 'AngularHttpErrorResponse'
+    : 'HttpErrorResponse';
+
+/**
+ * Not one of `ANGULAR_HTTP_DEPENDENCIES`, which custom mutator files import
+ * too.
+ */
+export const getAngularHttpErrorImport = (
+  reservedSchemaNames?: ReadonlySet<string>,
+) => {
+  const name = getAngularHttpErrorName(reservedSchemaNames);
+  return {
+    name: 'HttpErrorResponse',
+    ...(name !== 'HttpErrorResponse' && { alias: name }),
+    importPath: '@angular/common/http',
+  };
+};
+
 export const getQueryErrorType = (
   operationName: string,
   response: GetterResponse,
@@ -1123,6 +1169,8 @@ export const getQueryErrorType = (
   mutator?: GeneratorMutator,
   forceSuccessResponse?: boolean,
   includeHttpErrorResponse?: boolean,
+  // Set for the Angular `HttpClient`: the local name of its error class.
+  angularHttpErrorName?: AngularHttpErrorName,
 ) => {
   const errorsType = dedupeUnionTypes(response.definition.errors || 'unknown');
 
@@ -1136,6 +1184,13 @@ export const getQueryErrorType = (
     return mutator.hasErrorType
       ? `${mutator.default ? pascal(operationName) : ''}ErrorType<${errorTypeArgument}>`
       : errorsType;
+  }
+
+  // `HttpClient` rejects with an `HttpErrorResponse`, whose `error` holds the
+  // response body. The query header declares the type that gives it the error
+  // schema. See #4939.
+  if (angularHttpErrorName) {
+    return `${getAngularHttpErrorTypeName(angularHttpErrorName)}<${errorsType}>`;
   }
 
   if (httpClient === OutputHttpClient.AXIOS) {

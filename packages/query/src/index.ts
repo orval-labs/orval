@@ -29,7 +29,11 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import { getQueryHeader, getRawResponseType } from './client';
+import {
+  getAngularHttpErrorTypes,
+  getQueryHeader,
+  getRawResponseType,
+} from './client';
 import {
   getAngularQueryDependencies,
   getReactQueryDependencies,
@@ -133,7 +137,7 @@ ${
   needsSecondParameter
     ? `type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];\n\n`
     : ''
-}
+}${getAngularHttpErrorTypes(code)}
 ${innerImpl}
 ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''

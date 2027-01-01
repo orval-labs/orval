@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -105,6 +106,10 @@ function orvalParseStandardSchema<O>(
   return result.data;
 }
 
+type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+  readonly error: TBody | null;
+};
+
 export const listItems = (
   http: HttpClient,
   options?: { signal?: AbortSignal | null },
@@ -127,7 +132,7 @@ export const getListItemsQueryKey = () => {
 
 export const getListItemsQueryOptions = <
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -155,11 +160,11 @@ export const getListItemsQueryOptions = <
 export type ListItemsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItems>>
 >;
-export type ListItemsQueryError = unknown;
+export type ListItemsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListItems<
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {
@@ -214,7 +219,7 @@ export const createItem = (
 export const getCreateItemMutationKey = () => ['createItem'] as const;
 
 export const getCreateItemMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -258,10 +263,13 @@ export type CreateItemMutationResult = NonNullable<
   Awaited<ReturnType<typeof createItem>>
 >;
 export type CreateItemMutationBody = NewItem;
-export type CreateItemMutationError = unknown;
+export type CreateItemMutationError = $HttpErrorResponseWithBody<unknown>;
 export type CreateItemMutationVariables = { data: NewItem };
 
-export const injectCreateItem = <TError = unknown, TContext = unknown>(
+export const injectCreateItem = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -318,7 +326,7 @@ export const getGetItemQueryKey = () => {
 
 export const getGetItemQueryOptions = <
   TData = Awaited<ReturnType<typeof getItem>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -346,11 +354,11 @@ export const getGetItemQueryOptions = <
 export type GetItemQueryResult = NonNullable<
   Awaited<ReturnType<typeof getItem>>
 >;
-export type GetItemQueryError = unknown;
+export type GetItemQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetItem<
   TData = Awaited<ReturnType<typeof getItem>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {

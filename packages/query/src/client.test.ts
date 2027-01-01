@@ -2184,6 +2184,70 @@ describe('ky http client', () => {
   });
 });
 
+describe('getQueryErrorType with the Angular HttpClient (#4939)', () => {
+  const response = {
+    definition: { success: 'Pets', errors: 'NotFound | Invalid' },
+  } as Parameters<typeof getQueryErrorType>[1];
+  const mutator = {
+    name: 'customInstance',
+    path: './mutator.ts',
+    default: false,
+    hasErrorType: true,
+    errorTypeName: '',
+    hasSecondArg: true,
+    hasThirdArg: false,
+    isHook: false,
+  } satisfies GeneratorMutator;
+  const errorType = (
+    errorMutator?: GeneratorMutator,
+    forceSuccessResponse?: boolean,
+  ) =>
+    getQueryErrorType(
+      'ListPets',
+      response,
+      OutputHttpClient.ANGULAR,
+      errorMutator,
+      forceSuccessResponse,
+      false,
+      'HttpErrorResponse',
+    );
+
+  it('is HttpErrorResponse with the error body', () => {
+    expect(errorType()).toBe('$HttpErrorResponseWithBody<NotFound | Invalid>');
+    // `forceSuccessResponse` only changes what the fetch client throws.
+    expect(errorType(undefined, true)).toBe(
+      '$HttpErrorResponseWithBody<NotFound | Invalid>',
+    );
+  });
+
+  it('has an unknown body for an operation without error responses', () => {
+    expect(
+      getQueryErrorType(
+        'Health',
+        { ...response, definition: { success: 'void', errors: '' } },
+        OutputHttpClient.ANGULAR,
+        undefined,
+        false,
+        false,
+        'HttpErrorResponse',
+      ),
+    ).toBe('$HttpErrorResponseWithBody<unknown>');
+  });
+
+  it('keeps the error type of a custom mutator', () => {
+    expect(errorType(mutator)).toBe('ErrorType<NotFound | Invalid>');
+    expect(errorType({ ...mutator, hasErrorType: false })).toBe(
+      'NotFound | Invalid',
+    );
+  });
+
+  it('keeps the error body for a framework without HttpClient', () => {
+    expect(
+      getQueryErrorType('ListPets', response, OutputHttpClient.ANGULAR),
+    ).toBe('NotFound | Invalid');
+  });
+});
+
 describe('generateAngularHttpRequestFunction with text and blob responses (#4921)', () => {
   const generate = (
     success: Partial<ResReqTypesValue>[],
