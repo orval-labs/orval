@@ -3009,7 +3009,6 @@ export interface GeneratorOperation {
 export interface GeneratorOperationTarget {
   operationName: string;
   imports: GeneratorImport[];
-  fileDeclarations?: SharedTypeDeclaration[];
   implementation: string;
   mockOutputs: GeneratorMockOutput[];
   mockOutputsFull: GeneratorMockOutputFull[];
