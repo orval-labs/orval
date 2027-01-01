@@ -83,10 +83,11 @@ const generate = async (
   fetch: FetchOptions = {},
   override: OverrideOutput = {},
   output: Partial<OutputOptions> = {},
+  input = spec,
 ) => {
   const options = await normalizeOptions(
     {
-      input: { target: spec },
+      input: { target: input },
       output: {
         target: './client.ts',
         client: 'fetch',
@@ -163,10 +164,8 @@ describe('fetch clientFetch', () => {
     vi.stubGlobal('fetch', globalFetch);
     const { watchPets } = await load();
     const { stream } = await watchPets();
-    for await (const event of stream ?? []) {
-      expect(event).toEqual({ name: 'Rex' });
-      break;
-    }
+    const first = await stream?.[Symbol.asyncIterator]().next();
+    expect(first?.value).toEqual({ name: 'Rex' });
     expect(sentAuthorization(globalFetch)).toBe('Bearer token');
   });
 
@@ -241,5 +240,74 @@ export const events = () => watchPets({ retryDelay: 1 });
     await expect(generate({ httpClientInjection: 'factory' })).rejects.toThrow(
       /clientFetch.*httpClientInjection/,
     );
+  });
+
+  describe('with a tag named like a generated file', () => {
+    const tagged = (tag: string) => {
+      const input = structuredClone(spec);
+      const operation = input.paths?.['/pet']?.get;
+      if (operation) operation.tags = [tag];
+      return input;
+    };
+
+    it.each([
+      ['tags', 'client-config', 'clientConfigOutputPath'],
+      ['tags', 'runtime', 'runtimeOutputPath'],
+      ['tags-split', 'Client Config', 'clientConfigOutputPath'],
+      ['tags-split', 'runtime', 'runtimeOutputPath'],
+    ] as const)(
+      'rejects %s mode with the tag %s',
+      async (mode, tag, option) => {
+        await expect(generate({}, {}, { mode }, tagged(tag))).rejects.toThrow(
+          option,
+        );
+      },
+    );
+
+    it.each(['tags', 'tags-split'] as const)(
+      'accepts another file name in %s mode',
+      async (mode) => {
+        await generate(
+          { clientConfigOutputPath: './api-config.ts' },
+          {},
+          { mode },
+          tagged('client-config'),
+        );
+        const isSplit = mode === 'tags-split';
+        const source = await readFile(
+          path.join(
+            workspace,
+            isSplit ? 'client-config' : '',
+            'client-config.ts',
+          ),
+          'utf8',
+        );
+        expect(source).toContain('export const getPet =');
+        expect(source).toContain(`from '${isSplit ? '..' : '.'}/api-config'`);
+      },
+    );
+
+    it('accepts it in tags-split mode when imports have an extension', async () => {
+      await generate(
+        {},
+        {},
+        {
+          mode: 'tags-split',
+          tsconfig: {
+            compilerOptions: {
+              module: 'nodenext',
+              moduleResolution: 'nodenext',
+            },
+          },
+        },
+        tagged('client-config'),
+      );
+      expect(
+        await readFile(
+          path.join(workspace, 'client-config/client-config.ts'),
+          'utf8',
+        ),
+      ).toContain("from '../client-config.js'");
+    });
   });
 });

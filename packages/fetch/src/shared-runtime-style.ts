@@ -18,6 +18,7 @@ import {
   getGlobalTypeNames,
   getImportExtension,
   getImport,
+  getOperationTagKey,
   getArrayFormatParameters,
   getDeepObjectParameters,
   getDelimitedParameters,
@@ -50,6 +51,7 @@ import {
   type OpenApiResponseObject,
   OutputClient,
   OutputHttpClient,
+  OutputMode,
   resolveRef,
   rewriteImportsForResponseValidation,
   toJsLiteral,
@@ -1176,6 +1178,36 @@ export const generateSharedClient = (
 };
 
 /**
+ * Rejects a generated file named like a tag. In `tags` mode it would overwrite
+ * the operations of that tag. In `tags-split` mode the writer takes an import
+ * without an extension for one of the tag's module, whatever its folder.
+ */
+const assertNoTagNamedLike = (
+  option: 'runtimeOutputPath' | 'clientConfigOutputPath',
+  verbOptions: Record<string, GeneratorVerbOptions>,
+  output: NormalizedOutputOptions,
+) => {
+  const file = getFileInfo(output.override.fetch[option], {
+    extension: output.fileExtension,
+  });
+  const canCollide =
+    output.mode === OutputMode.TAGS
+      ? file.dirname === getFileInfo(output.target).dirname
+      : output.mode === OutputMode.TAGS_SPLIT &&
+        !getImportExtension(output.fileExtension, output.tsconfig);
+  if (
+    canCollide &&
+    Object.values(verbOptions).some(
+      (verb) => getOperationTagKey(verb) === file.filename,
+    )
+  ) {
+    throw new Error(
+      `The tag "${file.filename}" has the same file name as \`override.fetch.${option}\`. Set that option to a file name that no tag uses.`,
+    );
+  }
+};
+
+/**
  * Emits the shared runtime and global-mutator adapter, rejecting conflicting
  * inference settings before endpoints can reference incompatible adapter types.
  */
@@ -1198,6 +1230,7 @@ export const generateFetchExtraFiles: ClientExtraFilesBuilder = (
   const { runtimeOutputPath, clientConfigOutputPath, clientFetch } =
     output.override.fetch;
 
+  assertNoTagNamedLike('runtimeOutputPath', verbOptions, output);
   const files: ClientFileBuilder[] = [
     {
       path: runtimeOutputPath,
@@ -1272,6 +1305,10 @@ export const generateFetchExtraFiles: ClientExtraFilesBuilder = (
           mutatorAlias: getSharedMutatorAlias(output),
         }),
     });
+  }
+
+  if (files.some(({ path }) => path === clientConfigOutputPath)) {
+    assertNoTagNamedLike('clientConfigOutputPath', verbOptions, output);
   }
 
   return Promise.resolve(files);
