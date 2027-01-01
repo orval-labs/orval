@@ -304,6 +304,19 @@ describe.each(['inline', 'shared'] as const)(
       ).toBe('/pets?limit=1&cursor=a');
     });
 
+    it('keeps the named path parameters of built options', async () => {
+      await generate({ override: { useNamedParameters: true } });
+      const { getGetPageQueryOptions, getGetRecordQueryOptions } = await load();
+      const fetchUrl = async (options: unknown) =>
+        (await capture(() => createCache().fetchQuery(options))).url;
+      const variables = { pathParams: { data: 'a', variables: 'b' } };
+      const options = getGetRecordQueryOptions(variables);
+      variables.pathParams.data = 'c';
+      expect(await fetchUrl(options)).toBe('/records/a/b');
+      expect(variables).toEqual({ pathParams: { data: 'c', variables: 'b' } });
+      expect(await fetchUrl(getGetPageQueryOptions())).toBe('/pages/1/20');
+    });
+
     it('disables a query without its path parameter', async () => {
       await generate();
       const { getGetPetQueryOptions } = await load();

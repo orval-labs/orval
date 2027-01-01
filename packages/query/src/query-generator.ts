@@ -76,6 +76,7 @@ import {
   getCopiedArgumentParameter,
   getKeyParameter,
   getMembers,
+  getPathParamsCopy,
   getSingleArgument,
   type SingleArgument,
 } from './single-argument';
@@ -1516,7 +1517,13 @@ ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''
    }
 `;
   const queryOptionsBindings =
-    singleArgument && getArgumentBindings(singleArgument, queryOptionsFnBody);
+    singleArgument &&
+    [
+      getPathParamsCopy(singleArgument),
+      getArgumentBindings(singleArgument, queryOptionsFnBody),
+    ]
+      .filter(Boolean)
+      .join('\n  ');
   const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${singleArgument ? getCopiedArgumentParameter(singleArgument) : queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
 ${queryOptionsBindings ? `\n  ${queryOptionsBindings}` : ''}
 ${queryOptionsFnBody}}`;

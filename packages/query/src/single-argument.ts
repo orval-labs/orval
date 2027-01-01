@@ -112,6 +112,13 @@ export const getCopiedArgumentParameter = ({
 }: SingleArgument) =>
   `{ ...${name} }: ${typeName}${areOptional(members) ? ' = {}' : ''},`;
 
+/** Copies the named path parameters too, since the key holds their values. */
+export const getPathParamsCopy = ({ name, members }: SingleArgument) =>
+  members
+    .filter(({ prop }) => prop.type === GetterPropType.NAMED_PATH_PARAMS)
+    .map(({ key }) => `${name}.${key} = { ...${name}.${key} };`)
+    .join('');
+
 /**
  * The parameter of an overload, which cannot have a default value. Before a
  * required parameter it cannot be left out either (TS1016).
