@@ -9,7 +9,7 @@ import type {
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '../types';
-import { logger, toObjectSchema } from '../utils';
+import { isInlineSchema, logger, toObjectSchema } from '../utils';
 
 export type QueryArrayFormat = 'repeat' | 'brackets' | 'comma';
 
@@ -54,8 +54,12 @@ export function getOperationParameters(
   { pathRoute, verb }: Pick<GeneratorVerbOptions, 'pathRoute' | 'verb'>,
   context: ContextSpec,
 ): OpenApiParameterObject[] {
+  const pathItem = context.spec.paths?.[pathRoute];
+  // The path item itself may be a `$ref`.
   const spec: OpenApiPathItemObject | undefined =
-    context.spec.paths?.[pathRoute];
+    pathItem && !isInlineSchema(pathItem)
+      ? resolveRef<OpenApiPathItemObject>(pathItem, context).schema
+      : pathItem;
   const operation = spec?.[verb];
   // Same dedup rule as `getParameters`.
   const declared = [
