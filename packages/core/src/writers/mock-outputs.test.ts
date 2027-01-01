@@ -160,6 +160,22 @@ describe('collapseMswFakerFullOutputs', () => {
       );
     });
 
+    it('replaces fallback calls of operations in other scripts when mswOperationResponses is false', () => {
+      const outputs = [
+        mswFull({
+          implementation: {
+            function: 'export const getСписокКнигResponseMock = () => ({})\n',
+            handler: '    : getСписокКнигResponseMock(),\n',
+            handlerName: 'getСписокКнигMockHandler',
+          },
+        }),
+      ];
+      const result = collapseMswFakerFullOutputs(outputs, {
+        mswOperationResponses: false,
+      });
+      expect(result[0].implementation.handler).toBe('    : undefined,\n');
+    });
+
     it('replaces ResponseMock fallback calls with status suffixes when mswOperationResponses is false', () => {
       const outputs = [
         mswFull({
@@ -287,6 +303,15 @@ describe('extractResponseMockNames', () => {
     expect(extractResponseMockNames(impl)).toEqual([
       'getPetResponseMock',
       'getPetResponseMock200',
+    ]);
+  });
+
+  it('extracts names of operations in other scripts', () => {
+    const impl =
+      'export const getСписокКнигResponseMock = () => ({})\nexport const get一覧ResponseMock200 = () => ({})\n: getСписокКнигResponseMock()';
+    expect(extractResponseMockNames(impl)).toEqual([
+      'getСписокКнигResponseMock',
+      'get一覧ResponseMock200',
     ]);
   });
 

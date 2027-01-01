@@ -1369,6 +1369,23 @@ describe('generateMSW', () => {
       expect(result.imports).toContain(bodyImport);
     });
 
+    it('should import a request body named in another script', () => {
+      const bodyImport = { name: 'ОновитиКнигуBody' };
+      const putVerbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        verb: 'put',
+        body: {
+          definition: 'ОновитиКнигуBody',
+          imports: [bodyImport, { name: 'КнигуBody' }],
+        },
+      });
+
+      const result = generateMSW(putVerbOptions, baseOptions);
+
+      expect(result.implementation.handler).toContain('ОновитиКнигуBody');
+      expect(result.imports).toEqual([bodyImport]);
+    });
+
     it('should fall back to PathParams when there is a body but no path params', () => {
       const postVerbOptions = createTestGeneratorVerbOptions({
         ...mockVerbOptions,

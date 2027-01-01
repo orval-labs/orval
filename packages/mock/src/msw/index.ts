@@ -715,7 +715,10 @@ export const ${handlerName} = (overrideResponse?: ${returnType} | ((${infoParam}
       if (!searchWords) {
         return false;
       }
-      const reg = new RegExp(String.raw`\b(${searchWords})\b`);
+      const reg = new RegExp(
+        String.raw`(?<![$\p{ID_Continue}])(${searchWords})(?![$\p{ID_Continue}])`,
+        'u',
+      );
       return reg.test(handlerImplementation) || reg.test(mockImplementation);
     }),
   ];

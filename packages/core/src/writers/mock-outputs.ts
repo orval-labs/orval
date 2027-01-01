@@ -40,7 +40,8 @@ export function flattenMockOutput(
 
 // Handler fallback calls are always emitted argument-less, so match an
 // empty `()` exactly.
-const RESPONSE_MOCK_CALL_RE = /:\s*(get\w+ResponseMock\w*)\(\)/g;
+const RESPONSE_MOCK_CALL_RE =
+  /:\s*(get[$\p{ID_Continue}]+ResponseMock[$\p{ID_Continue}]*)\(\)/gu;
 
 export interface CollapseMswFakerOptions {
   // The msw generator's `operationResponses` flag. When false and no faker
@@ -116,7 +117,9 @@ export function collapseMswFakerFullOutputs(
   return mockOutputs;
 }
 
-const RESPONSE_MOCK_NAME_RE = /\bget\w+ResponseMock\w*\b/g;
+// `\b` and `\w` only know ASCII, while an `operationId` can be in any script.
+const RESPONSE_MOCK_NAME_RE =
+  /(?<![$\p{ID_Continue}])get[$\p{ID_Continue}]+ResponseMock[$\p{ID_Continue}]*/gu;
 
 /**
  * Collects the unique `get<Op>ResponseMock` names in a mock implementation,
