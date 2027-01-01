@@ -21,6 +21,7 @@ import {
   getGlobalTypeNames,
   getJsonParameters,
   getJsonReplacerArgument,
+  getOperationParameters,
   getFormObjectQueryImplementation,
   getIsBodyVerb,
   getDeepObjectQueryValue,
@@ -39,7 +40,6 @@ import {
   jsStringLiteralEscape,
   type OpenApiParameterObject,
   type OpenApiParameterWithSchemaObject,
-  type OpenApiPathItemObject,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
   pascal,
@@ -273,29 +273,7 @@ const generateImplementation = (
   const propsImplementation = toObjectString(props, 'implementation');
 
   // Detect explode parameters from the OpenAPI spec
-  // Merge path-item and operation-level parameters per the OpenAPI spec:
-  // operation-level parameters override path-level ones with the same (in, name).
-  const pathItem: OpenApiPathItemObject | undefined =
-    context.spec.paths?.[pathRoute];
-  const operation = pathItem?.[verb];
-  const mergedParameters = [
-    ...(pathItem?.parameters ?? []),
-    ...(operation?.parameters ?? []),
-  ] as (OpenApiParameterObject | OpenApiReferenceObject)[];
-  const byKey = new Map<
-    string,
-    OpenApiParameterObject | OpenApiReferenceObject
-  >();
-  for (const parameter of mergedParameters) {
-    const { schema } = resolveRef(parameter, context);
-    const parameterObject = schema as OpenApiParameterObject;
-    byKey.set(`${parameterObject.in}:${parameterObject.name}`, parameter);
-  }
-  const parameters = [...byKey.values()];
-  const parameterObjects = parameters.map((parameter) => {
-    const { schema } = resolveRef(parameter, context);
-    return schema as OpenApiParameterObject;
-  });
+  const parameterObjects = getOperationParameters({ pathRoute, verb }, context);
 
   const explodeParameters = parameterObjects.filter(
     (parameterObject): parameterObject is OpenApiParameterWithSchemaObject => {
@@ -413,7 +391,7 @@ const generateImplementation = (
 
   const isExplodeParametersOnly =
     explodeParameters.length + deepObjectParameters.length ===
-      parameters.length &&
+      parameterObjects.length &&
     explodeParameters.every(
       (parameter) =>
         resolveSchemaRef(parameter.schema, context).schema.type === 'array',

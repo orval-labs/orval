@@ -116,6 +116,27 @@ const spec = {
         responses: {},
       },
     },
+    '/referenced': { $ref: '#/components/pathItems/Referenced' },
+  },
+  components: {
+    pathItems: {
+      Referenced: {
+        parameters: [
+          { name: 'limit', in: 'query', schema: { type: 'integer' } },
+        ],
+        get: {
+          parameters: [
+            {
+              name: 'filter',
+              in: 'query',
+              style: 'deepObject',
+              schema: { type: 'object' },
+            },
+          ],
+          responses: {},
+        },
+      },
+    },
   },
 } as unknown as OpenApiDocument;
 
@@ -141,6 +162,17 @@ describe('query param serialization', () => {
     expect(
       getOperationParameters({ pathRoute: '/missing', verb: 'get' }, context),
     ).toEqual([]);
+  });
+
+  it('collects the parameters of a `$ref` path item', () => {
+    expect(
+      names(
+        getOperationParameters(
+          { pathRoute: '/referenced', verb: 'get' },
+          context,
+        ),
+      ),
+    ).toEqual(['limit', 'filter']);
   });
 
   it('classifies query params the way get<Op>Url serializes them', () => {
