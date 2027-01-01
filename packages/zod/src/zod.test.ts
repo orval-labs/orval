@@ -18155,6 +18155,48 @@ describe('date defaults inside objects and arrays', () => {
       },
       hoisted(`{ "kind": "a" as const, "on": ${date}, "at": ${date} }`),
     ],
+    // A date beside a union that is a member of another union.
+    [
+      {
+        oneOf: [
+          {
+            type: 'object',
+            properties: { on: day },
+            oneOf: [
+              {
+                type: 'object',
+                required: ['a'],
+                properties: { a: { type: 'string' } },
+              },
+              {
+                type: 'object',
+                required: ['b'],
+                properties: { b: { type: 'number' } },
+              },
+            ],
+          },
+          { type: 'string' },
+        ],
+        default: { on: '2020-01-01', a: 'x' },
+      },
+      hoisted(`{ "on": ${date}, "a": "x" as const }`),
+    ],
+    // A date in the catchall beside a union that is a member of another union.
+    [
+      {
+        oneOf: [
+          {
+            type: 'object',
+            properties: { marker: { type: 'string' } },
+            additionalProperties: day,
+            oneOf: [{ type: 'object' }, { type: 'number' }],
+          },
+          { type: 'string' },
+        ],
+        default: { stamp: '2020-01-01' },
+      },
+      hoisted(`{ "stamp": ${date} }`),
+    ],
   ])('writes the date as a Date: %j', (schema, value) => {
     expect(generate(schema).value).toBe(value);
     expect(generate(schema, {}).value).not.toContain('new Date');
