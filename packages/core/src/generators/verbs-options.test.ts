@@ -48,6 +48,30 @@ const runVerbsOptions = ({
 };
 
 describe('generateVerbsOptions', () => {
+  it('records that a transformer changed the success type', async () => {
+    const flags = await Promise.all(
+      ['unknown', 'Receipt'].map(async (success) => {
+        const [{ response }] = await runVerbsOptions({
+          verbs: {
+            get: {
+              operationId: 'getPet',
+              responses: { 204: { description: 'Empty', content: {} } },
+            },
+          },
+          override: {
+            transformer: (verbOptions) => {
+              verbOptions.response.definition.success = success;
+              return verbOptions;
+            },
+          },
+        });
+        return response.hasCustomDefinition;
+      }),
+    );
+
+    expect(flags).toEqual([undefined, true]);
+  });
+
   it('inherits path-level parameters and merges operation params', async () => {
     const result = await runVerbsOptions({
       pathRoute: '/pets/{id}',

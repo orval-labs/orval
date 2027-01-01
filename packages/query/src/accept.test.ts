@@ -13,6 +13,7 @@ import type {
   ResReqTypesValue,
 } from '@orval/core';
 import {
+  generateVerbsOptions,
   GetterPropType,
   getResponse,
   OutputClient,
@@ -883,14 +884,18 @@ describe('angular-query output for what the spec declares (#5069)', () => {
       schemas,
       useDatesTransform = false,
       withMutator = false,
+      transform = (response) => response,
     }: {
       contentType?: OverrideOutputContentType;
       schemas?: typeof zod;
       useDatesTransform?: boolean;
       withMutator?: boolean;
+      /** What `override.transformer` makes of the response. */
+      transform?: (
+        response: GeneratorVerbOptions['response'],
+      ) => GeneratorVerbOptions['response'];
     } = {},
   ) => {
-    const override = { useDates: useDatesTransform, useDatesTransform };
     const options = createTestGeneratorOptions({
       route: '/report',
       pathRoute: '/report',
@@ -899,7 +904,19 @@ describe('angular-query output for what the spec declares (#5069)', () => {
           client: OutputClient.ANGULAR_QUERY,
           httpClient: OutputHttpClient.ANGULAR,
           ...(schemas && { schemas }),
-          override,
+          override: {
+            contentType,
+            useDates: useDatesTransform,
+            useDatesTransform,
+            query: {
+              runtimeValidation: { enabled: !!schemas, strategy: 'throw' },
+            },
+            transformer: (verbOptions) => ({
+              ...verbOptions,
+              ...(withMutator && { mutator }),
+              response: transform(verbOptions.response),
+            }),
+          },
         },
         spec: {
           components: {
@@ -917,22 +934,16 @@ describe('angular-query output for what the spec declares (#5069)', () => {
         },
       },
     });
+    const [verbOptions] = await generateVerbsOptions({
+      verbs: { get: { operationId: 'report', responses } },
+      input: { target: '', override: {}, unsafeDisableValidation: false },
+      output: options.context.output,
+      route: '/report',
+      pathRoute: '/report',
+      context: options.context,
+    });
     const { implementation, imports } = await generateQuery(
-      makeVerbOptions({
-        response: getResponse({
-          responses,
-          operationName: 'report',
-          context: options.context,
-          contentType,
-        }),
-        ...(withMutator && { mutator }),
-        override: {
-          ...override,
-          query: {
-            runtimeValidation: { enabled: !!schemas, strategy: 'throw' },
-          },
-        },
-      }),
+      verbOptions,
       options,
       OutputClient.ANGULAR_QUERY,
     );
@@ -1063,6 +1074,58 @@ describe('angular-query output for what the spec declares (#5069)', () => {
       }
     },
   );
+
+  describe('keeps the type that a transformer sets', () => {
+    type Transform = NonNullable<
+      NonNullable<Parameters<typeof generateReport>[1]>['transform']
+    >;
+    const toType =
+      (type: string): Transform =>
+      ({ definition, ...response }) => ({
+        ...response,
+        definition: { ...definition, success: type },
+      });
+    const dropNoContent: Transform = (response) => ({
+      ...toType('Item')(response),
+      types: {
+        ...response.types,
+        success: response.types.success.filter(({ key }) => key !== '204'),
+      },
+    });
+    const itemResponse = { '200': ok({ 'application/json': item }) };
+    const empty = { '204': { description: 'empty', content: {} } };
+    const bare = { '204': { description: 'empty' } };
+
+    it.each<[string, OpenApiResponsesObject, Transform, string]>([
+      ['for only an empty content', empty, toType('string'), 'string'],
+      [
+        'next to an empty content',
+        { ...itemResponse, ...empty },
+        toType('Wrapped<Item>'),
+        'Wrapped<Item>',
+      ],
+      ['without the 204', { ...itemResponse, ...bare }, dropNoContent, 'Item'],
+      [
+        'next to JSON without a schema',
+        {
+          '200': ok({ 'application/json': item, 'application/vnd.x+json': {} }),
+        },
+        toType('Wrapped<Item>'),
+        'Wrapped<Item>',
+      ],
+    ])('%s', async (_name, responses, transform, type) => {
+      for (const withMutator of [false, true]) {
+        const { implementation } = await generateReport(responses, {
+          transform,
+          withMutator,
+        });
+
+        expect(implementation).toContain(
+          withMutator ? `customClient<${type}>(` : `): Promise<${type}> =>`,
+        );
+      }
+    });
+  });
 });
 
 describe('angular-query output for several media types (#4930)', () => {

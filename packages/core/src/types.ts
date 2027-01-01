@@ -3332,6 +3332,11 @@ export interface GetterResponse {
     success: string;
     errors: string;
   };
+  /**
+   * `override.transformer` changed `definition.success`. A client that derives
+   * another type from the spec keeps this one instead.
+   */
+  hasCustomDefinition?: boolean;
   isBlob: boolean;
   /**
    * The built-in `Blob`, set to `globalThis.Blob` when a component named `Blob`

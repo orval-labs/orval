@@ -104,6 +104,17 @@ const joinTypes = (
       .join(' | '),
   );
 
+/** Whether a transformer changed the success type that core joins. */
+const hasCustomDefinition = (response: Response) => {
+  const { definition, types } = response;
+  const fallback = types.errors.find(({ key }) => key === 'default')?.value;
+  return (
+    !!response.hasCustomDefinition ||
+    definition.success !==
+      (joinTypes(response, types.success) || fallback || 'unknown')
+  );
+};
+
 /**
  * The response with one `void` type for each status that declares no body. Core
  * names an alias for a `$ref` one, which can be `unknown`, and omits one with an
@@ -112,10 +123,7 @@ const joinTypes = (
  */
 export const addBodylessTypes = (response: Response): Response => {
   const { declaredSuccess, definition, types } = response;
-  const isCustom =
-    types.success.length > 0 &&
-    definition.success !== joinTypes(response, types.success);
-  if (!declaredSuccess || isCustom) return response;
+  if (!declaredSuccess || hasCustomDefinition(response)) return response;
 
   const { mediaTypes, bodylessStatuses } = declaredSuccess;
   const success = types.success.filter(
@@ -153,9 +161,7 @@ export const addBodylessTypes = (response: Response): Response => {
 export const getBodyType = (response: Response): string => {
   const { declaredSuccess, definition, types } = response;
   const bodies = types.success.filter((type) => !isBodylessResponse(type));
-  return declaredSuccess &&
-    bodies.length > 0 &&
-    definition.success === joinTypes(response, types.success)
+  return declaredSuccess && bodies.length > 0 && !hasCustomDefinition(response)
     ? joinTypes(response, bodies)
     : definition.success || 'unknown';
 };
@@ -307,12 +313,14 @@ export const getResponseAccept = (
 
 /**
  * The JSON media types with a schema, when a caller can also get JSON without
- * one. `undefined` when every JSON body has a schema.
+ * one. `undefined` when every JSON body has a schema, or when a transformer
+ * sets the type.
  */
 export const getTypedNextToUntypedJson = (
   verbOptions: GeneratorVerbOptions,
   context: ContextSpec,
 ): string[] | undefined => {
+  if (hasCustomDefinition(verbOptions.response)) return;
   const mediaTypes = getMediaTypes(verbOptions, context);
   return mediaTypes?.hasUntypedJson
     ? mediaTypes.typedJsonContentTypes
