@@ -57,7 +57,7 @@ export const getShowPetByIdQueryKey = (petId?: string) =>
   [`/pets/${petId}`] as const;
 
 // 可注入查询函数
-export function injectShowPetById<TData = Pet, TError = unknown>(
+export function injectShowPetById<TData = Pet, TError = $HttpErrorResponseWithBody<Error>>(
   petId: string | (() => string),
   options?: { query?: Partial<CreateQueryOptions<Pet, TError, TData>> },
 ): CreateQueryResult<TData, TError> {
@@ -147,7 +147,7 @@ JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回�
 
 ```ts
 // Mutation options factory
-export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>(
+export const getCreatePetsMutationOptions = <TError = $HttpErrorResponseWithBody<Error>, TContext = unknown>(
   http: HttpClient,
   queryClient: QueryClient,
   options?: {
@@ -169,7 +169,7 @@ export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>
 };
 
 // 可注入 mutation 函数
-export const injectCreatePets = <TError = Error, TContext = unknown>(
+export const injectCreatePets = <TError = $HttpErrorResponseWithBody<Error>, TContext = unknown>(
   options?:
     | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
     | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
@@ -196,6 +196,49 @@ export class CreatePetComponent {
   }
 }
 ```
+
+## 错误类型
+
+`HttpClient` 以 `HttpErrorResponse` 拒绝请求，其中 `status` 是 HTTP 状态码，`error` 是响应体。`TError` 以及 `*QueryError`、`*MutationError` 类型别名就是该类，并将 `error` 标注为操作的错误 schema：
+
+```ts
+type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+  readonly error: TBody | null;
+};
+
+export type ShowPetByIdQueryError = $HttpErrorResponseWithBody<Error>;
+```
+
+没有错误 schema 的操作，响应体类型为 `unknown`。
+
+```ts
+@Component({
+  template: `
+    @if (pet.error(); as error) {
+      <p>{{ error.status }}: {{ error.error?.message ?? error.message }}</p>
+    }
+  `,
+})
+export class PetComponent {
+  pet = injectShowPetById('1');
+}
+```
+
+`error` 的类型描述的是 `HttpClient` 解析出的 JSON 响应体，Orval 不会在运行时校验它。读取响应体前请先检查 `status`，因为 `error` 可能是别的值：
+
+- 网络失败时 `status` 为 `0`，`error` 是 `fetch` 抛出的错误；使用 XHR 后端时是 `ProgressEvent`。
+- 不是 JSON 的错误响应体以文本形式返回。
+- 返回文本或文件的操作使用 `responseType: 'text'` 或 `'blob'` 发起请求。此时 `HttpClient` 同样不会解析错误响应体，`error` 是字符串或 `Blob`。
+
+启用 [`runtimeValidation`](#zod-运行时校验) 后，未通过校验的响应会以校验错误拒绝请求。
+
+如果你的规范中有名为 `HttpErrorResponse` 的 schema，Orval 会以 `AngularHttpErrorResponse` 导入 Angular 的类，并将类型命名为 `$AngularHttpErrorResponseWithBody`。
+
+使用自定义 [`mutator`](/docs/reference/configuration/output#mutator) 的操作保留 mutator 的错误类型：mutator 文件导出 `ErrorType<T>` 时使用它，否则使用错误 schema。
+
+### 从 v8 升级
+
+Orval 8 将 `TError` 标注为操作的错误 schema，但运行时的值一直是 `HttpErrorResponse`。请从 `error.error` 读取响应体，从 `error.status` 读取状态码，响应体受上述限制约束。大多数旧的读取方式无法再通过编译，但 `pet.error()?.message` 仍可以，而它现在是 `HttpClient` 的错误消息，应改为 `pet.error()?.error?.message`。
 
 ## Query Invalidation（查询失效）
 

@@ -127,6 +127,10 @@ Key v8 `override.angular` options:
 - **`baseUrl`:** Configure a runtime DI `InjectionToken` base URL (cannot be combined with `output.baseUrl`).
 - **`runtimeValidation`:** Supports response validation and `requestBodies` validation.
 
+## TanStack Query errors (`angular-query`)
+
+Without a custom `mutator`, `TError` and the `*QueryError` and `*MutationError` aliases are `HttpErrorResponse` with `error` typed as `ErrorSchema | null`, or `unknown` without an error schema. Read the status from `error.status` and the response body from `error.error`. Check `status` first: on a network failure it is `0`, and a body that `HttpClient` did not parse is text or a `Blob`.
+
 ## Angular Custom Mutator with `HttpClient`
 
 ```ts

@@ -60,7 +60,7 @@ export const getShowPetByIdQueryKey = (petId?: string) =>
   [`/pets/${petId}`] as const;
 
 // Injectable query function
-export function injectShowPetById<TData = Pet, TError = unknown>(
+export function injectShowPetById<TData = Pet, TError = $HttpErrorResponseWithBody<Error>>(
   petId: string | (() => string),
   options?: { query?: Partial<CreateQueryOptions<Pet, TError, TData>> },
 ): CreateQueryResult<TData, TError> {
@@ -180,7 +180,7 @@ For POST, PUT, PATCH, DELETE operations, Orval generates mutation options factor
 
 ```ts
 // Mutation options factory
-export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>(
+export const getCreatePetsMutationOptions = <TError = $HttpErrorResponseWithBody<Error>, TContext = unknown>(
   http: HttpClient,
   queryClient: QueryClient,
   options?: {
@@ -202,7 +202,7 @@ export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>
 };
 
 // Injectable mutation function
-export const injectCreatePets = <TError = Error, TContext = unknown>(
+export const injectCreatePets = <TError = $HttpErrorResponseWithBody<Error>, TContext = unknown>(
   options?:
     | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
     | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
@@ -229,6 +229,49 @@ export class CreatePetComponent {
   }
 }
 ```
+
+## Errors
+
+`HttpClient` rejects with an `HttpErrorResponse`, where `status` is the HTTP status and `error` is the response body. `TError` and the `*QueryError` and `*MutationError` aliases are that class with `error` typed as the error schema of the operation:
+
+```ts
+type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+  readonly error: TBody | null;
+};
+
+export type ShowPetByIdQueryError = $HttpErrorResponseWithBody<Error>;
+```
+
+An operation without an error schema has an `unknown` body.
+
+```ts
+@Component({
+  template: `
+    @if (pet.error(); as error) {
+      <p>{{ error.status }}: {{ error.error?.message ?? error.message }}</p>
+    }
+  `,
+})
+export class PetComponent {
+  pet = injectShowPetById('1');
+}
+```
+
+The type of `error` describes a JSON body that `HttpClient` parsed, and Orval does not check it at runtime. Check `status` before you read the body, because `error` can hold something else:
+
+- On a network failure `status` is `0`, and `error` is the error that `fetch` threw, or a `ProgressEvent` with the XHR backend.
+- An error body that is not JSON arrives as text.
+- An operation that returns text or a file requests `responseType: 'text'` or `'blob'`. `HttpClient` then does not parse the error body either, and `error` is a string or a `Blob`.
+
+With [`runtimeValidation`](#zod-runtime-validation), a response that fails validation rejects with the validation error instead.
+
+If your spec has its own schema named `HttpErrorResponse`, Orval imports the Angular class as `AngularHttpErrorResponse` and names the type `$AngularHttpErrorResponseWithBody`.
+
+An operation with a custom [`mutator`](/docs/reference/configuration/output#mutator) keeps the error type of the mutator: `ErrorType<T>` if the mutator file exports it, and the error schema otherwise.
+
+### Upgrading from v8
+
+Orval 8 typed `TError` as the error schema of the operation, although the value at runtime was already an `HttpErrorResponse`. Read the body from `error.error` and the status from `error.status`. The limits above apply to the body. Most old reads no longer compile, but `pet.error()?.message` still does and holds the message of `HttpClient`, so change it to `pet.error()?.error?.message`.
 
 ## Query Invalidation
 
