@@ -120,6 +120,10 @@ const spec = {
     '/optional-first': operation('saveOptionalFirst', ref('OptionalFirst')),
     '/two-unions': operation('saveTwoUnions', ref('TwoUnions')),
     '/open-extra': operation('saveOpenExtra', ref('OpenExtra')),
+    '/required-sibling': operation(
+      'saveRequiredSibling',
+      ref('RequiredSibling'),
+    ),
     '/required-item-default': operation(
       'saveRequiredItemDefault',
       ref('RequiredItemDefault'),
@@ -1104,6 +1108,20 @@ const spec = {
           },
         ],
       },
+      // A key that one member declares and another requires.
+      RequiredSibling: {
+        type: 'object',
+        properties: {
+          list: { type: 'array', items: { default: 'x' } },
+          next: {
+            allOf: [
+              ref('RequiredSibling'),
+              { type: 'object', properties: { code: { type: 'string' } } },
+              { type: 'object', required: ['code'] },
+            ],
+          },
+        },
+      },
       // A key that the reference requires, beside an item default.
       RequiredItemDefault: {
         type: 'object',
@@ -1356,6 +1374,7 @@ import {
   SaveTwoUnionsBody,
   SaveOpenExtraBody,
   SaveRequiredItemDefaultBody,
+  SaveRequiredSiblingBody,
   SaveUndeclaredOnlyBody,
   SaveUnionAdditionalNoPropsBody,
   SaveUnionSiblingBinaryBody,
@@ -1527,6 +1546,12 @@ const requiredItemDefaultValid: RequiredItemDefaultInput = { next: { name: 'a' }
 const requiredItemDefaultBad: RequiredItemDefaultInput = { next: {} };
 
 void [optionalFirstValid, optionalFirstBad, twoUnionsValid, twoUnionsBad];
+type RequiredSiblingInput = zod.input<typeof SaveRequiredSiblingBody>;
+const requiredSiblingValid: RequiredSiblingInput = { next: { code: 'a' } };
+// @ts-expect-error \`next\` requires \`code\`
+const requiredSiblingBad: RequiredSiblingInput = { next: {} };
+void [requiredSiblingValid, requiredSiblingBad];
+
 void [openExtraValid, openExtraBad, requiredItemDefaultValid, requiredItemDefaultBad];
 void [allOfUnionDefaultValid, allOfUnionDefaultBad, neverBranchValid, neverBranchBad, scalarAllOfBranchValid, scalarAllOfBranchBad, omitValid, omitBad];
 

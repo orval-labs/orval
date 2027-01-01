@@ -9058,7 +9058,7 @@ const renderZod3InputType = (
       renderZod3InputType(
         part,
         undefined,
-        [],
+        required,
         undefined,
         context,
         entries,
