@@ -240,7 +240,7 @@ Optional configuration for the OpenAPI spec parser, particularly useful for fetc
 
 **Type:** `Array<{ domains: string[]; headers: Record<string, string> }>`
 
-Domain-specific headers to send when fetching the OpenAPI specification from remote URLs. Headers are matched based on the domain of the URL being fetched.
+Domain-specific headers to send when fetching the OpenAPI specification from remote URLs. Headers are matched based on the domain of the URL being fetched. When a URL redirects, they are matched again for each destination, so a host only receives the headers configured for it. No headers are sent after a redirect from `https` to `http`.
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';
