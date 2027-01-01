@@ -31,6 +31,20 @@ paths:
                     type: string
                     format: binary
                     maxLength: 5
+                images:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                    contentMediaType: image/png
+                  default: [aGk=]
+                imagesOrNames:
+                  type: array
+                  items:
+                    oneOf:
+                      - type: string
+                        contentMediaType: image/png
+                      - type: string
                 fileOrText:
                   oneOf:
                     - type: string

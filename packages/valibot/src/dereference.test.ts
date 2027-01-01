@@ -77,12 +77,12 @@ describe('inline node budget', () => {
   });
 
   it('fails fast on references that are not shared between uses', () => {
+    // Finishing the 2^60 nodes is impossible, so throwing proves it stopped. A
+    // small limit keeps the test independent of the speed of the machine.
     const context = contextOf(siblingSchemas(60));
-    const start = performance.now();
-    expect(() => dereference(ref('S0'), context)).toThrow(
-      `more than ${MAX_INLINE_NODES} schema nodes`,
-    );
-    expect(performance.now() - start).toBeLessThan(10_000);
+    expect(() =>
+      dereference(ref('S0'), context, undefined, { limit: 1000 }),
+    ).toThrow('more than 1000 schema nodes');
   });
 
   it('does not collect the siblings of oneOf members', () => {

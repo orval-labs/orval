@@ -7832,6 +7832,104 @@ export const dereference = (
 };
 
 /**
+ * Rewrites the items of a multipart array that are files, also as members of a
+ * `oneOf` or `anyOf`, so that the array is generated like any other one.
+ * Returns `undefined` when no item is a file.
+ *
+ * `original` is `items` before its references were resolved. Members that are
+ * not files are taken from there.
+ */
+const toFileItems = (
+  items: OpenApiSchemaObject,
+  original: unknown,
+  contentType: string | undefined,
+  context: ContextSpec,
+  path: string,
+): OpenApiNonBooleanSchemaObject | undefined => {
+  if (typeof items !== 'object') return undefined;
+  const { override } = context.output;
+  // What the type generator does not type as a file, whatever its media type.
+  // The generic path already makes a `format: binary` item a Blob.
+  if (
+    resolveZodType(items) === 'never' ||
+    items.const !== undefined ||
+    items.format === 'binary' ||
+    isDateFormatType(items.format, override) ||
+    getCustomFormatType(items, override)
+  ) {
+    return undefined;
+  }
+
+  const unionKey = items.oneOf ? 'oneOf' : items.anyOf ? 'anyOf' : undefined;
+  if (unionKey) {
+    const originalMembers = isObject(original) ? original[unionKey] : undefined;
+    const members = items[unionKey] as OpenApiSchemaObject[];
+    const originals = Array.isArray(originalMembers)
+      ? (originalMembers as OpenApiSchemaObject[])
+      : members;
+    const files = members.map((member, index) =>
+      toFileItems(
+        member,
+        originals[index],
+        contentType,
+        context,
+        joinPath(path, `${unionKey}[${index}]`),
+      ),
+    );
+    if (!files.some(Boolean)) return undefined;
+    reportIgnoredKeywords(items, context, path);
+    const { [unionKey]: _, ...siblings } = items;
+    // A text member becomes a union, which hides that the members of a `oneOf`
+    // are exclusive. Where they are, `anyOf` accepts the same values.
+    const isExclusive =
+      unionKey === 'oneOf' &&
+      areExclusive(
+        members.map((member) =>
+          typeof member === 'object' ? member : undefined,
+        ),
+      );
+    return {
+      ...siblings,
+      [isExclusive ? 'anyOf' : unionKey]: files.map(
+        (file, index) => file ?? originals[index],
+      ),
+    };
+  }
+
+  const fileType = getFormDataFieldFileType(items, contentType);
+  if (!fileType) return undefined;
+  // The rewrite drops or moves the keywords, so report them where they are.
+  reportIgnoredKeywords(items, context, path);
+  const file: OpenApiNonBooleanSchemaObject = {
+    type: 'string',
+    contentMediaType: 'application/octet-stream',
+  };
+  if (fileType === 'binary') {
+    return {
+      ...file,
+      ...(isSchemaNullable(items) && { type: ['string', 'null'] }),
+      ...(items.description && { description: items.description }),
+    };
+  }
+  // The keywords of a text item constrain the string, not the file.
+  const { contentMediaType: _, ...text } = items;
+  // The client makes a text file of a string.
+  return context.jsonInput ? text : { anyOf: [file, text] };
+};
+
+// Whether items from `toFileItems` are files only, so that no default fits.
+const isFileOnly = (items: OpenApiSchemaObject): boolean => {
+  if (typeof items !== 'object') return false;
+  const members = (items.oneOf ?? items.anyOf) as
+    | OpenApiSchemaObject[]
+    | undefined;
+  return members
+    ? members.every((member) => isFileOnly(member))
+    : items.format === 'binary' ||
+        isOctetStreamContentType(items.contentMediaType);
+};
+
+/**
  * Generate zod schema for form-data request body.
  * Handles file type detection for top-level properties based on encoding.contentType
  * and contentMediaType. Mirrors type gen's resolveFormDataRootObject.
@@ -7869,6 +7967,8 @@ export const generateFormDataZodSchema = (
 
   // Precompute file type overrides for top-level properties only
   const propertyOverrides: Record<string, ZodValidationSchemaDefinition> = {};
+  // Array properties whose items are files, with the items made explicit.
+  const fileArrays: Record<string, OpenApiSchemaObject> = {};
 
   if (schema.properties) {
     for (const key of Object.keys(schema.properties)) {
@@ -7915,13 +8015,49 @@ export const generateFormDataZodSchema = (
           fileFunctions.push(['optional', undefined]);
         }
         propertyOverrides[key] = { functions: fileFunctions, consts: [] };
+      } else if (
+        resolvedPropSchema?.items &&
+        resolveZodType(resolvedPropSchema) === 'array'
+      ) {
+        const itemsPath = joinPath(joinPath(name, key), 'items');
+        const resolvedItems = dereference(
+          resolvedPropSchema.items as
+            | OpenApiSchemaObject
+            | OpenApiReferenceObject,
+          context,
+          itemsPath,
+          { quiet: true },
+        );
+        const fileItems = toFileItems(
+          resolvedItems,
+          resolvedPropSchema.items,
+          encoding?.[key]?.contentType,
+          context,
+          itemsPath,
+        );
+        if (fileItems) {
+          // Only the items change, so the array keeps its bounds, default,
+          // metadata and nullability.
+          const fileArray = { ...resolvedPropSchema, items: fileItems };
+          // A filled default has strings, which are not files. It is dropped,
+          // like the default of a single file.
+          if (isFilledDefault(fileArray.default) && isFileOnly(fileItems)) {
+            delete fileArray.default;
+          }
+          fileArrays[key] = fileArray;
+        }
       }
     }
   }
 
   // Delegate to generic handler with file type overrides
   return generateZodValidationSchemaDefinition(
-    schema,
+    Object.keys(fileArrays).length > 0
+      ? {
+          ...schema,
+          properties: { ...schema.properties, ...fileArrays },
+        }
+      : schema,
     formContext,
     name,
     strict,

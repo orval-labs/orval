@@ -15,6 +15,9 @@ export type UploadBody = {
   nullable?: Blob | File | null;
   /** @items.maxLength 5 */
   files?: (Blob | File)[];
+  /** @minItems 1 */
+  images?: (Blob | File)[];
+  imagesOrNames?: (Blob | File | string)[];
   fileOrText?: Blob | File | string;
   withDefault?: Blob | File;
   csv?: Blob | File | string;
