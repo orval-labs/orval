@@ -1823,8 +1823,9 @@ const usesFormValueHelper = (context: ContextSpec) =>
 
 /**
  * The schema's `date` / `date-time` format, directly or through an `allOf` /
- * `anyOf` / `oneOf` member (e.g. `allOf: [{ $ref: Timestamp }]`). An enum is
- * typed as its literals, so it has none.
+ * `anyOf` / `oneOf` member (e.g. `allOf: [{ $ref: Timestamp }]`). An enum of
+ * strings is typed as its literals, so it has none. One with other members
+ * still has to go through the form value helper.
  */
 function getDateFormat(
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -1835,7 +1836,11 @@ function getDateFormat(
 ): 'date' | 'date-time' | undefined {
   const { schema: resolved } = resolveSchemaRef(schema, context);
   if (isBooleanJsonSchema(resolved) || seen.has(resolved)) return undefined;
-  if (resolved.enum) return undefined;
+  if (
+    resolved.enum?.every((value) => value === null || typeof value === 'string')
+  ) {
+    return undefined;
+  }
   seen.add(resolved);
   if (resolved.format === 'date') return 'date';
   if (resolved.format === 'date-time') return 'date-time';
@@ -2607,6 +2612,8 @@ function resolveSchemaPropertiesToFormData({
     if (
       (Array.isArray(propType) && propType.includes('null')) ||
       existSubSchemaNullable ||
+      // A date enum without a type is nullable by its `null` member only.
+      (usesFormValueHelper(context) && isItemNullable(property, context)) ||
       // `useNullForOptional` types optional properties as `T | null`.
       (!isRequired && context.output.override.useNullForOptional === true)
     ) {

@@ -554,6 +554,38 @@ describe('getMockScalar (nested arrays handling)', () => {
     );
   });
 
+  it.each([
+    [
+      { minItems: 2 },
+      "Array.from({ length: faker.number.int({ min: 2, max: 2 }) }, () => faker.helpers.arrayElement(['2026-01-01'] as const))",
+    ],
+    [
+      { minItems: 2, maxItems: 4 },
+      "Array.from({ length: faker.number.int({ min: 2, max: 4 }) }, () => faker.helpers.arrayElement(['2026-01-01'] as const))",
+    ],
+    [
+      { minItems: 2, uniqueItems: true },
+      "faker.helpers.arrayElements(['2026-01-01'] as const, { min: 1, max: 1 })",
+    ],
+  ])('repeats enum values only when %o needs it', (bounds, expected) => {
+    const result = getScalar({
+      item: {
+        type: 'array' as const,
+        name: 'days',
+        items: { type: 'string', format: 'date', enum: ['2026-01-01'] },
+        ...bounds,
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext({ useDates: true }),
+    });
+
+    expect(result.value).toBe(expected);
+  });
+
   it('does not wrap non-object items of a combined array in braces', () => {
     const result = getScalar({
       item: {
@@ -1969,7 +2001,33 @@ describe('getMockScalar (inline enum cast under exactOptional)', () => {
     });
 
     expect(result.value).toBe(
-      "faker.helpers.arrayElements(['DRAFT','PUBLISHED'] as Exclude<Pet['tags'], undefined>)",
+      "faker.helpers.arrayElements(['DRAFT','PUBLISHED'] as NonNullable<Pet['tags']>)",
+    );
+  });
+});
+
+describe('getMockScalar (inline enum array cast)', () => {
+  it('casts to the array without the undefined of an optional key', () => {
+    const result = getScalar({
+      item: {
+        type: 'array',
+        name: 'days',
+        path: '#.days',
+        items: { type: 'string', format: 'date', enum: ['2026-01-01'] },
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: ['Out'],
+      splitMockImplementations: [],
+      context: scalarContext({
+        useDates: true,
+        enumGenerationType: EnumGeneration.ENUM,
+      }),
+    });
+
+    expect(result.value).toBe(
+      "faker.helpers.arrayElements(['2026-01-01'] as NonNullable<Out['days']>)",
     );
   });
 });

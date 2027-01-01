@@ -1419,6 +1419,39 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
     );
 
     it.each(['multipart/form-data', 'application/x-www-form-urlencoded'])(
+      'serializes date enums without a type in %s',
+      (contentType) => {
+        const [result] = getResReqTypes(
+          requestBody(
+            {
+              type: 'object',
+              required: ['day', 'mixed'],
+              properties: {
+                day: { format: 'date', enum: ['2026-01-01', null] },
+                mixed: { format: 'date', enum: ['2026-01-01', 1] },
+              },
+            },
+            contentType,
+          ),
+          'Event',
+          useDatesContext,
+        );
+        const code = result.formData ?? result.formUrlEncoded;
+
+        expect(code).toContain('append(`mixed`, $toFormValue(');
+        expect(formEntries(code, { day: null, mixed: 1 })).toEqual([
+          ['mixed', '1'],
+        ]);
+        expect(
+          formEntries(code, { day: '2026-01-01', mixed: '2026-01-01' }),
+        ).toEqual([
+          ['day', '2026-01-01'],
+          ['mixed', '2026-01-01'],
+        ]);
+      },
+    );
+
+    it.each(['multipart/form-data', 'application/x-www-form-urlencoded'])(
       'skips a null date enum body in %s',
       (contentType) => {
         const [result] = getResReqTypes(

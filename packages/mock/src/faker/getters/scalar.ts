@@ -70,6 +70,8 @@ interface GetMockScalarOptions {
 }
 
 export interface ArrayBounds {
+  /** Whether `uniqueItems` forbids repeated values. */
+  unique?: boolean;
   min?: number;
   max?: number;
 }
@@ -790,6 +792,7 @@ export function getMockScalar({
         arrayBounds: {
           min: safeNumericConstraint(item.minItems, 'minItems'),
           max: safeNumericConstraint(item.maxItems, 'maxItems'),
+          unique: item.uniqueItems === true,
         },
         mockOptions,
         operationId,
@@ -1203,10 +1206,15 @@ function getEnum(
         // On an optional key the indexed access includes `undefined`, which
         // `exactOptional` no longer offers as a value — only as absence.
         if (tupleRestIndex === undefined) {
-          enumValue += exactOptional
-            ? ` as Exclude<${indexedType}, undefined>`
-            : ` as ${indexedType}`;
-          if (!item.path?.endsWith('[]')) enumValue += '[]';
+          if (item.path?.endsWith('[]')) {
+            // The property is the array itself, and faker takes no array that
+            // can be missing or null.
+            enumValue += ` as NonNullable<${indexedType}>`;
+          } else {
+            enumValue += exactOptional
+              ? ` as Exclude<${indexedType}, undefined>[]`
+              : ` as ${indexedType}[]`;
+          }
         } else {
           enumValue += ` as ${getTupleRestType(indexedType, item.path, tupleRestIndex)}[]`;
         }
@@ -1252,6 +1260,12 @@ function getEnum(
   }
   // Without a count, `arrayElements` picks from one to all of the values
   const size = item.enum.filter((e) => e !== null).length;
+  // It never repeats a value either, which more items than values need.
+  const minItems = arrayBounds.min ?? 0;
+  if (size > 0 && minItems > size && !arrayBounds.unique) {
+    const maxItems = Math.max(arrayBounds.max ?? minItems, minItems);
+    return `Array.from({ length: faker.number.int({ min: ${minItems}, max: ${maxItems} }) }, () => faker.helpers.arrayElement(${enumValue}))`;
+  }
   const max = Math.min(arrayBounds.max ?? size, size);
   const min = Math.min(arrayBounds.min ?? 1, max);
   return `faker.helpers.arrayElements(${enumValue}, { min: ${min}, max: ${max} })`;
