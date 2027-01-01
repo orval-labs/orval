@@ -129,7 +129,7 @@ report = injectReport(() => ({ accept: this.format() }));
 
 `setReportQueryData` 写入默认条目，或写入最后一个参数所指定媒体类型的条目。当 `$exactMatch` 为 `false` 且未指定媒体类型时，它也会写入其他媒体类型的条目。指定了非默认媒体类型但没有传入参数的调用，不会匹配带有参数的条目。
 
-JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回。声明的返回类型是这些类型的联合，不随 `accept` 变化。如果默认类型是没有 schema 的 JSON，返回类型为 `unknown`。
+JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回。声明的返回类型是这些类型的联合，不随 `accept` 变化。如果其中某个 JSON 媒体类型没有 schema，返回类型为 `unknown`。
 
 存在 JSON 时，`accept` 只提供实际返回值与 schema 类型一致的媒体类型。使用对象 schema 的 XML 响应体以字符串返回，因此不在其中。如果只剩一个媒体类型，该 operation 没有 `accept` 选项，并始终请求该类型，即使声明的 `Accept` 请求头参数是其他值。
 

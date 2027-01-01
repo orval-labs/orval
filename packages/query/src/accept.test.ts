@@ -7,6 +7,7 @@ import type {
   GeneratorVerbOptions,
   OpenApiReferenceObject,
   OpenApiResponseObject,
+  OpenApiResponsesObject,
   OpenApiSchemaObject,
   OverrideOutputContentType,
   ResReqTypesValue,
@@ -226,6 +227,31 @@ describe('getResponseAccept', () => {
     });
 
     const csv = { value: 'string', contentType: 'text/csv' };
+
+    it.each([
+      ['text', success(text, empty), ['text/plain', 'application/json']],
+      [
+        'several text types',
+        success(text, csv, empty),
+        ['text/plain', 'text/csv', 'application/json'],
+      ],
+      [
+        'an image',
+        { ...success(image, empty), isBlob: true },
+        ['image/png', 'application/json'],
+      ],
+    ])(
+      'offers %s and untyped JSON for a response without declaredSuccess',
+      (_name, response, contentTypes) => {
+        const accept = getResponseAccept(
+          makeVerbOptions({ response: { ...response, hasUntypedJson: true } }),
+          angularContext,
+        );
+
+        expect([...(accept?.responseTypes.keys() ?? [])]).toEqual(contentTypes);
+        expect(accept?.defaultContentType).toBe('application/json');
+      },
+    );
 
     it('reads text with a JSON parameter as text', () => {
       const profiled = {
@@ -841,6 +867,204 @@ it('escapes a media type that holds a quote', () => {
   );
 });
 
+describe('angular-query output for what the spec declares (#5069)', () => {
+  const item = { schema: { $ref: '#/components/schemas/Item' } };
+  const text = { schema: { type: 'string' as const } };
+  const ok = (content: NonNullable<OpenApiResponseObject['content']>) => ({
+    description: 'ok',
+    content,
+  });
+  const zod = { path: './model', type: 'zod' as const, splitByTags: false };
+
+  const generateReport = async (
+    responses: OpenApiResponsesObject,
+    {
+      contentType,
+      schemas,
+      useDatesTransform = false,
+      withMutator = false,
+    }: {
+      contentType?: OverrideOutputContentType;
+      schemas?: typeof zod;
+      useDatesTransform?: boolean;
+      withMutator?: boolean;
+    } = {},
+  ) => {
+    const override = { useDates: useDatesTransform, useDatesTransform };
+    const options = createTestGeneratorOptions({
+      route: '/report',
+      pathRoute: '/report',
+      context: {
+        output: {
+          client: OutputClient.ANGULAR_QUERY,
+          httpClient: OutputHttpClient.ANGULAR,
+          ...(schemas && { schemas }),
+          override,
+        },
+        spec: {
+          components: {
+            schemas: {
+              Item: {
+                type: 'object',
+                properties: { at: { type: 'string', format: 'date-time' } },
+              },
+            },
+            responses: {
+              Empty: { description: 'empty', content: {} },
+              NoContent: { description: 'empty' },
+            },
+          },
+        },
+      },
+    });
+    const { implementation, imports } = await generateQuery(
+      makeVerbOptions({
+        response: getResponse({
+          responses,
+          operationName: 'report',
+          context: options.context,
+          contentType,
+        }),
+        ...(withMutator && { mutator }),
+        override: {
+          ...override,
+          query: {
+            runtimeValidation: { enabled: !!schemas, strategy: 'throw' },
+          },
+        },
+      }),
+      options,
+      OutputClient.ANGULAR_QUERY,
+    );
+    return { implementation, imports: imports.map(({ name }) => name) };
+  };
+
+  it('imports a type that only the date conversion names', async () => {
+    const { implementation, imports } = await generateReport(
+      {
+        '200': ok({
+          'application/json': {},
+          'application/vnd.x+json': item,
+          'text/plain': text,
+        }),
+      },
+      { useDatesTransform: true },
+    );
+
+    expect(implementation).toContain('): Promise<unknown> =>');
+    expect(implementation).toContain('data as Item');
+    expect(imports).toContain('Item');
+  });
+
+  it.each<[string, OverrideOutputContentType | undefined]>([
+    ['that the filter drops', { include: ['application/vnd.x+json'] }],
+    ['without a filter', undefined],
+  ])('validates a body next to a 204 %s', async (_name, contentType) => {
+    const { implementation, imports } = await generateReport(
+      {
+        '200': ok({ 'application/vnd.x+json': item }),
+        '204': { description: 'empty' },
+      },
+      { contentType, schemas: zod },
+    );
+
+    expect(implementation).toContain('): Promise<ItemOutput | void> =>');
+    expect(implementation).toContain(
+      '.pipe(map(data => data === null ? data : Item.parse(data)))',
+    );
+    expect(imports).toEqual(expect.arrayContaining(['Item', 'ItemOutput']));
+  });
+
+  // `HttpClient` can read these as JSON only when there is no choice.
+  it.each(['*/*', 'application/x-ndjson'])(
+    'keeps the type of %s next to a media type without a schema',
+    async (contentType) => {
+      for (const other of ['application/json', 'text/html']) {
+        const { implementation } = await generateReport(
+          { '200': ok({ [contentType]: item }), '201': ok({ [other]: {} }) },
+          { schemas: zod },
+        );
+
+        expect(implementation).toContain(
+          'http.get<ItemOutput>(url).pipe(map(data => Item.parse(data)))',
+        );
+      }
+    },
+  );
+
+  it.each([
+    ['validates', false, ''],
+    [
+      'converts and validates',
+      true,
+      '.pipe(map((data) => deserializeReportResponse(data as unknown as Item)))',
+    ],
+  ])(
+    '%s only the JSON that has a schema',
+    async (_name, useDatesTransform, conversion) => {
+      const { implementation } = await generateReport(
+        {
+          '200': ok({ 'application/json': item, 'application/vnd.x+json': {} }),
+        },
+        { schemas: zod, useDatesTransform },
+      );
+
+      expect(implementation).toContain('): Promise<unknown> =>');
+      expect(implementation).toContain(
+        `$accept === 'application/json' ? $response${conversion}.pipe(map(data => Item.parse(data))) : $response`,
+      );
+    },
+  );
+
+  it.each<[string, OpenApiResponsesObject]>([
+    [
+      'another media type',
+      {
+        '200': ok({
+          'application/json': item,
+          'application/vnd.x+json': {},
+          'text/plain': text,
+        }),
+      },
+    ],
+    [
+      'the same media type on another status',
+      {
+        '200': ok({ 'application/json': {}, 'text/plain': text }),
+        '201': ok({ 'application/json': item }),
+      },
+    ],
+  ])(
+    'returns unknown for JSON without a schema in %s',
+    async (_name, responses) => {
+      const { implementation } = await generateReport(responses);
+
+      expect(implementation).toContain('): Promise<unknown> =>');
+    },
+  );
+
+  it.each(['Empty', 'NoContent'])(
+    'types a 204 that refers to %s as void',
+    async (name) => {
+      const responses = {
+        '200': ok({ 'application/json': item }),
+        '204': { $ref: `#/components/responses/${name}` },
+      };
+
+      for (const options of [{}, { schemas: zod }, { withMutator: true }]) {
+        const { implementation, imports } = await generateReport(
+          responses,
+          options,
+        );
+
+        expect(implementation).toMatch(/<Item(Output)? \| void>/);
+        expect(implementation).not.toContain(`${name}Response`);
+        expect(imports).not.toContain(`${name}Response`);
+      }
+    },
+  );
+});
+
 describe('angular-query output for several media types (#4930)', () => {
   const generate = async (
     overrides: Parameters<typeof makeVerbOptions>[0] = {},
@@ -871,32 +1095,45 @@ describe('angular-query output for several media types (#4930)', () => {
     return implementation;
   };
 
-  it.each([
-    [
-      'ndjson without a schema and text',
-      {
-        'application/x-ndjson': {},
-        'text/plain': { schema: { type: 'string' as const } },
-      },
-    ],
-    [
-      'text with a JSON profile',
-      { 'text/plain; profile=json': { schema: { type: 'string' as const } } },
-    ],
-  ])('reads %s next to a 204 as text (#5067)', async (_name, content) => {
-    const implementation = await generate({
-      response: getResponse({
-        responses: {
-          '200': { description: 'ok', content },
-          '204': { description: 'empty' },
-        },
-        operationName: 'report',
-        context: angularContext,
-      }),
+  describe('reads text next to a 204 as text (#5067)', () => {
+    const next = (content: NonNullable<OpenApiResponseObject['content']>) =>
+      generate({
+        response: getResponse({
+          responses: {
+            '200': { description: 'ok', content },
+            '204': { description: 'empty' },
+          },
+          operationName: 'report',
+          context: angularContext,
+        }),
+      });
+
+    it('with a JSON profile', async () => {
+      const implementation = await next({
+        'text/plain; profile=json': { schema: { type: 'string' } },
+      });
+
+      expect(implementation).toContain("responseType: 'text'");
+      expect(implementation).not.toMatch(/accept|application\/json/i);
     });
 
-    expect(implementation).toContain("responseType: 'text'");
-    expect(implementation).not.toContain('application/json');
+    it('next to ndjson without a schema', async () => {
+      const implementation = await next({
+        'application/x-ndjson': {},
+        'text/plain': { schema: { type: 'string' } },
+      });
+
+      expect(implementation).toContain(
+        "export type ReportAccept = 'application/x-ndjson' | 'text/plain';",
+      );
+      expect(implementation).toContain(
+        "const $accept = options?.accept ?? 'application/x-ndjson';",
+      );
+      expect(implementation).toContain(
+        "http.get(url, { headers: { Accept: $accept }, responseType: 'text' })",
+      );
+      expect(implementation).toContain('): Promise<string | void> =>');
+    });
   });
 
   describe('with the media types that the spec declares (#5069)', () => {
@@ -959,13 +1196,15 @@ describe('angular-query output for several media types (#4930)', () => {
       expect(implementation).toContain('): Promise<Item | string | void> =>');
     });
 
-    it('offers no choice for vendor JSON next to a 204', async () => {
+    it('asks for vendor JSON next to a 204 without a choice', async () => {
       const implementation = await generate({
         response: respond(vendor, bare),
       });
 
-      expect(implementation).toContain('http.get<Item | void>(url)');
-      expect(implementation).not.toMatch(/accept|application\/json/i);
+      expect(implementation).toContain(
+        "http.get<Item | void>(url, { headers: { Accept: 'application/vnd.x+json' } })",
+      );
+      expect(implementation).not.toMatch(/accept\?|application\/json/);
     });
 
     it.each([

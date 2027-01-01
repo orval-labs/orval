@@ -2,13 +2,12 @@ import {
   type ClientBuilder,
   type ClientDependenciesBuilder,
   type ClientHeaderBuilder,
+  type GeneratorImport,
+  type GeneratorVerbOptions,
   generateVerbImports,
-  getArrayResponseSchema,
-  getSchemaLibrary,
   getSchemaNamespaceImport,
-  hasSchemaImport,
+  isBodylessResponse,
   isFetchBasedHttpClient,
-  isPrimitiveResponseType,
   omitSuccessImports,
   mergeDeep,
   type NormalizedOutputOptions,
@@ -28,12 +27,8 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import { getDeclaredSuccess } from './accept';
-import {
-  getAngularSuccessType,
-  getQueryHeader,
-  getRawResponseType,
-} from './client';
+import { addBodylessTypes } from './accept';
+import { getAngularResponse, getQueryHeader } from './client';
 import {
   getAngularQueryDependencies,
   getReactQueryDependencies,
@@ -154,8 +149,29 @@ ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : 
     : { ...innerHeader, implementation: ownImplementation };
 };
 
+/**
+ * The imports without the success types that the code does not name, because it
+ * declares `void`, `unknown` or what `HttpClient` returns instead.
+ */
+const omitUnusedSuccessImports = (
+  imports: GeneratorImport[],
+  response: GeneratorVerbOptions['response'],
+  implementation: string,
+) => {
+  const names = new Set(implementation.match(/[\p{ID_Continue}$]+/gu));
+  const otherImports = new Set(omitSuccessImports(response).imports);
+  const successNames = new Set(
+    response.imports
+      .filter((imp) => !otherImports.has(imp))
+      .map(({ name }) => name),
+  );
+  return imports.filter(
+    ({ name, alias }) => !successNames.has(name) || names.has(alias ?? name),
+  );
+};
+
 const generateQueryWithMutators = async (
-  verbOptions: Parameters<ClientBuilder>[0],
+  declaredVerbOptions: Parameters<ClientBuilder>[0],
   options: Parameters<ClientBuilder>[1],
   outputClient: Parameters<ClientBuilder>[2],
   resolvedQueryMutators?: ResolvedQueryMutators,
@@ -163,8 +179,14 @@ const generateQueryWithMutators = async (
   const adapter = createFrameworkAdapter({
     outputClient,
     packageJson: options.context.output.packageJson,
-    queryVersion: verbOptions.override.query.version,
+    queryVersion: declaredVerbOptions.override.query.version,
   });
+  const verbOptions = adapter.isAngularHttp
+    ? {
+        ...declaredVerbOptions,
+        response: addBodylessTypes(declaredVerbOptions.response),
+      }
+    : declaredVerbOptions;
 
   // With the shared runtime, the fetch request function and its imports come
   // from the shared emitter; the hooks are built on top as usual.
@@ -206,52 +228,22 @@ const generateQueryWithMutators = async (
       ? getFetchResponseValidationImports(verbOptions, options)
       : undefined;
 
-  const isZodOutput = getSchemaLibrary(options.context.output) !== undefined;
-  const responseType = adapter.isAngularHttp
-    ? getAngularSuccessType(verbOptions.response)
-    : verbOptions.response.definition.success;
   // A custom mutator and a text or blob body skip the generated parse, so their
   // schema imports stay type-only and need no rewrite.
-  const usesAngularHttp = adapter.isAngularHttp && !verbOptions.mutator;
-  const rawResponseType = usesAngularHttp
-    ? getRawResponseType(verbOptions, options.context)
-    : undefined;
-  const validatesAngularResponse =
-    usesAngularHttp &&
-    !!verbOptions.override.query.runtimeValidation?.enabled &&
-    !rawResponseType;
-  const shouldUseRuntimeValidation =
-    validatesAngularResponse &&
-    isZodOutput &&
-    !isPrimitiveResponseType(responseType) &&
-    hasSchemaImport(verbOptions.response.imports, responseType);
-  // An inline array response resolves to `Item[]`, which the exact-name check
-  // above never matches: the Angular HttpClient request function validates it
-  // through `zod.array(Item)`, so the element becomes the value import and
-  // contributes the `Output` alias (#3718, #4106).
-  const responseArraySchema =
-    isZodOutput && validatesAngularResponse
-      ? getArrayResponseSchema(
-          verbOptions.response.imports,
-          responseType,
-          undefined,
-          options.context.output,
-        )
+  const angularResponse =
+    adapter.isAngularHttp && !verbOptions.mutator
+      ? getAngularResponse(verbOptions, options.context)
       : undefined;
-
+  const validation = angularResponse?.validation;
   const validatedResponseImports = fetchValidationImports
     ? fetchValidationImports.imports
-    : shouldUseRuntimeValidation
+    : validation
       ? rewriteImportsForResponseValidation(
           verbOptions.response.imports,
-          responseType,
+          validation.schemaNames,
+          { includeOutputType: !angularResponse.typedJsonContentTypes },
         )
-      : responseArraySchema
-        ? rewriteImportsForResponseValidation(
-            verbOptions.response.imports,
-            responseArraySchema.elementNames,
-          )
-        : undefined;
+      : undefined;
 
   const normalizedVerbOptions = validatedResponseImports
     ? {
@@ -263,20 +255,6 @@ const generateQueryWithMutators = async (
       }
     : verbOptions;
 
-  const omitsSchemaName =
-    !!rawResponseType &&
-    rawResponseType !== responseType &&
-    (rawResponseType === 'unknown' ||
-      getDeclaredSuccess(verbOptions.response).bodylessStatuses.length > 0);
-  const imports = generateVerbImports(
-    omitsSchemaName
-      ? {
-          ...normalizedVerbOptions,
-          response: omitSuccessImports(normalizedVerbOptions.response),
-        }
-      : normalizedVerbOptions,
-    resolveErrorSchemaAlias(options.context),
-  );
   const functionImplementation = adapter.generateRequestFunction(
     normalizedVerbOptions,
     options,
@@ -296,12 +274,28 @@ const generateQueryWithMutators = async (
   const isFetchHttpClient =
     options.context.output.httpClient !== OutputHttpClient.AXIOS;
 
+  const implementation = `${functionImplementation}\n\n${hookImplementation}`;
+  const verbImports = generateVerbImports(
+    normalizedVerbOptions,
+    resolveErrorSchemaAlias(options.context),
+  );
+  const mayOmitSuccessTypes =
+    adapter.isAngularHttp &&
+    (!!angularResponse?.typedJsonContentTypes ||
+      verbOptions.response.types.success.some(isBodylessResponse));
+
   return {
-    implementation: `${functionImplementation}\n\n${hookImplementation}`,
+    implementation,
     imports: [
-      ...imports,
+      ...(mayOmitSuccessTypes
+        ? omitUnusedSuccessImports(
+            verbImports,
+            declaredVerbOptions.response,
+            implementation,
+          )
+        : verbImports),
       ...hookImports,
-      ...(responseArraySchema || fetchValidationImports?.composesZod
+      ...(validation?.isArray || fetchValidationImports?.composesZod
         ? [getSchemaNamespaceImport(options.context.output)]
         : []),
     ],

@@ -33,13 +33,13 @@ import {
   getQueryHeader,
   getQueryErrorType,
   getQueryOptions,
-  getRawResponseType,
   getSignalDefinition,
+  getAngularResponse,
 } from './client';
 import { createFrameworkAdapter } from './frameworks';
 import { logger } from './logger';
 
-describe('getRawResponseType', () => {
+describe('getAngularResponse', () => {
   it.each([
     ['Upload', 'Blob'],
     ['Blob', 'globalThis.Blob'],
@@ -57,7 +57,8 @@ describe('getRawResponseType', () => {
     });
 
     expect(
-      getRawResponseType(createTestGeneratorVerbOptions({ response }), context),
+      getAngularResponse(createTestGeneratorVerbOptions({ response }), context)
+        .dataType,
     ).toBe(expected);
   });
 });

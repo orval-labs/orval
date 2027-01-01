@@ -148,7 +148,7 @@ parameters.
 
 JSON is parsed, text arrives as a string, and binary types arrive as a `Blob`.
 The declared return type is the union of these and does not depend on `accept`.
-It is `unknown` when the default is JSON without a schema.
+It is `unknown` when one of the JSON media types has no schema.
 
 Next to JSON, `accept` offers only the media types that arrive as their schema
 says. An XML body with an object schema arrives as a string, so it is left out.
@@ -485,8 +485,9 @@ const request$ = http.get<PetsOutput>(url, { params: httpParams }).pipe(
 
 Use `runtimeValidation: true` to keep the existing `Schema.parse()` behavior.
 Add `standardSchema: true` to validate through the Standard Schema interface; see [`standardSchema`](/docs/reference/configuration/output#standardschema).
-Validation is automatically skipped for `void`/`unknown` responses, non-JSON
-responses and operations using a custom mutator.
+Validation is automatically skipped for responses without a schema, non-JSON
+responses and operations using a custom mutator. When an operation also declares
+a response without a body, such as a 204, a `null` body skips it too.
 
 A validated request function is typed with the schema's `zod.output` alias
 (`Promise<PetsOutput>` above), since that is what the parse returns at runtime —

@@ -1,6 +1,5 @@
 import {
   type ContextSpec,
-  type DeclaredSuccess,
   dedupeUnionType,
   type GeneratorVerbOptions,
   getComponentBaseNameSet,
@@ -30,8 +29,10 @@ interface MediaTypes {
    * can ask for. A media type is spelled as in the spec.
    */
   responseTypes: ReadonlyMap<string, HttpResponseType>;
-  /** The default is JSON without a schema, so its type is not known. */
-  hasUntypedDefault: boolean;
+  /** Some status declares one of the JSON media types without a schema. */
+  hasUntypedJson: boolean;
+  /** The JSON media types that some status declares with a schema. */
+  typedJsonContentTypes: string[];
 }
 
 /** How an operation with several success media types picks one of them. */
@@ -39,6 +40,8 @@ export interface ResponseAccept extends MediaTypes {
   /** The name of the union of media types, `ReportAccept`. */
   typeName: string;
 }
+
+type Response = GeneratorVerbOptions['response'];
 
 const isJsonContentType = (contentType: string) =>
   getMediaTypeKind(contentType) === 'json';
@@ -91,33 +94,113 @@ const getRepresentations = (types: ResReqTypesValue[]) =>
 const countContentTypes = (types: { contentType: string }[]) =>
   new Set(types.map(({ contentType }) => contentType)).size;
 
+const joinTypes = (
+  { blobTypeName = 'Blob' }: Response,
+  types: ResReqTypesValue[],
+) =>
+  dedupeUnionType(
+    types
+      .map(({ value, formData }) => (formData ? blobTypeName : value))
+      .join(' | '),
+  );
+
 /**
- * What the success responses declare. A response that `getResponse` did not
- * build has only the types, which count as declared with a schema.
+ * The response with one `void` type for each status that declares no body. Core
+ * names an alias for a `$ref` one, which can be `unknown`, and omits one with an
+ * empty `content` or that `override.contentType` drops. A definition that a
+ * transformer changed stays as it is.
  */
-export const getDeclaredSuccess = ({
-  declaredSuccess,
-  types: { success },
-}: GeneratorVerbOptions['response']): DeclaredSuccess =>
-  declaredSuccess ?? {
-    mediaTypes: getRepresentations(
-      success.filter((type) => !isBodylessResponse(type)),
-    ),
-    bodylessStatuses: success.filter(isBodylessResponse).map(({ key }) => key),
+export const addBodylessTypes = (response: Response): Response => {
+  const { declaredSuccess, definition, types } = response;
+  const isCustom =
+    types.success.length > 0 &&
+    definition.success !== joinTypes(response, types.success);
+  if (!declaredSuccess || isCustom) return response;
+
+  const { mediaTypes, bodylessStatuses } = declaredSuccess;
+  const success = types.success.filter(
+    (type) => isBodylessResponse(type) || !bodylessStatuses.includes(type.key),
+  );
+  const missing = bodylessStatuses.filter(
+    (status) => !success.some(({ key }) => key === status),
+  );
+  // Only media types without a schema are left, which have no type to join.
+  const hasUnknownBody = success.length === 0 && mediaTypes.length > 0;
+  if (missing.length === 0 || hasUnknownBody) return response;
+
+  success.push(
+    ...missing.map((key) => ({
+      key,
+      value: 'void',
+      type: 'unknown' as const,
+      contentType: '',
+      imports: [],
+      schemas: [],
+      dependencies: [],
+      isEnum: false,
+      isRef: false,
+      hasReadonlyProps: false,
+    })),
+  );
+  return {
+    ...response,
+    definition: { ...definition, success: joinTypes(response, success) },
+    types: { ...types, success },
   };
+};
+
+/** The type of the success bodies, without the `void` of a missing body. */
+export const getBodyType = (response: Response): string => {
+  const { declaredSuccess, definition, types } = response;
+  const bodies = types.success.filter((type) => !isBodylessResponse(type));
+  return declaredSuccess &&
+    bodies.length > 0 &&
+    definition.success === joinTypes(response, types.success)
+    ? joinTypes(response, bodies)
+    : definition.success || 'unknown';
+};
+
+/**
+ * The media types that core records, for a response that `getResponse` did not
+ * build. Core records a response without `content` as `application/json`. That
+ * counts only next to declared JSON, or next to a single media type that core
+ * doesn't read as text or binary, such as text with an `enum`.
+ */
+const getRecordedRepresentations = (response: Response) => {
+  const { success } = response.types;
+  const bodies = getRepresentations(
+    success.filter((type) => !isBodylessResponse(type)),
+  );
+  const hasOnlyRawBodies =
+    !response.hasUntypedJson &&
+    (countContentTypes(bodies) === 1
+      ? !!getSuccessResponseType(response)
+      : !bodies.some(({ contentType }) => isJsonContentType(contentType)));
+  return hasOnlyRawBodies ? bodies : getRepresentations(success);
+};
 
 /** The declared media types of the success responses, with their schemas. */
-const getSuccessRepresentations = (
-  response: GeneratorVerbOptions['response'],
-) => {
+const getSuccessRepresentations = (response: Response) => {
+  if (!response.declaredSuccess) return getRecordedRepresentations(response);
+
   const recorded = getRepresentations(response.types.success);
-  const declared = getDeclaredSuccess(response).mediaTypes.map((type) => ({
-    ...type,
-    originalSchema: recorded.find(
-      ({ status, contentType }) =>
-        status === type.status && contentType === type.contentType,
-    )?.originalSchema,
-  }));
+  const typed = getRepresentations(
+    response.types.success.filter((type) => !isBodylessResponse(type)),
+  );
+  // `HttpClient` reads a media type such as `*/*` as JSON only when there is no
+  // choice, so one without a schema does not take its place.
+  const isOnlyReadAlone =
+    countContentTypes(typed) === 1 &&
+    ['other', 'ndjson'].includes(getMediaTypeKind(typed[0].contentType));
+  const declared = isOnlyReadAlone
+    ? typed
+    : response.declaredSuccess.mediaTypes.map((type) => ({
+        ...type,
+        originalSchema: typed.find(
+          ({ status, contentType }) =>
+            status === type.status && contentType === type.contentType,
+        )?.originalSchema,
+      }));
   // Core does not tell how to read some media types next to a response without
   // `content`, such as text with an `enum`. Those still offer the
   // `application/json` that core records for the missing body.
@@ -141,7 +224,13 @@ const getMediaTypes = (
   }
 
   const representations = getSuccessRepresentations(response);
-  if (countContentTypes(representations) <= 1) {
+  // One JSON media type next to a 204 without `content`, which core records as
+  // `application/json`. The request asks for the declared one.
+  const isJsonNextToBodyless =
+    representations.length > 0 &&
+    isJsonContentType(representations[0].contentType) &&
+    countContentTypes(getRepresentations(response.types.success)) > 1;
+  if (countContentTypes(representations) <= 1 && !isJsonNextToBodyless) {
     return;
   }
 
@@ -185,16 +274,20 @@ const getMediaTypes = (
   }
 
   const contentTypes = [...responseTypes.keys()];
-  const defaultContentType =
-    contentTypes.find(isJsonContentType) ?? contentTypes[0];
+  const jsonRepresentations = representations.filter(
+    ({ contentType }) => responseTypes.get(contentType) === 'json',
+  );
   return {
-    defaultContentType,
+    defaultContentType: contentTypes.find(isJsonContentType) ?? contentTypes[0],
     responseTypes,
-    hasUntypedDefault:
-      responseTypes.get(defaultContentType) === 'json' &&
-      !representations.some(
-        (type) => type.contentType === defaultContentType && type.hasSchema,
+    hasUntypedJson: jsonRepresentations.some(({ hasSchema }) => !hasSchema),
+    typedJsonContentTypes: [
+      ...new Set(
+        jsonRepresentations
+          .filter(({ hasSchema }) => hasSchema)
+          .map(({ contentType }) => contentType),
       ),
+    ],
   };
 };
 
@@ -212,11 +305,19 @@ export const getResponseAccept = (
     : undefined;
 };
 
-/** Whether the default request reads JSON that the spec gives no schema. */
-export const defaultsToUntypedJson = (
+/**
+ * The JSON media types with a schema, when a caller can also get JSON without
+ * one. `undefined` when every JSON body has a schema.
+ */
+export const getTypedNextToUntypedJson = (
   verbOptions: GeneratorVerbOptions,
   context: ContextSpec,
-): boolean => getMediaTypes(verbOptions, context)?.hasUntypedDefault ?? false;
+): string[] | undefined => {
+  const mediaTypes = getMediaTypes(verbOptions, context);
+  return mediaTypes?.hasUntypedJson
+    ? mediaTypes.typedJsonContentTypes
+    : undefined;
+};
 
 /** The JSON responses of an operation that have the same schemas. */
 export interface JsonResponse {
