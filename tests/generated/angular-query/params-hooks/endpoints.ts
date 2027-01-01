@@ -4,7 +4,8 @@
  * Issue 3326 - Angular object query parameter support
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -23,15 +24,41 @@ import type { SearchParams, SearchResult } from './model';
 
 import { customParamsSerializer } from '../../../mutators/params-serializer';
 import { flattenParamsFilter } from '../../../mutators/params-filter';
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
+
 export const search = (
   http: HttpClient,
   params?: SearchParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<SearchResult> => {
-  const httpParams = customParamsSerializer(flattenParamsFilter(params ?? {}));
+  const httpParams = customParamsSerializer(
+    flattenParamsFilter({ ...params, ...paramsToObject(options?.params) }),
+  );
   const url = `/api/search`;
-  const request$ = http.get<SearchResult>(url, { params: httpParams });
+  const request$ = http.get<SearchResult>(url, {
+    ...options,
+    params: httpParams,
+  });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -53,16 +80,16 @@ export const getSearchQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof search>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getSearchQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof search>>> = ({
     signal,
-  }) => search(http, params, { signal, ...fetchOptions });
+  }) => search(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof search>>,
@@ -84,13 +111,13 @@ export function injectSearch<
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof search>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof search>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

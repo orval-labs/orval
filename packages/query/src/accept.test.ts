@@ -903,10 +903,10 @@ describe('angular-query output for several media types (#4930)', () => {
       "const $accept = options?.accept ?? 'application/json';",
     );
     expect(implementation).toContain(
-      "http.request('GET', url, { headers: { Accept: $accept }, responseType: $responseType })",
+      "http.request('GET', url, { ...options, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept), responseType: $responseType })",
     );
     expect(implementation).toContain(
-      'report(http, { signal, ...fetchOptions, accept: $accept })',
+      'report(http, { ...httpOptions, signal, accept: $accept })',
     );
     expect(implementation).toContain('const $accept = options?.accept;');
     expect(implementation).toContain('getReportQueryKey($accept)');
@@ -922,7 +922,7 @@ describe('angular-query output for several media types (#4930)', () => {
     });
 
     expect(implementation).toContain(
-      'http.get<Item | string>(url, { headers: { Accept: $accept } })',
+      "http.get<Item | string>(url, { ...options, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept) })",
     );
     expect(implementation).not.toContain('$responseType');
   });
@@ -944,11 +944,11 @@ describe('angular-query output for several media types (#4930)', () => {
     const implementation = await generate(jsonPost);
 
     expect(implementation).toContain(
-      "headers: new HttpHeaders({ 'Content-Type': 'application/json' }).set('Accept', $accept), responseType: $responseType, body: globalThis.JSON.stringify(item, ",
+      "headers: Object.entries<string>({ 'Content-Type': 'application/json' }).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept), responseType: $responseType, body: globalThis.JSON.stringify(item, ",
     );
     expect(implementation.match(/headers:/g)).toHaveLength(1);
 
-    // A later entry of the same name wins, so a declared Content-Type stays.
+    // The first entry of a name wins, so a declared Content-Type stays.
     const withHeaders = await generate({
       ...jsonPost,
       headers: {
@@ -959,7 +959,7 @@ describe('angular-query output for several media types (#4930)', () => {
       },
     });
     expect(withHeaders.replaceAll(/\s+/g, ' ')).toMatch(
-      /headers: new HttpHeaders\(\{ 'Content-Type': 'application\/json', \.\.\.Object\.fromEntries\(.*\) \}\)\.set\('Accept', \$accept\)/,
+      /headers: \[Object\.fromEntries\(.*\), \{ 'Content-Type': 'application\/json' \}\]\.flatMap\(.*\.set\('Accept', \$accept\)/,
     );
   });
 
@@ -968,12 +968,14 @@ describe('angular-query output for several media types (#4930)', () => {
       override: { query: { signal: false } },
     });
 
-    expect(implementation).toContain('options?: { accept?: ReportAccept }\n');
-    expect(implementation).toContain('report(http, { accept: $accept })');
-    expect(implementation).toContain('return lastValueFrom(request$);');
-    expect(implementation).not.toMatch(
-      /AbortSignal|\.signal|\{ signal|fetchOptions/,
+    expect(implementation).toContain(
+      'options?: HttpClientOptions & { accept?: ReportAccept }\n',
     );
+    expect(implementation).toContain(
+      'report(http, { ...httpOptions, accept: $accept })',
+    );
+    expect(implementation).toContain('return lastValueFrom(request$);');
+    expect(implementation).not.toMatch(/AbortSignal|\.signal|, signal/);
   });
 
   it('passes no options when the query signal and the request options are off', async () => {
@@ -995,7 +997,7 @@ describe('angular-query output for several media types (#4930)', () => {
         },
       ),
     ).toContain(
-      'options?: { signal?: AbortSignal | null; accept?: ReportAccept | undefined }',
+      'options?: HttpClientOptions & { signal?: AbortSignal | null; accept?: ReportAccept | undefined }',
     );
   });
 
@@ -1040,7 +1042,7 @@ describe('angular-query output for several media types (#4930)', () => {
       );
       expect(implementation).toContain('getReportQueryKey($accept)');
       expect(implementation).toContain(
-        '{ signal, ...fetchOptions, accept: $accept }',
+        '{ ...httpOptions, signal, accept: $accept }',
       );
     });
 
@@ -1166,7 +1168,7 @@ describe('angular-query output for several media types (#4930)', () => {
         }),
       }),
     ).toContain(
-      "http.get(url, { headers: { Accept: 'text/plain' }, responseType: 'text' })",
+      "http.get(url, { ...options, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', 'text/plain'), responseType: 'text' })",
     );
   });
 
@@ -1179,7 +1181,7 @@ describe('angular-query output for several media types (#4930)', () => {
     });
 
     expect(implementation).toContain(
-      "http.get<Item | string>(url, { headers: { Accept: 'application/json' } })",
+      "http.get<Item | string>(url, { ...options, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', 'application/json') })",
     );
     expect(implementation).not.toMatch(/\$accept|ReportAccept|accept\?/);
   });
@@ -1286,7 +1288,7 @@ describe('angular-query output for several media types (#4930)', () => {
     it('does not shadow an operation or a mutator', async () => {
       const operation = await generateWithMutator('appendTenant', '$accept');
       expect(operation).toContain('const $accept2 = options?.accept;');
-      expect(operation).toContain('...fetchOptions, accept: $accept2 }');
+      expect(operation).toContain('...httpOptions, signal, accept: $accept2 }');
       expect(operation).toContain('$accept2?: ReportAccept) => {');
 
       const mutator = await generateWithMutator('$queries');

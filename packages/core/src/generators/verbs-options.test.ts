@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import {
   type CreateTestContextSpecOptions,
@@ -10,6 +14,7 @@ import {
   type NormalizedInputOptions,
   type OpenApiPathItemObject,
 } from '../types';
+import { logger } from '../utils';
 import { generateVerbsOptions } from './verbs-options';
 
 const runVerbsOptions = ({
@@ -446,5 +451,55 @@ describe('generateVerbsOptions', () => {
     ]);
     expect(representations?.[0].value).toContain('name?: string');
     expect(representations?.[1].value).toBe('string');
+  });
+});
+
+// Angular mutators take the `HttpClient` as their second argument (#4920).
+describe('lockedRequestOptions of an angular-query mutator', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    { parameters: 'config, http', kept: undefined },
+    { parameters: 'config, http, options', kept: { timeout: 1 } },
+  ])('needs a third argument: ($parameters)', async ({ parameters, kept }) => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'orval-locked-'));
+    try {
+      const mutatorPath = path.join(workspace, 'mutator.ts');
+      await writeFile(
+        mutatorPath,
+        `export const customClient = (${parameters}) => config;\n`,
+      );
+      const [verbOptions] = await runVerbsOptions({
+        verbs: {
+          get: {
+            operationId: 'listPets',
+            responses: { 200: { description: 'OK' } },
+          },
+        },
+        output: {
+          client: 'angular-query',
+          httpClient: 'angular',
+          target: path.join(workspace, 'endpoints.ts'),
+        },
+        override: {
+          lockedRequestOptions: { timeout: 1 },
+          mutator: { path: mutatorPath, name: 'customClient', default: false },
+        },
+      });
+
+      expect(verbOptions.override.lockedRequestOptions).toEqual(kept);
+      expect(warn.mock.calls.flat()).toEqual(
+        kept
+          ? []
+          : [
+              '`override.lockedRequestOptions` has no effect on a mutator without a third argument. Ignoring.',
+            ],
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
   });
 });

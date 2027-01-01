@@ -247,6 +247,7 @@
       "name": "@orval/query",
       "version": "8.57.0",
       "dependencies": {
+        "@orval/angular": "workspace:*",
         "@orval/core": "workspace:*",
         "@orval/fetch": "workspace:*",
       },

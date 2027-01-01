@@ -1859,7 +1859,6 @@ export function generateLockedRequestOptions(
 const LOCKED_REQUEST_OPTIONS_UNSUPPORTED_CLIENTS: ReadonlySet<string> = new Set(
   [
     OutputClient.ANGULAR,
-    OutputClient.ANGULAR_QUERY,
     OutputClient.SWR,
     OutputClient.SOLID_START,
     OutputClient.ZOD,
@@ -1889,6 +1888,12 @@ export function getLockedRequestOptionsUnsupportedReason(
   if (typeof client !== 'string') return undefined;
   if (LOCKED_REQUEST_OPTIONS_UNSUPPORTED_CLIENTS.has(client)) {
     return `\`client: '${client}'\` does not support it`;
+  }
+  if (
+    client === OutputClient.ANGULAR_QUERY &&
+    output.httpClient !== OutputHttpClient.ANGULAR
+  ) {
+    return "`client: 'angular-query'` supports it only with `httpClient: 'angular'`";
   }
   if (
     override.fetch.runtimeImplementationStyle === 'shared' &&
@@ -1984,8 +1989,19 @@ export function getGeneratedRequestOptionKeys(
 ): string[] {
   if (isFetchRequestFunction(output)) return ['method', 'body', 'schema'];
   // A mutator receives the locked options as a separate argument.
-  return override.mutator
-    ? []
+  if (override.mutator) return [];
+  return output.client === OutputClient.ANGULAR_QUERY
+    ? [
+        'url',
+        'method',
+        'body',
+        'params',
+        'observe',
+        'responseType',
+        'signal',
+        // An `HttpContext` is a class instance, which a config cannot hold.
+        'context',
+      ]
     : [
         'url',
         'method',
@@ -2021,6 +2037,8 @@ export function generateMutatorRequestOptions(
   lockedRequestOptions?: Record<string, unknown>,
   /** The `headers` expression of the mutator config, see `getMutatorConfigHeaders`. */
   configHeaders = '',
+  /** The caller's headers as a plain object. */
+  callerHeaders = 'options?.headers',
 ) {
   const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
   const { headers: lockedHeaders, rest: lockedRest } = lockedSplit;
@@ -2055,7 +2073,7 @@ export function generateMutatorRequestOptions(
   const headerSources = [
     ...(configHeaders ? [`...${configHeaders}`] : []),
     ...(staticHeaders === undefined ? [] : [`...${stringify(staticHeaders)}`]),
-    '...options?.headers',
+    `...${callerHeaders}`,
   ];
   const lockedMembers = `${generateLockedRequestOptions(lockedRequestOptions)}${
     lockedHeaders === undefined

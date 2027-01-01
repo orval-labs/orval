@@ -25,11 +25,7 @@ import {
 } from '@orval/core';
 import { isSharedRuntimeStyle } from '@orval/fetch';
 
-import {
-  getHooksOptionImplementation,
-  getMutationRequestArgs,
-  getQueryErrorType,
-} from './client';
+import { getQueryErrorType } from './client';
 import type { FrameworkAdapter } from './framework-adapter';
 import { getQueryKeyVerbPrefix } from './query-generator';
 import { getQueryOptionsDefinition } from './query-options';
@@ -790,19 +786,21 @@ export const generateMutationHook = async ({
       ? `${query.shouldExportKeys ? 'export ' : ''}const ${mutationKeyFnName} = () => ['${camel(operationName)}'] as const;`
       : '';
 
-  const omitsOptions = adapter.omitsMutationRequestOptions(
-    verbOptions,
-    !!accept,
-  );
-
-  const hooksOptionImplementation = getHooksOptionImplementation(
+  const hooksOptionImplementation = adapter.getMutationOptionsStatement({
     isRequestOptions,
     httpClient,
     mutationKeyFnName,
     mutator,
     useRuntimeFetcher,
-    omitsOptions,
-  );
+  });
+  const requestArguments = adapter.getMutationRequestArguments({
+    isRequestOptions,
+    httpClient,
+    mutator,
+    useRuntimeFetcher,
+    fetcherInOptions,
+    hasAccept: !!accept,
+  });
 
   // For Angular, add http: HttpClient as FIRST param (required, before optional params)
   // This avoids TS1016 "required param cannot follow optional param"
@@ -828,7 +826,7 @@ ${hooksOptionImplementation}
 
           return  ${operationReferenceName}(${adapter.getMutationHttpPrefix(mutator)}${properties}${
             properties ? ',' : ''
-          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, !!accept, omitsOptions)})
+          }${requestArguments})
         }
 
 ${

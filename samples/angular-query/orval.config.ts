@@ -10,6 +10,22 @@ const paramsSerializer = {
   name: 'paramsSerializer',
 };
 
+const withOptions = {
+  path: 'src/api/mutator/with-options.ts',
+  name: 'withOptions',
+};
+// The service and the hooks get the same static options, see
+// `src/app/request-options.spec.ts`.
+const requestOptions = {
+  withCredentials: true,
+  timeout: 5000,
+  headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+  params: { format: 'full' },
+};
+const requestOptionsTags = {
+  reports: { requestOptions: { timeout: 60_000 } },
+};
+
 export default defineConfig({
   petstoreNoTransformer: {
     output: {
@@ -282,6 +298,67 @@ export default defineConfig({
     },
     input: {
       target: '../../tests/specifications/angular-query-accept.yaml',
+    },
+  },
+  requestOptions: {
+    output: {
+      target: 'src/api/endpoints-request-options/items.ts',
+      schemas: 'src/api/model-request-options',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        requestOptions,
+        tags: requestOptionsTags,
+        operations: {
+          getHealth: { requestOptions: false },
+          getLocked: {
+            lockedRequestOptions: {
+              withCredentials: false,
+              headers: { 'X-Tenant': 'locked' },
+            },
+          },
+          getWithTwoArguments: {
+            mutator: {
+              path: 'src/api/mutator/custom-client-with-error.ts',
+              name: 'responseType',
+            },
+          },
+          getWithThreeArguments: { mutator: withOptions },
+          postWithThreeArguments: {
+            mutator: withOptions,
+            lockedRequestOptions: {
+              withCredentials: false,
+              headers: { 'X-Tenant': 'locked' },
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: './request-options.yaml',
+    },
+  },
+  // The reference for `requestOptions` above.
+  requestOptionsService: {
+    output: {
+      target: 'src/api/endpoints-request-options-service/items.ts',
+      schemas: 'src/api/model-request-options-service',
+      client: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        requestOptions,
+        tags: requestOptionsTags,
+        operations: { getHealth: { requestOptions: false } },
+      },
+    },
+    input: {
+      target: './request-options.yaml',
+      filters: { tags: ['items', 'reports', 'health'] },
     },
   },
 });

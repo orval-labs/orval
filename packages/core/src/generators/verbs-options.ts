@@ -12,6 +12,7 @@ import {
   RESERVED_PARAM_NAMES,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
+import { OutputClient } from '../types';
 import type {
   ContextSpec,
   GeneratorVerbOptions,
@@ -356,10 +357,16 @@ async function buildVerbOption({
     contractNumberOfParams: usesFetchRequestBuilder(output) ? 2 : undefined,
   });
 
-  if (override.lockedRequestOptions && mutator && !mutator.hasSecondArg) {
+  // The second argument of an Angular mutator is the `HttpClient`.
+  const isAngularQuery = output.client === OutputClient.ANGULAR_QUERY;
+  if (
+    override.lockedRequestOptions &&
+    mutator &&
+    !(isAngularQuery ? mutator.hasThirdArg : mutator.hasSecondArg)
+  ) {
     warnOncePerOutput(
       output,
-      '`override.lockedRequestOptions` has no effect on a mutator without a second argument. Ignoring.',
+      `\`override.lockedRequestOptions\` has no effect on a mutator without a ${isAngularQuery ? 'third' : 'second'} argument. Ignoring.`,
     );
     delete override.lockedRequestOptions;
   }

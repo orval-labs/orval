@@ -51,7 +51,7 @@ import {
   getHeaderAcceptExpression,
   type ResponseAccept,
 } from './accept';
-import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
+import { getQueryErrorType } from './client';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
 import { generateMutationHook } from './mutation-generator';
@@ -1256,7 +1256,7 @@ const generateQueryImplementation = ({
     streamedQueryType,
   });
 
-  const queryOptions = getQueryOptions({
+  const queryOptions = adapter.getQueryRequestArguments({
     isRequestOptions,
     isExactOptionalPropertyTypes,
     mutator,
@@ -1268,7 +1268,7 @@ const generateQueryImplementation = ({
     acceptExpression,
   });
 
-  const hookOptions = getHookOptions({
+  const hookOptions = adapter.getHookOptions({
     isRequestOptions,
     httpClient,
     mutator,

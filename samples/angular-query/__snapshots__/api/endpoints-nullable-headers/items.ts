@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpHeaders } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -34,14 +35,20 @@ import type {
 import { forwardHeaders } from '../mutator/forward-headers';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
 export const listItems = (
   http: HttpClient,
   headers: ListItemsHeaders,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
   const url = `/items`;
   const request$ = http.get<ItemsResponse>(url, {
-    headers: new HttpHeaders(
+    ...options,
+    headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
@@ -57,9 +64,18 @@ export const listItems = (
             : [];
         }),
       ),
+    ).reduce(
+      (merged, [key, value]) =>
+        merged.has(key) ? merged : merged.set(key, value),
+      options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers),
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -81,16 +97,16 @@ export const getListItemsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listItems>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListItemsQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, headers, { signal, ...fetchOptions });
+  }) => listItems(http, headers, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItems>>,
@@ -118,7 +134,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -128,7 +144,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -147,7 +163,7 @@ export function injectListItems<
 export const createItem = (
   createItemBody: CreateItemBody,
   headers: CreateItemHeaders,
-  options?: SecondParameter<typeof forwardHeaders>,
+  http?: SecondParameter<typeof forwardHeaders>,
   signal?: AbortSignal,
 ) => {
   return forwardHeaders<ItemsResponse>(
@@ -170,7 +186,7 @@ export const createItem = (
       data: createItemBody,
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -188,7 +204,6 @@ export const getCreateItemMutationOptions = <
       CreateItemMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof forwardHeaders>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createItem>>,
@@ -236,7 +251,6 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
           CreateItemMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof forwardHeaders>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -245,7 +259,6 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
           CreateItemMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof forwardHeaders>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createItem>>,
@@ -264,7 +277,7 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
 
 export const deleteItems = (
   headers?: DeleteItemsHeaders,
-  options?: SecondParameter<typeof forwardHeaders>,
+  http?: SecondParameter<typeof forwardHeaders>,
   signal?: AbortSignal,
 ) => {
   return forwardHeaders<ItemsResponse>(
@@ -285,7 +298,7 @@ export const deleteItems = (
         ) as NonNullable<typeof headers>),
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -303,7 +316,6 @@ export const getDeleteItemsMutationOptions = <
       DeleteItemsMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof forwardHeaders>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof deleteItems>>,
@@ -348,7 +360,6 @@ export const injectDeleteItems = <TError = unknown, TContext = unknown>(
           DeleteItemsMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof forwardHeaders>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -357,7 +368,6 @@ export const injectDeleteItems = <TError = unknown, TContext = unknown>(
           DeleteItemsMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof forwardHeaders>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof deleteItems>>,
@@ -380,11 +390,12 @@ export const injectDeleteItems = <TError = unknown, TContext = unknown>(
 export const listReviews = (
   http: HttpClient,
   headers: ListReviewsHeaders,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
   const url = `/reviews`;
   const request$ = http.get<ItemsResponse>(url, {
-    headers: new HttpHeaders(
+    ...options,
+    headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
@@ -404,9 +415,18 @@ export const listReviews = (
             : [];
         }),
       ),
+    ).reduce(
+      (merged, [key, value]) =>
+        merged.has(key) ? merged : merged.set(key, value),
+      options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers),
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -428,16 +448,16 @@ export const getListReviewsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listReviews>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListReviewsQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listReviews>>> = ({
     signal,
-  }) => listReviews(http, headers, { signal, ...fetchOptions });
+  }) => listReviews(http, headers, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listReviews>>,
@@ -465,7 +485,7 @@ export function injectListReviews<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -475,7 +495,7 @@ export function injectListReviews<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

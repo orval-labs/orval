@@ -4,7 +4,8 @@
  * HTTP QUERY method
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -20,6 +21,24 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
 import type { Pet, PetFilter, QueryPetsParams } from './model';
+
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
 
 type AngularHttpParamValue =
   | string
@@ -103,17 +122,24 @@ export const queryPets = (
   http: HttpClient,
   petFilter: PetFilter,
   params?: QueryPetsParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet[]> => {
-  const httpParams = params
-    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
-    : undefined;
+  const httpParams = new HttpParams({
+    fromObject: filterParams(
+      { ...params, ...paramsToObject(options?.params) },
+      new Set<string>([]),
+    ),
+  });
   const url = `/pets`;
   const request$ = http.request<Pet[]>('QUERY', url, {
+    ...options,
     params: httpParams,
     body: petFilter,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -135,7 +161,7 @@ export const getQueryPetsMutationOptions = <
       QueryPetsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof queryPets>>,
@@ -144,13 +170,13 @@ export const getQueryPetsMutationOptions = <
   TContext
 > => {
   const mutationKey = getQueryPetsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof queryPets>>,
@@ -158,7 +184,7 @@ export const getQueryPetsMutationOptions = <
   > = (props) => {
     const { data, params } = props ?? {};
 
-    return queryPets(http, data, params, fetchOptions);
+    return queryPets(http, data, params, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -183,7 +209,7 @@ export const injectQueryPets = <TError = unknown, TContext = unknown>(
           QueryPetsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -192,7 +218,7 @@ export const injectQueryPets = <TError = unknown, TContext = unknown>(
           QueryPetsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof queryPets>>,
@@ -212,17 +238,27 @@ export const injectQueryPets = <TError = unknown, TContext = unknown>(
 export const queryPetReport = (
   http: HttpClient,
   petFilter: PetFilter,
-  options?: { signal?: AbortSignal | null; accept?: QueryPetReportAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: QueryPetReportAccept;
+  },
 ): Promise<Pet | string> => {
   const url = `/pets/report`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const request$ = http.request('QUERY', url, {
-    headers: { Accept: $accept },
+    ...options,
+    headers: (options?.headers instanceof HttpHeaders
+      ? options.headers
+      : new HttpHeaders(options?.headers)
+    ).set('Accept', $accept),
     responseType: $responseType,
     body: petFilter,
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -246,7 +282,7 @@ export const getQueryPetReportMutationOptions = <
       QueryPetReportMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: QueryPetReportAccept;
   },
 ): CreateMutationOptions<
@@ -256,13 +292,13 @@ export const getQueryPetReportMutationOptions = <
   TContext
 > => {
   const mutationKey = getQueryPetReportMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof queryPetReport>>,
@@ -271,7 +307,7 @@ export const getQueryPetReportMutationOptions = <
     const { data } = props ?? {};
 
     return queryPetReport(http, data, {
-      ...fetchOptions,
+      ...httpOptions,
       accept: options?.accept,
     });
   };
@@ -295,7 +331,7 @@ export const injectQueryPetReport = <TError = unknown, TContext = unknown>(
           QueryPetReportMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: QueryPetReportAccept;
       }
     | (() => {
@@ -305,7 +341,7 @@ export const injectQueryPetReport = <TError = unknown, TContext = unknown>(
           QueryPetReportMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: QueryPetReportAccept;
       }),
 ): CreateMutationResult<
@@ -330,11 +366,17 @@ export const injectQueryPetReport = <TError = unknown, TContext = unknown>(
 
 export const queryPetNames = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
   const url = `/pets/names`;
-  const request$ = http.request('QUERY', url, { responseType: 'text' });
+  const request$ = http.request('QUERY', url, {
+    ...options,
+    responseType: 'text',
+  });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -356,7 +398,7 @@ export const getQueryPetNamesMutationOptions = <
       void,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof queryPetNames>>,
@@ -365,19 +407,19 @@ export const getQueryPetNamesMutationOptions = <
   TContext
 > => {
   const mutationKey = getQueryPetNamesMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof queryPetNames>>,
     void
   > = () => {
-    return queryPetNames(http, fetchOptions);
+    return queryPetNames(http, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -398,7 +440,7 @@ export const injectQueryPetNames = <TError = unknown, TContext = unknown>(
           void,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -407,7 +449,7 @@ export const injectQueryPetNames = <TError = unknown, TContext = unknown>(
           void,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof queryPetNames>>,

@@ -7,14 +7,25 @@ import {
   GetterPropType,
   type InfiniteQueryParamLocation,
   OutputClient,
-  type OutputHttpClient,
+  OutputHttpClient,
   toObjectString,
 } from '@orval/core';
 
 import { getJsonResponses, getResponseAccept } from '../accept';
 import {
+  getAngularHookOptions,
+  getAngularMutationOptionsStatement,
+  getAngularMutationRequestArguments,
+  getAngularQueryRequestArguments,
+  getAngularRequestType,
+} from '../angular-request-options';
+import {
   generateAngularHttpRequestFunction,
+  getHookOptions,
+  getHooksOptionImplementation,
+  getMutationRequestArgs,
   getQueryArgumentsRequestType,
+  getQueryOptions,
 } from '../client';
 import type {
   FrameworkAdapterConfig,
@@ -28,12 +39,16 @@ import type {
 } from '../framework-adapter';
 import { getQueryOptionsDefinition, QueryType } from '../query-options';
 import {
-  getHasSignal,
   getInfinitePageParamMerge,
   getPrefetchCall,
   getQueryTypeForFramework,
   isInfinitePageParamProp,
 } from '../utils';
+
+// A mutator can send the requests of another `httpClient`. Its options are those
+// of the shared helpers.
+const usesHttpClient = ({ httpClient }: { httpClient: OutputHttpClient }) =>
+  httpClient === OutputHttpClient.ANGULAR;
 
 export const createAngularAdapter = ({
   hasQueryV5,
@@ -151,9 +166,34 @@ export const createAngularAdapter = ({
         ({ response }) => response,
       ) ?? [verbOptions.response],
 
-    omitsMutationRequestOptions: ({ override }, hasAccept) =>
-      !hasAccept &&
-      !getHasSignal({ overrideQuerySignal: override.query.signal }),
+    getHookOptions: (context) =>
+      usesHttpClient(context)
+        ? getAngularHookOptions(context)
+        : getHookOptions(context),
+
+    getQueryRequestArguments: (context) =>
+      usesHttpClient(context)
+        ? getAngularQueryRequestArguments(context)
+        : getQueryOptions(context),
+
+    getMutationOptionsStatement: (context) =>
+      usesHttpClient(context)
+        ? getAngularMutationOptionsStatement(context)
+        : getHooksOptionImplementation(
+            context.isRequestOptions,
+            context.httpClient,
+            context.mutationKeyFnName,
+            context.mutator,
+          ),
+
+    getMutationRequestArguments: (context) =>
+      usesHttpClient(context)
+        ? getAngularMutationRequestArguments(context)
+        : getMutationRequestArgs(
+            context.isRequestOptions,
+            context.httpClient,
+            context.mutator,
+          ),
 
     getQueryReturnType({ type }: QueryReturnTypeContext): string {
       if (type !== QueryType.INFINITE && type !== QueryType.SUSPENSE_INFINITE) {
@@ -237,6 +277,7 @@ export const createAngularAdapter = ({
       pageParamType,
       initialData,
       httpClient,
+      lockedRequestOptions,
       forQueryOptions = false,
       hasInvalidation,
       useRuntimeFetcher,
@@ -269,11 +310,9 @@ export const createAngularAdapter = ({
         }: ${withGetter(definition)}`;
       }
 
-      const requestType = getQueryArgumentsRequestType(
-        httpClient,
-        mutator,
-        useRuntimeFetcher,
-      );
+      const requestType = usesHttpClient({ httpClient })
+        ? getAngularRequestType(mutator, lockedRequestOptions)
+        : getQueryArgumentsRequestType(httpClient, mutator, useRuntimeFetcher);
       const isQueryRequired = initialData === 'defined';
       const skipInvalidationProp =
         !type && hasInvalidation ? 'skipInvalidation?: boolean, ' : '';

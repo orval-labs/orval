@@ -2937,6 +2937,12 @@ describe('lockedRequestOptions', () => {
         ),
       ).toContain(client);
     }
+    expect(
+      getLockedRequestOptionsUnsupportedReason(
+        { client: 'angular-query', httpClient: 'angular' },
+        base,
+      ),
+    ).toBeUndefined();
   });
 
   it('skips keys the generated code writes itself', () => {
@@ -2958,5 +2964,22 @@ describe('lockedRequestOptions', () => {
         {},
       ),
     ).toEqual(['method', 'body', 'schema']);
+    const angularQuery = {
+      client: 'angular-query',
+      httpClient: 'angular',
+    } as const;
+    expect(getGeneratedRequestOptionKeys(angularQuery, {})).toEqual([
+      'url',
+      'method',
+      'body',
+      'params',
+      'observe',
+      'responseType',
+      'signal',
+      'context',
+    ]);
+    expect(
+      getGeneratedRequestOptionKeys(angularQuery, { mutator: {} }),
+    ).toEqual([]);
   });
 });

@@ -4,7 +4,8 @@
  * Query param hooks
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -33,15 +34,42 @@ import { paramsSerializer } from '../mutator/params-hooks';
 import { paramsFilter } from '../mutator/params-hooks';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
+
 export const listItems = (
   http: HttpClient,
   params?: ListItemsParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
-  const httpParams = paramsFilter(params ?? {});
+  const httpParams = paramsFilter({
+    ...params,
+    ...paramsToObject(options?.params),
+  });
   const url = `/items`;
-  const request$ = http.get<ItemsResponse>(url, { params: httpParams });
+  const request$ = http.get<ItemsResponse>(url, {
+    ...options,
+    params: httpParams,
+  });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -63,16 +91,16 @@ export const getListItemsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listItems>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListItemsQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, params, { signal, ...fetchOptions });
+  }) => listItems(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItems>>,
@@ -100,7 +128,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -110,7 +138,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -129,16 +157,24 @@ export function injectListItems<
 export const listItemsSerialized = (
   http: HttpClient,
   params?: ListItemsSerializedParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
   const httpParams = paramsSerializer(
     Object.fromEntries(
-      Object.entries(params ?? {}).filter(([, value]) => value != null),
+      Object.entries({ ...params, ...paramsToObject(options?.params) }).filter(
+        ([, value]) => value != null,
+      ),
     ),
   );
   const url = `/items/serialized`;
-  const request$ = http.get<ItemsResponse>(url, { params: httpParams });
+  const request$ = http.get<ItemsResponse>(url, {
+    ...options,
+    params: httpParams,
+  });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -166,10 +202,10 @@ export const getListItemsSerializedQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey =
     queryOptions?.queryKey ?? getListItemsSerializedQueryKey(params);
@@ -177,7 +213,7 @@ export const getListItemsSerializedQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listItemsSerialized>>
   > = ({ signal }) =>
-    listItemsSerialized(http, params, { signal, ...fetchOptions });
+    listItemsSerialized(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItemsSerialized>>,
@@ -207,7 +243,7 @@ export function injectListItemsSerialized<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -217,7 +253,7 @@ export function injectListItemsSerialized<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -236,12 +272,20 @@ export function injectListItemsSerialized<
 export const listItemsFilteredAndSerialized = (
   http: HttpClient,
   params?: ListItemsFilteredAndSerializedParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
-  const httpParams = paramsSerializer(paramsFilter(params ?? {}));
+  const httpParams = paramsSerializer(
+    paramsFilter({ ...params, ...paramsToObject(options?.params) }),
+  );
   const url = `/items/filtered-and-serialized`;
-  const request$ = http.get<ItemsResponse>(url, { params: httpParams });
+  const request$ = http.get<ItemsResponse>(url, {
+    ...options,
+    params: httpParams,
+  });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -272,10 +316,10 @@ export const getListItemsFilteredAndSerializedQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey =
     queryOptions?.queryKey ?? getListItemsFilteredAndSerializedQueryKey(params);
@@ -283,7 +327,7 @@ export const getListItemsFilteredAndSerializedQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listItemsFilteredAndSerialized>>
   > = ({ signal }) =>
-    listItemsFilteredAndSerialized(http, params, { signal, ...fetchOptions });
+    listItemsFilteredAndSerialized(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItemsFilteredAndSerialized>>,
@@ -313,7 +357,7 @@ export function injectListItemsFilteredAndSerialized<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -323,7 +367,7 @@ export function injectListItemsFilteredAndSerialized<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -345,7 +389,7 @@ export function injectListItemsFilteredAndSerialized<
 
 export const listItemsWithMutator = (
   params?: ListItemsWithMutatorParams,
-  options?: SecondParameter<typeof responseType>,
+  http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   return responseType<ItemsResponse>(
@@ -355,7 +399,7 @@ export const listItemsWithMutator = (
       params: paramsFilter(params ?? {}),
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -379,7 +423,6 @@ export const getListItemsWithMutatorQueryOptions = <
         TData
       >
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -419,7 +462,6 @@ export function injectListItemsWithMutator<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -429,7 +471,6 @@ export function injectListItemsWithMutator<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

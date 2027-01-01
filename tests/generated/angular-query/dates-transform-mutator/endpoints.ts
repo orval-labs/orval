@@ -145,7 +145,7 @@ const $dateAwareStructuralSharing = (prev: unknown, next: unknown): unknown => {
 
 export const listEvents = (
   params?: ListEventsParams,
-  options?: SecondParameter<typeof customClient>,
+  http?: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
   const encodedParams = { ...params };
@@ -164,7 +164,7 @@ export const listEvents = (
       params: filterParams(encodedParams, new Set<string>([])),
       signal,
     },
-    options,
+    http,
   ).then(deserializeListEventsResponse);
 };
 
@@ -198,7 +198,6 @@ export const getListEventsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -240,7 +239,6 @@ export function injectListEvents<
             TData
           >
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         query?: Partial<
@@ -250,7 +248,6 @@ export function injectListEvents<
             TData
           >
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -268,7 +265,7 @@ export function injectListEvents<
 
 export const createEvent = (
   event: Event,
-  options?: SecondParameter<typeof customClient>,
+  http?: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
   return customClient<Event>(
@@ -279,7 +276,7 @@ export const createEvent = (
       data: serializeCreateEventRequest(event),
       signal,
     },
-    options,
+    http,
   ).then(deserializeCreateEventResponse);
 };
 
@@ -325,7 +322,6 @@ export const getCreateEventMutationOptions = <
       CreateEventMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createEvent>>,
@@ -370,7 +366,6 @@ export const injectCreateEvent = <TError = unknown, TContext = unknown>(
           CreateEventMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -379,7 +374,6 @@ export const injectCreateEvent = <TError = unknown, TContext = unknown>(
           CreateEventMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createEvent>>,
@@ -401,12 +395,12 @@ export const injectCreateEvent = <TError = unknown, TContext = unknown>(
 
 export const getReminder = (
   reminderId: string,
-  options?: SecondParameter<typeof customClient>,
+  http?: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
   return customClient<Reminder>(
     { url: `/reminders/${reminderId}`, method: 'GET', signal },
-    options,
+    http,
   ).then(deserializeGetReminderResponse);
 };
 
@@ -445,7 +439,6 @@ export const getGetReminderQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getReminder>>, TError, TData>
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -488,7 +481,6 @@ export function injectGetReminder<
             TData
           >
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         query?: Partial<
@@ -498,7 +490,6 @@ export function injectGetReminder<
             TData
           >
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -518,7 +509,7 @@ export function injectGetReminder<
 export const updateReminder = (
   reminderId: string,
   reminder: Reminder,
-  options?: SecondParameter<typeof customClient>,
+  http?: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
   return customClient<void>(
@@ -529,7 +520,7 @@ export const updateReminder = (
       data: serializeUpdateReminderRequest(reminder),
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -572,7 +563,6 @@ export const getUpdateReminderMutationOptions = <
       UpdateReminderMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof updateReminder>>,
@@ -620,7 +610,6 @@ export const injectUpdateReminder = <TError = unknown, TContext = unknown>(
           UpdateReminderMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -629,7 +618,6 @@ export const injectUpdateReminder = <TError = unknown, TContext = unknown>(
           UpdateReminderMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof updateReminder>>,

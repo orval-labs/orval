@@ -262,3 +262,20 @@ export const getMutationOnSuccessBody = (
     ${invalidateCalls}
       ${callerOnSuccess},
     ]);`;
+
+/**
+ * The statement at the top of a mutation options factory. It splits `options`
+ * and adds the default mutation key. `requestOptions` are the further
+ * bindings, and `withoutOptions` the members they read when `options` is
+ * missing.
+ */
+export const renderMutationOptionsStatement = (
+  mutationKeyFnName: string,
+  requestOptions = '',
+  withoutOptions = '',
+) => `const mutationKey = ${mutationKeyFnName}();
+const {mutation: mutationOptions${requestOptions}} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }${withoutOptions}};`;

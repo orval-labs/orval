@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -37,6 +38,24 @@ import type {
 import { bigintJsonBody } from '../mutator/bigint-json-body';
 import { paramsSerializer } from '../mutator/params-hooks';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
 
 type AngularHttpParamValue =
   | string
@@ -203,37 +222,41 @@ function filterParams(
 export const listItems = (
   http: HttpClient,
   params?: ListItemsParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
-  const httpParams = params
-    ? new HttpParams({
-        fromObject: filterParams(
-          Object.fromEntries(
-            Object.entries({ ...params }).map(([key, value]) => [
-              key,
-              typeof value === 'object' && ['json'].includes(key)
-                ? globalThis.JSON.stringify(value, (_key, v: unknown) =>
-                    typeof v === 'bigint'
-                      ? ((
-                          globalThis.JSON as {
-                            rawJSON?: (text: string) => unknown;
-                          }
-                        ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
-                      : v,
-                  )
-                : value,
-            ]),
-          ),
-          new Set<string>([]),
-          false,
-          new Set<string>([]),
-          { filter: 'deepObject', range: 'comma' } as const,
+  const httpParams = new HttpParams({
+    fromObject: filterParams(
+      {
+        ...Object.fromEntries(
+          Object.entries({ ...params }).map(([key, value]) => [
+            key,
+            typeof value === 'object' && ['json'].includes(key)
+              ? globalThis.JSON.stringify(value, (_key, v: unknown) =>
+                  typeof v === 'bigint'
+                    ? ((
+                        globalThis.JSON as {
+                          rawJSON?: (text: string) => unknown;
+                        }
+                      ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+                    : v,
+                )
+              : value,
+          ]),
         ),
-      })
-    : undefined;
+        ...paramsToObject(options?.params),
+      },
+      new Set<string>([]),
+      false,
+      new Set<string>([]),
+      { filter: 'deepObject', range: 'comma' } as const,
+    ),
+  });
   const url = `/items`;
-  const request$ = http.get<string[]>(url, { params: httpParams });
+  const request$ = http.get<string[]>(url, { ...options, params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -255,16 +278,16 @@ export const getListItemsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listItems>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListItemsQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, params, { signal, ...fetchOptions });
+  }) => listItems(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItems>>,
@@ -292,7 +315,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -302,7 +325,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -321,7 +344,7 @@ export function injectListItems<
 export const createItem = (
   http: HttpClient,
   item: Item,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
   const url = `/items`;
   const request$ = http.post<void>(
@@ -333,9 +356,23 @@ export const createItem = (
           ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
-    { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
+    {
+      ...options,
+      headers: Object.entries<string>({
+        'Content-Type': 'application/json',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
+    },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -357,7 +394,7 @@ export const getCreateItemMutationOptions = <
       CreateItemMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createItem>>,
@@ -366,13 +403,13 @@ export const getCreateItemMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateItemMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createItem>>,
@@ -380,7 +417,7 @@ export const getCreateItemMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createItem(http, data, fetchOptions);
+    return createItem(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -402,7 +439,7 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
           CreateItemMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -411,7 +448,7 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
           CreateItemMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createItem>>,
@@ -431,11 +468,20 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
 export const queryItems = (
   http: HttpClient,
   item: Item,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
   const url = `/items`;
   const request$ = http.request<string[]>('QUERY', url, {
-    headers: new HttpHeaders({ 'Content-Type': 'application/json' }),
+    ...options,
+    headers: Object.entries<string>({
+      'Content-Type': 'application/json',
+    }).reduce(
+      (merged, [key, value]) =>
+        merged.has(key) ? merged : merged.set(key, value),
+      options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers),
+    ),
     body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
         ? ((
@@ -445,6 +491,9 @@ export const queryItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -466,7 +515,7 @@ export const getQueryItemsMutationOptions = <
       QueryItemsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof queryItems>>,
@@ -475,13 +524,13 @@ export const getQueryItemsMutationOptions = <
   TContext
 > => {
   const mutationKey = getQueryItemsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof queryItems>>,
@@ -489,7 +538,7 @@ export const getQueryItemsMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return queryItems(http, data, fetchOptions);
+    return queryItems(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -511,7 +560,7 @@ export const injectQueryItems = <TError = unknown, TContext = unknown>(
           QueryItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -520,7 +569,7 @@ export const injectQueryItems = <TError = unknown, TContext = unknown>(
           QueryItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof queryItems>>,
@@ -540,11 +589,20 @@ export const injectQueryItems = <TError = unknown, TContext = unknown>(
 export const deleteItems = (
   http: HttpClient,
   item: Item,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
   const url = `/items`;
   const request$ = http.delete<void>(url, {
-    headers: new HttpHeaders({ 'Content-Type': 'application/json' }),
+    ...options,
+    headers: Object.entries<string>({
+      'Content-Type': 'application/json',
+    }).reduce(
+      (merged, [key, value]) =>
+        merged.has(key) ? merged : merged.set(key, value),
+      options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers),
+    ),
     body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
         ? ((
@@ -554,6 +612,9 @@ export const deleteItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -575,7 +636,7 @@ export const getDeleteItemsMutationOptions = <
       DeleteItemsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof deleteItems>>,
@@ -584,13 +645,13 @@ export const getDeleteItemsMutationOptions = <
   TContext
 > => {
   const mutationKey = getDeleteItemsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteItems>>,
@@ -598,7 +659,7 @@ export const getDeleteItemsMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return deleteItems(http, data, fetchOptions);
+    return deleteItems(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -620,7 +681,7 @@ export const injectDeleteItems = <TError = unknown, TContext = unknown>(
           DeleteItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -629,7 +690,7 @@ export const injectDeleteItems = <TError = unknown, TContext = unknown>(
           DeleteItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof deleteItems>>,
@@ -655,7 +716,7 @@ export const replaceItem = (
   v: bigint,
   item: Item,
   headers?: ReplaceItemHeaders,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
   const url = `/items/${key}/${v}`;
   const request$ = http.put<void>(
@@ -668,9 +729,9 @@ export const replaceItem = (
         : v,
     ),
     {
-      headers: new HttpHeaders({
-        'Content-Type': 'application/json',
-        ...Object.fromEntries(
+      ...options,
+      headers: [
+        Object.fromEntries(
           Object.entries(headers ?? {}).flatMap(([key, value]) => {
             const values = ([value] as unknown[])
               .flat()
@@ -685,10 +746,22 @@ export const replaceItem = (
               : [];
           }),
         ),
-      }),
+        { 'Content-Type': 'application/json' },
+      ]
+        .flatMap((values) => Object.entries<string | string[]>(values))
+        .reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
     },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -710,7 +783,7 @@ export const getReplaceItemMutationOptions = <
       ReplaceItemMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof replaceItem>>,
@@ -719,13 +792,13 @@ export const getReplaceItemMutationOptions = <
   TContext
 > => {
   const mutationKey = getReplaceItemMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof replaceItem>>,
@@ -733,7 +806,7 @@ export const getReplaceItemMutationOptions = <
   > = (props) => {
     const { key, v, data, headers } = props ?? {};
 
-    return replaceItem(http, key, v, data, headers, fetchOptions);
+    return replaceItem(http, key, v, data, headers, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -760,7 +833,7 @@ export const injectReplaceItem = <TError = unknown, TContext = unknown>(
           ReplaceItemMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -769,7 +842,7 @@ export const injectReplaceItem = <TError = unknown, TContext = unknown>(
           ReplaceItemMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof replaceItem>>,
@@ -792,7 +865,7 @@ export const injectReplaceItem = <TError = unknown, TContext = unknown>(
 export const patchLatestItem = (
   http: HttpClient,
   item?: Item,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
   const url = `/items/latest`;
   const request$ = http.patch<void>(
@@ -805,14 +878,24 @@ export const patchLatestItem = (
         : v,
     ),
     {
-      headers: new HttpHeaders({
+      ...options,
+      headers: Object.entries<string>({
         ...(item === undefined
           ? {}
           : { 'Content-Type': 'application/merge-patch+json' }),
-      }),
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
     },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -834,7 +917,7 @@ export const getPatchLatestItemMutationOptions = <
       PatchLatestItemMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof patchLatestItem>>,
@@ -843,13 +926,13 @@ export const getPatchLatestItemMutationOptions = <
   TContext
 > => {
   const mutationKey = getPatchLatestItemMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof patchLatestItem>>,
@@ -857,7 +940,7 @@ export const getPatchLatestItemMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return patchLatestItem(http, data, fetchOptions);
+    return patchLatestItem(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -879,7 +962,7 @@ export const injectPatchLatestItem = <TError = unknown, TContext = unknown>(
           PatchLatestItemMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -888,7 +971,7 @@ export const injectPatchLatestItem = <TError = unknown, TContext = unknown>(
           PatchLatestItemMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof patchLatestItem>>,
@@ -914,7 +997,7 @@ export const searchItems = (
   http: HttpClient,
   item: Item,
   headers?: SearchItemsHeaders,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
   const url = `/items/search`;
   const request$ = http.post<string[]>(
@@ -927,9 +1010,9 @@ export const searchItems = (
         : v,
     ),
     {
-      headers: new HttpHeaders({
-        'Content-Type': 'application/json',
-        ...Object.fromEntries(
+      ...options,
+      headers: [
+        Object.fromEntries(
           Object.entries(headers ?? {}).flatMap(([key, value]) => {
             const values = ([value] as unknown[])
               .flat()
@@ -944,10 +1027,22 @@ export const searchItems = (
               : [];
           }),
         ),
-      }),
+        { 'Content-Type': 'application/json' },
+      ]
+        .flatMap((values) => Object.entries<string | string[]>(values))
+        .reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
     },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -969,7 +1064,7 @@ export const getSearchItemsMutationOptions = <
       SearchItemsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof searchItems>>,
@@ -978,13 +1073,13 @@ export const getSearchItemsMutationOptions = <
   TContext
 > => {
   const mutationKey = getSearchItemsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof searchItems>>,
@@ -992,7 +1087,7 @@ export const getSearchItemsMutationOptions = <
   > = (props) => {
     const { data, headers } = props ?? {};
 
-    return searchItems(http, data, headers, fetchOptions);
+    return searchItems(http, data, headers, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1017,7 +1112,7 @@ export const injectSearchItems = <TError = unknown, TContext = unknown>(
           SearchItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1026,7 +1121,7 @@ export const injectSearchItems = <TError = unknown, TContext = unknown>(
           SearchItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof searchItems>>,
@@ -1049,15 +1144,27 @@ export const injectSearchItems = <TError = unknown, TContext = unknown>(
 export const exportItems = (
   http: HttpClient,
   item?: Item,
-  options?: { signal?: AbortSignal | null; accept?: ExportItemsAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: ExportItemsAccept;
+  },
 ): Promise<string[] | string> => {
   const url = `/items/export`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
   const request$ = http.request('POST', url, {
-    headers: new HttpHeaders({
+    ...options,
+    headers: Object.entries<string>({
       ...(item === undefined ? {} : { 'Content-Type': 'application/json' }),
-    }).set('Accept', $accept),
+    })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', $accept),
     responseType: $responseType,
     body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
@@ -1068,6 +1175,9 @@ export const exportItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1091,7 +1201,7 @@ export const getExportItemsMutationOptions = <
       ExportItemsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: ExportItemsAccept;
   },
 ): CreateMutationOptions<
@@ -1101,13 +1211,13 @@ export const getExportItemsMutationOptions = <
   TContext
 > => {
   const mutationKey = getExportItemsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof exportItems>>,
@@ -1115,10 +1225,7 @@ export const getExportItemsMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return exportItems(http, data, {
-      ...fetchOptions,
-      accept: options?.accept,
-    });
+    return exportItems(http, data, { ...httpOptions, accept: options?.accept });
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1140,7 +1247,7 @@ export const injectExportItems = <TError = unknown, TContext = unknown>(
           ExportItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ExportItemsAccept;
       }
     | (() => {
@@ -1150,7 +1257,7 @@ export const injectExportItems = <TError = unknown, TContext = unknown>(
           ExportItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ExportItemsAccept;
       }),
 ): CreateMutationResult<
@@ -1174,16 +1281,25 @@ export const injectExportItems = <TError = unknown, TContext = unknown>(
 export const importItems = (
   http: HttpClient,
   item: Item,
-  options?: { signal?: AbortSignal | null; accept?: ImportItemsAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: ImportItemsAccept;
+  },
 ): Promise<string[] | string> => {
   const url = `/items/import`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
   const request$ = http.request('POST', url, {
-    headers: new HttpHeaders({ 'Content-Type': 'application/json' }).set(
-      'Accept',
-      $accept,
-    ),
+    ...options,
+    headers: Object.entries<string>({ 'Content-Type': 'application/json' })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', $accept),
     responseType: $responseType,
     body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
@@ -1194,6 +1310,9 @@ export const importItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1217,7 +1336,7 @@ export const getImportItemsMutationOptions = <
       ImportItemsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: ImportItemsAccept;
   },
 ): CreateMutationOptions<
@@ -1227,13 +1346,13 @@ export const getImportItemsMutationOptions = <
   TContext
 > => {
   const mutationKey = getImportItemsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof importItems>>,
@@ -1241,10 +1360,7 @@ export const getImportItemsMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return importItems(http, data, {
-      ...fetchOptions,
-      accept: options?.accept,
-    });
+    return importItems(http, data, { ...httpOptions, accept: options?.accept });
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1266,7 +1382,7 @@ export const injectImportItems = <TError = unknown, TContext = unknown>(
           ImportItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ImportItemsAccept;
       }
     | (() => {
@@ -1276,7 +1392,7 @@ export const injectImportItems = <TError = unknown, TContext = unknown>(
           ImportItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ImportItemsAccept;
       }),
 ): CreateMutationResult<
@@ -1301,7 +1417,7 @@ export const searchTypedItems = (
   http: HttpClient,
   item: Item,
   headers?: SearchTypedItemsHeaders,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
   const url = `/items/search/typed`;
   const request$ = http.post<string[]>(
@@ -1314,9 +1430,9 @@ export const searchTypedItems = (
         : v,
     ),
     {
-      headers: new HttpHeaders({
-        'Content-Type': 'application/json',
-        ...Object.fromEntries(
+      ...options,
+      headers: [
+        Object.fromEntries(
           Object.entries(headers ?? {}).flatMap(([key, value]) => {
             const values = ([value] as unknown[])
               .flat()
@@ -1331,10 +1447,22 @@ export const searchTypedItems = (
               : [];
           }),
         ),
-      }),
+        { 'Content-Type': 'application/json' },
+      ]
+        .flatMap((values) => Object.entries<string | string[]>(values))
+        .reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
     },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1357,7 +1485,7 @@ export const getSearchTypedItemsMutationOptions = <
       SearchTypedItemsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof searchTypedItems>>,
@@ -1366,13 +1494,13 @@ export const getSearchTypedItemsMutationOptions = <
   TContext
 > => {
   const mutationKey = getSearchTypedItemsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof searchTypedItems>>,
@@ -1380,7 +1508,7 @@ export const getSearchTypedItemsMutationOptions = <
   > = (props) => {
     const { data, headers } = props ?? {};
 
-    return searchTypedItems(http, data, headers, fetchOptions);
+    return searchTypedItems(http, data, headers, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1405,7 +1533,7 @@ export const injectSearchTypedItems = <TError = unknown, TContext = unknown>(
           SearchTypedItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1414,7 +1542,7 @@ export const injectSearchTypedItems = <TError = unknown, TContext = unknown>(
           SearchTypedItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof searchTypedItems>>,
@@ -1440,15 +1568,18 @@ export const exportTypedItems = (
   http: HttpClient,
   item: Item,
   headers?: ExportTypedItemsHeaders,
-  options?: { signal?: AbortSignal | null; accept?: ExportTypedItemsAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: ExportTypedItemsAccept;
+  },
 ): Promise<string> => {
   const url = `/items/search/typed/export`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
   const request$ = http.request('POST', url, {
-    headers: new HttpHeaders({
-      'Content-Type': 'application/json',
-      ...Object.fromEntries(
+    ...options,
+    headers: [
+      Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
             .flat()
@@ -1463,7 +1594,17 @@ export const exportTypedItems = (
             : [];
         }),
       ),
-    }).set('Accept', $accept),
+      { 'Content-Type': 'application/json' },
+    ]
+      .flatMap((values) => Object.entries<string | string[]>(values))
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', $accept),
     responseType: $responseType,
     body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
@@ -1474,6 +1615,9 @@ export const exportTypedItems = (
     ),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1498,7 +1642,7 @@ export const getExportTypedItemsMutationOptions = <
       ExportTypedItemsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: ExportTypedItemsAccept;
   },
 ): CreateMutationOptions<
@@ -1508,13 +1652,13 @@ export const getExportTypedItemsMutationOptions = <
   TContext
 > => {
   const mutationKey = getExportTypedItemsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof exportTypedItems>>,
@@ -1523,7 +1667,7 @@ export const getExportTypedItemsMutationOptions = <
     const { data, headers } = props ?? {};
 
     return exportTypedItems(http, data, headers, {
-      ...fetchOptions,
+      ...httpOptions,
       accept: options?.accept,
     });
   };
@@ -1550,7 +1694,7 @@ export const injectExportTypedItems = <TError = unknown, TContext = unknown>(
           ExportTypedItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ExportTypedItemsAccept;
       }
     | (() => {
@@ -1560,7 +1704,7 @@ export const injectExportTypedItems = <TError = unknown, TContext = unknown>(
           ExportTypedItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ExportTypedItemsAccept;
       }),
 ): CreateMutationResult<
@@ -1586,7 +1730,7 @@ export const injectExportTypedItems = <TError = unknown, TContext = unknown>(
 export const searchItemsByDay = (
   http: HttpClient,
   date: Date,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
   const url = `/items/search/day`;
   const request$ = http.post<string[]>(
@@ -1600,9 +1744,23 @@ export const searchItemsByDay = (
             ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
     ),
-    { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
+    {
+      ...options,
+      headers: Object.entries<string>({
+        'Content-Type': 'application/json',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
+    },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1635,7 +1793,7 @@ export const getSearchItemsByDayMutationOptions = <
       SearchItemsByDayMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof searchItemsByDay>>,
@@ -1644,13 +1802,13 @@ export const getSearchItemsByDayMutationOptions = <
   TContext
 > => {
   const mutationKey = getSearchItemsByDayMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof searchItemsByDay>>,
@@ -1658,7 +1816,7 @@ export const getSearchItemsByDayMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return searchItemsByDay(http, data, fetchOptions);
+    return searchItemsByDay(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1680,7 +1838,7 @@ export const injectSearchItemsByDay = <TError = unknown, TContext = unknown>(
           SearchItemsByDayMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1689,7 +1847,7 @@ export const injectSearchItemsByDay = <TError = unknown, TContext = unknown>(
           SearchItemsByDayMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof searchItemsByDay>>,
@@ -1714,7 +1872,7 @@ export const injectSearchItemsByDay = <TError = unknown, TContext = unknown>(
 export const searchItemsByInstant = (
   http: HttpClient,
   date: Date,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
   const url = `/items/search/instant`;
   const request$ = http.post<string[]>(
@@ -1726,9 +1884,23 @@ export const searchItemsByInstant = (
           ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
-    { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
+    {
+      ...options,
+      headers: Object.entries<string>({
+        'Content-Type': 'application/json',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
+    },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1751,7 +1923,7 @@ export const getSearchItemsByInstantMutationOptions = <
       SearchItemsByInstantMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof searchItemsByInstant>>,
@@ -1760,13 +1932,13 @@ export const getSearchItemsByInstantMutationOptions = <
   TContext
 > => {
   const mutationKey = getSearchItemsByInstantMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof searchItemsByInstant>>,
@@ -1774,7 +1946,7 @@ export const getSearchItemsByInstantMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return searchItemsByInstant(http, data, fetchOptions);
+    return searchItemsByInstant(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1799,7 +1971,7 @@ export const injectSearchItemsByInstant = <
           SearchItemsByInstantMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1808,7 +1980,7 @@ export const injectSearchItemsByInstant = <
           SearchItemsByInstantMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof searchItemsByInstant>>,
@@ -1831,7 +2003,7 @@ export const injectSearchItemsByInstant = <
 export const searchScheduledItems = (
   http: HttpClient,
   scheduledItem: ScheduledItem,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
   const url = `/items/search/scheduled`;
   const request$ = http.post<string[]>(
@@ -1845,9 +2017,23 @@ export const searchScheduledItems = (
             ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
     ),
-    { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
+    {
+      ...options,
+      headers: Object.entries<string>({
+        'Content-Type': 'application/json',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
+    },
   );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1882,7 +2068,7 @@ export const getSearchScheduledItemsMutationOptions = <
       SearchScheduledItemsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof searchScheduledItems>>,
@@ -1891,13 +2077,13 @@ export const getSearchScheduledItemsMutationOptions = <
   TContext
 > => {
   const mutationKey = getSearchScheduledItemsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof searchScheduledItems>>,
@@ -1905,7 +2091,7 @@ export const getSearchScheduledItemsMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return searchScheduledItems(http, data, fetchOptions);
+    return searchScheduledItems(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1930,7 +2116,7 @@ export const injectSearchScheduledItems = <
           SearchScheduledItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1939,7 +2125,7 @@ export const injectSearchScheduledItems = <
           SearchScheduledItemsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof searchScheduledItems>>,
@@ -1962,16 +2148,21 @@ export const injectSearchScheduledItems = <
 export const listItemsSerialized = (
   http: HttpClient,
   params?: ListItemsSerializedParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
   const httpParams = paramsSerializer(
     Object.fromEntries(
-      Object.entries(params ?? {}).filter(([, value]) => value != null),
+      Object.entries({ ...params, ...paramsToObject(options?.params) }).filter(
+        ([, value]) => value != null,
+      ),
     ),
   );
   const url = `/items/serialized`;
-  const request$ = http.get<string[]>(url, { params: httpParams });
+  const request$ = http.get<string[]>(url, { ...options, params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1999,10 +2190,10 @@ export const getListItemsSerializedQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey =
     queryOptions?.queryKey ?? getListItemsSerializedQueryKey(params);
@@ -2010,7 +2201,7 @@ export const getListItemsSerializedQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listItemsSerialized>>
   > = ({ signal }) =>
-    listItemsSerialized(http, params, { signal, ...fetchOptions });
+    listItemsSerialized(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItemsSerialized>>,
@@ -2040,7 +2231,7 @@ export function injectListItemsSerialized<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -2050,7 +2241,7 @@ export function injectListItemsSerialized<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -2069,7 +2260,7 @@ export function injectListItemsSerialized<
 export const createItemWithMutator = (
   item: Item,
   params?: CreateItemWithMutatorParams,
-  options?: SecondParameter<typeof bigintJsonBody>,
+  http?: SecondParameter<typeof bigintJsonBody>,
   signal?: AbortSignal,
 ) => {
   return bigintJsonBody<void>(
@@ -2081,7 +2272,7 @@ export const createItemWithMutator = (
       params: filterParams(params ?? {}, new Set<string>([])),
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -2100,7 +2291,6 @@ export const getCreateItemWithMutatorMutationOptions = <
       CreateItemWithMutatorMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof bigintJsonBody>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createItemWithMutator>>,
@@ -2151,7 +2341,6 @@ export const injectCreateItemWithMutator = <
           CreateItemWithMutatorMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof bigintJsonBody>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -2160,7 +2349,6 @@ export const injectCreateItemWithMutator = <
           CreateItemWithMutatorMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof bigintJsonBody>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createItemWithMutator>>,

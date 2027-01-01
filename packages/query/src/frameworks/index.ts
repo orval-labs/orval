@@ -17,7 +17,11 @@ import { generateRequestFunction as generateFetchRequestFunction } from '@orval/
 
 import {
   generateAxiosRequestFunction,
+  getHookOptions,
+  getHooksOptionImplementation,
+  getMutationRequestArgs,
   getQueryArgumentsRequestType,
+  getQueryOptions,
 } from '../client';
 import {
   getPackageByQueryClient,
@@ -80,7 +84,36 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
     getHttpFunctionQueryProps: (qp) => qp,
     getQueryType: (type) => type,
     getDateResponses: ({ response }) => [response],
-    omitsMutationRequestOptions: () => false,
+    getHookOptions: (context) => getHookOptions(context),
+    getQueryRequestArguments: (context) => getQueryOptions(context),
+    getMutationOptionsStatement: ({
+      isRequestOptions,
+      httpClient,
+      mutationKeyFnName,
+      mutator,
+      useRuntimeFetcher,
+    }) =>
+      getHooksOptionImplementation(
+        isRequestOptions,
+        httpClient,
+        mutationKeyFnName,
+        mutator,
+        useRuntimeFetcher,
+      ),
+    getMutationRequestArguments: ({
+      isRequestOptions,
+      httpClient,
+      mutator,
+      useRuntimeFetcher,
+      fetcherInOptions,
+    }) =>
+      getMutationRequestArgs(
+        isRequestOptions,
+        httpClient,
+        mutator,
+        useRuntimeFetcher,
+        fetcherInOptions,
+      ),
 
     // --- Boolean defaults ---
     shouldDestructureNamedPathParams: () => true,

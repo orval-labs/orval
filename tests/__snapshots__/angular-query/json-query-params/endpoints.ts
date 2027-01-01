@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -20,6 +21,24 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
 import type { ListPetsParams } from './model';
+
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
 
 type AngularHttpParamValue =
   | string
@@ -102,26 +121,30 @@ function filterParams(
 export const listPets = (
   http: HttpClient,
   params?: ListPetsParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
-  const httpParams = params
-    ? new HttpParams({
-        fromObject: filterParams(
-          Object.fromEntries(
-            Object.entries({ ...params }).map(([key, value]) => [
-              key,
-              typeof value === 'object' && ['filter', 'ids'].includes(key)
-                ? JSON.stringify(value)
-                : value,
-            ]),
-          ),
-          new Set<string>([]),
+  const httpParams = new HttpParams({
+    fromObject: filterParams(
+      {
+        ...Object.fromEntries(
+          Object.entries({ ...params }).map(([key, value]) => [
+            key,
+            typeof value === 'object' && ['filter', 'ids'].includes(key)
+              ? JSON.stringify(value)
+              : value,
+          ]),
         ),
-      })
-    : undefined;
+        ...paramsToObject(options?.params),
+      },
+      new Set<string>([]),
+    ),
+  });
   const url = `/pets`;
-  const request$ = http.get<string[]>(url, { params: httpParams });
+  const request$ = http.get<string[]>(url, { ...options, params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -143,16 +166,16 @@ export const getListPetsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listPets>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListPetsQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listPets>>> = ({
     signal,
-  }) => listPets(http, params, { signal, ...fetchOptions });
+  }) => listPets(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listPets>>,
@@ -180,7 +203,7 @@ export function injectListPets<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -190,7 +213,7 @@ export function injectListPets<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

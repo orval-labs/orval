@@ -4,7 +4,8 @@
  * Swagger Petstore
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -32,6 +33,24 @@ import type {
   SearchPetsParams,
   UploadFormDataBody,
 } from '../../model-no-transformer';
+
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
 
 type AngularHttpParamValue =
   | string
@@ -114,22 +133,20 @@ function filterParams(
 export const searchPets = (
   http: HttpClient,
   params: SearchPetsParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pets> => {
-  const httpParams = params
-    ? new HttpParams({
-        fromObject: filterParams(
-          params,
-          new Set<string>([
-            'requirednullableString',
-            'requirednullableStringTwo',
-          ]),
-        ),
-      })
-    : undefined;
+  const httpParams = new HttpParams({
+    fromObject: filterParams(
+      { ...params, ...paramsToObject(options?.params) },
+      new Set<string>(['requirednullableString', 'requirednullableStringTwo']),
+    ),
+  });
   const url = `/search`;
-  const request$ = http.get<Pets>(url, { params: httpParams });
+  const request$ = http.get<Pets>(url, { ...options, params: httpParams });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -151,16 +168,16 @@ export const getSearchPetsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof searchPets>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getSearchPetsQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof searchPets>>> = ({
     signal,
-  }) => searchPets(http, params, { signal, ...fetchOptions });
+  }) => searchPets(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof searchPets>>,
@@ -189,7 +206,7 @@ export function injectSearchPets<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -199,7 +216,7 @@ export function injectSearchPets<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -218,17 +235,27 @@ export function injectSearchPets<
 export const listPets = (
   http: HttpClient,
   params?: ListPetsParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pets> => {
-  const httpParams = params
-    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
-    : undefined;
+  const httpParams = new HttpParams({
+    fromObject: filterParams(
+      { ...params, ...paramsToObject(options?.params) },
+      new Set<string>([]),
+    ),
+  });
   const url = `/pets`;
   const request$ = http.get<Pets>(url, {
+    ...options,
     params: httpParams,
-    headers: { Accept: 'application/json' },
+    headers: (options?.headers instanceof HttpHeaders
+      ? options.headers
+      : new HttpHeaders(options?.headers)
+    ).set('Accept', 'application/json'),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -250,16 +277,16 @@ export const getListPetsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listPets>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListPetsQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listPets>>> = ({
     signal,
-  }) => listPets(http, params, { signal, ...fetchOptions });
+  }) => listPets(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listPets>>,
@@ -288,7 +315,7 @@ export function injectListPets<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -298,7 +325,7 @@ export function injectListPets<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -317,11 +344,14 @@ export function injectListPets<
 export const createPets = (
   http: HttpClient,
   createPetsBody: CreatePetsBody,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
   const url = `/pets`;
-  const request$ = http.post<void>(url, createPetsBody);
+  const request$ = http.post<void>(url, createPetsBody, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -343,7 +373,7 @@ export const getCreatePetsMutationOptions = <
       CreatePetsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createPets>>,
@@ -352,13 +382,13 @@ export const getCreatePetsMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreatePetsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createPets>>,
@@ -366,7 +396,7 @@ export const getCreatePetsMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createPets(http, data, fetchOptions);
+    return createPets(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -389,7 +419,7 @@ export const injectCreatePets = <TError = Error, TContext = unknown>(
           CreatePetsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -398,7 +428,7 @@ export const injectCreatePets = <TError = Error, TContext = unknown>(
           CreatePetsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createPets>>,
@@ -417,13 +447,20 @@ export const injectCreatePets = <TError = Error, TContext = unknown>(
 export const showPetById = (
   http: HttpClient,
   petId: string,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
   const url = `/pets/${petId}`;
   const request$ = http.get<Pet>(url, {
-    headers: { Accept: 'application/json' },
+    ...options,
+    headers: (options?.headers instanceof HttpHeaders
+      ? options.headers
+      : new HttpHeaders(options?.headers)
+    ).set('Accept', 'application/json'),
   });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -445,16 +482,16 @@ export const getShowPetByIdQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof showPetById>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getShowPetByIdQueryKey(petId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof showPetById>>> = ({
     signal,
-  }) => showPetById(http, petId, { signal, ...fetchOptions });
+  }) => showPetById(http, petId, { ...httpOptions, signal });
 
   return {
     queryKey,
@@ -488,7 +525,7 @@ export function injectShowPetById<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -498,7 +535,7 @@ export function injectShowPetById<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -517,11 +554,14 @@ export function injectShowPetById<
 export const deletePet = (
   http: HttpClient,
   petId: string,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
   const url = `/pets/${petId}`;
-  const request$ = http.delete<void>(url);
+  const request$ = http.delete<void>(url, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -540,7 +580,7 @@ export const getDeletePetMutationOptions = <TError = Error, TContext = unknown>(
       DeletePetMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof deletePet>>,
@@ -549,13 +589,13 @@ export const getDeletePetMutationOptions = <TError = Error, TContext = unknown>(
   TContext
 > => {
   const mutationKey = getDeletePetMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deletePet>>,
@@ -563,7 +603,7 @@ export const getDeletePetMutationOptions = <TError = Error, TContext = unknown>(
   > = (props) => {
     const { petId } = props ?? {};
 
-    return deletePet(http, petId, fetchOptions);
+    return deletePet(http, petId, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -586,7 +626,7 @@ export const injectDeletePet = <TError = Error, TContext = unknown>(
           DeletePetMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -595,7 +635,7 @@ export const injectDeletePet = <TError = Error, TContext = unknown>(
           DeletePetMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof deletePet>>,
@@ -615,11 +655,14 @@ export const updatePet = (
   http: HttpClient,
   petId: string,
   pet: Pet,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
   const url = `/pets/${petId}`;
-  const request$ = http.put<Pet>(url, pet);
+  const request$ = http.put<Pet>(url, pet, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -638,7 +681,7 @@ export const getUpdatePetMutationOptions = <TError = Error, TContext = unknown>(
       UpdatePetMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof updatePet>>,
@@ -647,13 +690,13 @@ export const getUpdatePetMutationOptions = <TError = Error, TContext = unknown>(
   TContext
 > => {
   const mutationKey = getUpdatePetMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updatePet>>,
@@ -661,7 +704,7 @@ export const getUpdatePetMutationOptions = <TError = Error, TContext = unknown>(
   > = (props) => {
     const { petId, data } = props ?? {};
 
-    return updatePet(http, petId, data, fetchOptions);
+    return updatePet(http, petId, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -684,7 +727,7 @@ export const injectUpdatePet = <TError = Error, TContext = unknown>(
           UpdatePetMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -693,7 +736,7 @@ export const injectUpdatePet = <TError = Error, TContext = unknown>(
           UpdatePetMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof updatePet>>,
@@ -713,11 +756,14 @@ export const patchPet = (
   http: HttpClient,
   petId: string,
   patchPetBody: PatchPetBody,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
   const url = `/pets/${petId}`;
-  const request$ = http.patch<Pet>(url, patchPetBody);
+  const request$ = http.patch<Pet>(url, patchPetBody, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -736,7 +782,7 @@ export const getPatchPetMutationOptions = <TError = Error, TContext = unknown>(
       PatchPetMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof patchPet>>,
@@ -745,13 +791,13 @@ export const getPatchPetMutationOptions = <TError = Error, TContext = unknown>(
   TContext
 > => {
   const mutationKey = getPatchPetMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof patchPet>>,
@@ -759,7 +805,7 @@ export const getPatchPetMutationOptions = <TError = Error, TContext = unknown>(
   > = (props) => {
     const { petId, data } = props ?? {};
 
-    return patchPet(http, petId, data, fetchOptions);
+    return patchPet(http, petId, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -782,7 +828,7 @@ export const injectPatchPet = <TError = Error, TContext = unknown>(
           PatchPetMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -791,7 +837,7 @@ export const injectPatchPet = <TError = Error, TContext = unknown>(
           PatchPetMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof patchPet>>,
@@ -810,11 +856,14 @@ export const injectPatchPet = <TError = Error, TContext = unknown>(
 export const showPetText = (
   http: HttpClient,
   petId: string,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
   const url = `/pets/${petId}/text`;
-  const request$ = http.get(url, { responseType: 'text' });
+  const request$ = http.get(url, { ...options, responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -836,16 +885,16 @@ export const getShowPetTextQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof showPetText>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getShowPetTextQueryKey(petId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof showPetText>>> = ({
     signal,
-  }) => showPetText(http, petId, { signal, ...fetchOptions });
+  }) => showPetText(http, petId, { ...httpOptions, signal });
 
   return {
     queryKey,
@@ -879,7 +928,7 @@ export function injectShowPetText<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -889,7 +938,7 @@ export function injectShowPetText<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -909,11 +958,14 @@ export const uploadFile = (
   http: HttpClient,
   petId: number,
   uploadFileBody?: Blob,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
   const url = `/pet/${petId}/uploadImage`;
-  const request$ = http.post<void>(url, uploadFileBody);
+  const request$ = http.post<void>(url, uploadFileBody, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -935,7 +987,7 @@ export const getUploadFileMutationOptions = <
       UploadFileMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof uploadFile>>,
@@ -944,13 +996,13 @@ export const getUploadFileMutationOptions = <
   TContext
 > => {
   const mutationKey = getUploadFileMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof uploadFile>>,
@@ -958,7 +1010,7 @@ export const getUploadFileMutationOptions = <
   > = (props) => {
     const { petId, data } = props ?? {};
 
-    return uploadFile(http, petId, data, fetchOptions);
+    return uploadFile(http, petId, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -984,7 +1036,7 @@ export const injectUploadFile = <TError = void | Error, TContext = unknown>(
           UploadFileMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -993,7 +1045,7 @@ export const injectUploadFile = <TError = void | Error, TContext = unknown>(
           UploadFileMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof uploadFile>>,
@@ -1013,7 +1065,7 @@ export const uploadFormData = (
   http: HttpClient,
   petId: number,
   uploadFormDataBody: UploadFormDataBody,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
   const formData = new FormData();
   if (uploadFormDataBody.file !== undefined) {
@@ -1024,8 +1076,11 @@ export const uploadFormData = (
   }
 
   const url = `/pet/${petId}/uploadFormData`;
-  const request$ = http.post<void>(url, formData);
+  const request$ = http.post<void>(url, formData, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1047,7 +1102,7 @@ export const getUploadFormDataMutationOptions = <
       UploadFormDataMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof uploadFormData>>,
@@ -1056,13 +1111,13 @@ export const getUploadFormDataMutationOptions = <
   TContext
 > => {
   const mutationKey = getUploadFormDataMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof uploadFormData>>,
@@ -1070,7 +1125,7 @@ export const getUploadFormDataMutationOptions = <
   > = (props) => {
     const { petId, data } = props ?? {};
 
-    return uploadFormData(http, petId, data, fetchOptions);
+    return uploadFormData(http, petId, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1099,7 +1154,7 @@ export const injectUploadFormData = <TError = void | Error, TContext = unknown>(
           UploadFormDataMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1108,7 +1163,7 @@ export const injectUploadFormData = <TError = void | Error, TContext = unknown>(
           UploadFormDataMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof uploadFormData>>,
@@ -1132,11 +1187,14 @@ export const injectUploadFormData = <TError = void | Error, TContext = unknown>(
 export const downloadFile = (
   http: HttpClient,
   petId: number,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Blob> => {
   const url = `/pet/${petId}/downloadImage`;
-  const request$ = http.get(url, { responseType: 'blob' });
+  const request$ = http.get(url, { ...options, responseType: 'blob' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1162,16 +1220,16 @@ export const getDownloadFileQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getDownloadFileQueryKey(petId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof downloadFile>>> = ({
     signal,
-  }) => downloadFile(http, petId, { signal, ...fetchOptions });
+  }) => downloadFile(http, petId, { ...httpOptions, signal });
 
   return {
     queryKey,
@@ -1208,7 +1266,7 @@ export function injectDownloadFile<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -1218,7 +1276,7 @@ export function injectDownloadFile<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -1236,11 +1294,14 @@ export function injectDownloadFile<
 
 export const healthCheck = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
   const url = `/health`;
-  const request$ = http.get(url, { responseType: 'text' });
+  const request$ = http.get(url, { ...options, responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1261,16 +1322,16 @@ export const getHealthCheckQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getHealthCheckQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof healthCheck>>> = ({
     signal,
-  }) => healthCheck(http, { signal, ...fetchOptions });
+  }) => healthCheck(http, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof healthCheck>>,
@@ -1298,7 +1359,7 @@ export function injectHealthCheck<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -1308,7 +1369,7 @@ export function injectHealthCheck<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

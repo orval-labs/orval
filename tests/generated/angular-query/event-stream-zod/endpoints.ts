@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -22,13 +23,21 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 
 import { takeUntil } from 'rxjs/operators';
 
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
 export const streamEvents = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
   const url = `/events`;
-  const request$ = http.get(url, { responseType: 'text' });
+  const request$ = http.get(url, { ...options, responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -38,11 +47,14 @@ export const streamEvents = (
 
 export const getLatestEvent = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
   const url = `/events/latest`;
-  const request$ = http.get(url, { responseType: 'text' });
+  const request$ = http.get(url, { ...options, responseType: 'text' });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -67,16 +79,16 @@ export const getGetLatestEventQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetLatestEventQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getLatestEvent>>> = ({
     signal,
-  }) => getLatestEvent(http, { signal, ...fetchOptions });
+  }) => getLatestEvent(http, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getLatestEvent>>,
@@ -103,7 +115,7 @@ export function injectGetLatestEvent<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -113,7 +125,7 @@ export function injectGetLatestEvent<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -129,11 +141,17 @@ export function injectGetLatestEvent<
 
 export const saveLatestEvent = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
   const url = `/events/latest`;
-  const request$ = http.post(url, undefined, { responseType: 'text' });
+  const request$ = http.post(url, undefined, {
+    ...options,
+    responseType: 'text',
+  });
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -155,7 +173,7 @@ export const getSaveLatestEventMutationOptions = <
       void,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof saveLatestEvent>>,
@@ -164,19 +182,19 @@ export const getSaveLatestEventMutationOptions = <
   TContext
 > => {
   const mutationKey = getSaveLatestEventMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof saveLatestEvent>>,
     void
   > = () => {
-    return saveLatestEvent(http, fetchOptions);
+    return saveLatestEvent(http, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -197,7 +215,7 @@ export const injectSaveLatestEvent = <TError = unknown, TContext = unknown>(
           void,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -206,7 +224,7 @@ export const injectSaveLatestEvent = <TError = unknown, TContext = unknown>(
           void,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof saveLatestEvent>>,

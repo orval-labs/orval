@@ -23,6 +23,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
+    "@orval/angular": "workspace:*",
     "@orval/core": "workspace:*",
     "@orval/fetch": "workspace:*"
   },

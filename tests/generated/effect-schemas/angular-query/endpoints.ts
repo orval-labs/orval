@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -120,6 +121,24 @@ function orvalParseStandardSchema<O>(
   return result.data;
 }
 
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
+
 type AngularHttpParamValue =
   | string
   | number
@@ -201,14 +220,17 @@ function filterParams(
 export const listPets = (
   http: HttpClient,
   params: ListPetsParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<PetOutput[]> => {
-  const httpParams = params
-    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
-    : undefined;
+  const httpParams = new HttpParams({
+    fromObject: filterParams(
+      { ...params, ...paramsToObject(options?.params) },
+      new Set<string>([]),
+    ),
+  });
   const url = `/pets`;
   const request$ = http
-    .get<PetOutput[]>(url, { params: httpParams })
+    .get<PetOutput[]>(url, { ...options, params: httpParams })
     .pipe(
       map((data) =>
         orvalParseStandardSchema(
@@ -220,6 +242,9 @@ export const listPets = (
       ),
     );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -241,16 +266,16 @@ export const getListPetsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listPets>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListPetsQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listPets>>> = ({
     signal,
-  }) => listPets(http, params, { signal, ...fetchOptions });
+  }) => listPets(http, params, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listPets>>,
@@ -278,7 +303,7 @@ export function injectListPets<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -288,7 +313,7 @@ export function injectListPets<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -307,13 +332,16 @@ export function injectListPets<
 export const createPet = (
   http: HttpClient,
   createPetBody: CreatePetBody,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<PetOutput> => {
   const url = `/pets`;
   const request$ = http
-    .post<PetOutput>(url, createPetBody)
+    .post<PetOutput>(url, createPetBody, options)
     .pipe(map((data) => orvalParseStandardSchema(Pet, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -335,7 +363,7 @@ export const getCreatePetMutationOptions = <
       CreatePetMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createPet>>,
@@ -344,13 +372,13 @@ export const getCreatePetMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreatePetMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createPet>>,
@@ -358,7 +386,7 @@ export const getCreatePetMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createPet(http, data, fetchOptions);
+    return createPet(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -380,7 +408,7 @@ export const injectCreatePet = <TError = unknown, TContext = unknown>(
           CreatePetMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -389,7 +417,7 @@ export const injectCreatePet = <TError = unknown, TContext = unknown>(
           CreatePetMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createPet>>,
@@ -409,13 +437,16 @@ export const injectCreatePet = <TError = unknown, TContext = unknown>(
 export const getPetStatus = (
   http: HttpClient,
   petId: string,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<PetStatusOutput> => {
   const url = `/pets/${petId}/status`;
   const request$ = http
-    .get<PetStatusOutput>(url)
+    .get<PetStatusOutput>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(PetStatus, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -441,16 +472,16 @@ export const getGetPetStatusQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetPetStatusQueryKey(petId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getPetStatus>>> = ({
     signal,
-  }) => getPetStatus(http, petId, { signal, ...fetchOptions });
+  }) => getPetStatus(http, petId, { ...httpOptions, signal });
 
   return {
     queryKey,
@@ -483,7 +514,7 @@ export function injectGetPetStatus<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -493,7 +524,7 @@ export function injectGetPetStatus<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -511,13 +542,16 @@ export function injectGetPetStatus<
 
 export const getHealth = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<GetHealth200Output> => {
   const url = `/health`;
   const request$ = http
-    .get<GetHealth200Output>(url)
+    .get<GetHealth200Output>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(GetHealth200, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -538,16 +572,16 @@ export const getGetHealthQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetHealthQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getHealth>>> = ({
     signal,
-  }) => getHealth(http, { signal, ...fetchOptions });
+  }) => getHealth(http, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getHealth>>,
@@ -574,7 +608,7 @@ export function injectGetHealth<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -584,7 +618,7 @@ export function injectGetHealth<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -600,13 +634,16 @@ export function injectGetHealth<
 
 export const getLastError = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ErrorOutput> => {
   const url = `/errors`;
   const request$ = http
-    .get<ErrorOutput>(url)
+    .get<ErrorOutput>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(ErrorSchema, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -631,16 +668,16 @@ export const getGetLastErrorQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetLastErrorQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getLastError>>> = ({
     signal,
-  }) => getLastError(http, { signal, ...fetchOptions });
+  }) => getLastError(http, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getLastError>>,
@@ -667,7 +704,7 @@ export function injectGetLastError<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -677,7 +714,7 @@ export function injectGetLastError<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -693,13 +730,16 @@ export function injectGetLastError<
 
 export const getTree = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<TreeOutput> => {
   const url = `/trees`;
   const request$ = http
-    .get<TreeOutput>(url)
+    .get<TreeOutput>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(Tree, data)));
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -720,16 +760,16 @@ export const getGetTreeQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getTree>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetTreeQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getTree>>> = ({
     signal,
-  }) => getTree(http, { signal, ...fetchOptions });
+  }) => getTree(http, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getTree>>,
@@ -752,13 +792,13 @@ export function injectGetTree<
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof getTree>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof getTree>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

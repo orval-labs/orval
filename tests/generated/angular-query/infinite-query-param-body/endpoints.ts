@@ -5,6 +5,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import { HttpClient } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -37,14 +38,22 @@ import type {
   SearchTaggedElementsBody,
 } from './model';
 
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
 export const searchElements = (
   http: HttpClient,
   elementFilter: ElementFilter,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ElementPage> => {
   const url = `/elements/search`;
-  const request$ = http.post<ElementPage>(url, elementFilter);
+  const request$ = http.post<ElementPage>(url, elementFilter, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -81,10 +90,10 @@ export const getSearchElementsInfiniteQueryOptions = <
         ElementFilter['offset']
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey =
     queryOptions?.queryKey ?? getSearchElementsInfiniteQueryKey(elementFilter);
@@ -97,7 +106,7 @@ export const getSearchElementsInfiniteQueryOptions = <
     searchElements(
       http,
       { ...elementFilter, offset: pageParam ?? elementFilter?.['offset'] },
-      { signal, ...fetchOptions },
+      { ...httpOptions, signal },
     );
 
   return { queryKey, queryFn, ...queryOptions } as CreateInfiniteQueryOptions<
@@ -133,7 +142,7 @@ export function injectSearchElementsInfinite<
             ElementFilter['offset']
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -145,7 +154,7 @@ export function injectSearchElementsInfinite<
             ElementFilter['offset']
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateInfiniteQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -180,17 +189,17 @@ export const getSearchElementsQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey =
     queryOptions?.queryKey ?? getSearchElementsQueryKey(elementFilter);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof searchElements>>> = ({
     signal,
-  }) => searchElements(http, elementFilter, { signal, ...fetchOptions });
+  }) => searchElements(http, elementFilter, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof searchElements>>,
@@ -218,7 +227,7 @@ export function injectSearchElements<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -228,7 +237,7 @@ export function injectSearchElements<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -249,11 +258,14 @@ export const searchGroupElements = (
   http: HttpClient,
   groupId: string,
   elementFilter: ElementFilter,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ElementPage> => {
   const url = `/groups/${groupId}/elements/search`;
-  const request$ = http.post<ElementPage>(url, elementFilter);
+  const request$ = http.post<ElementPage>(url, elementFilter, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -293,10 +305,10 @@ export const getSearchGroupElementsInfiniteQueryOptions = <
         ElementFilter['offset']
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey =
     queryOptions?.queryKey ??
@@ -311,7 +323,7 @@ export const getSearchGroupElementsInfiniteQueryOptions = <
       http,
       groupId,
       { ...elementFilter, offset: pageParam ?? elementFilter?.['offset'] },
-      { signal, ...fetchOptions },
+      { ...httpOptions, signal },
     );
 
   return {
@@ -353,7 +365,7 @@ export function injectSearchGroupElementsInfinite<
             ElementFilter['offset']
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -365,7 +377,7 @@ export function injectSearchGroupElementsInfinite<
             ElementFilter['offset']
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateInfiniteQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -391,11 +403,18 @@ export function injectSearchGroupElementsInfinite<
 export const searchTaggedElements = (
   http: HttpClient,
   searchTaggedElementsBody: SearchTaggedElementsBody,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ElementPage> => {
   const url = `/elements/search-tagged`;
-  const request$ = http.post<ElementPage>(url, searchTaggedElementsBody);
+  const request$ = http.post<ElementPage>(
+    url,
+    searchTaggedElementsBody,
+    options,
+  );
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -433,10 +452,10 @@ export const getSearchTaggedElementsInfiniteQueryOptions = <
         SearchTaggedElementsBody['offset']
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey =
     queryOptions?.queryKey ??
@@ -453,7 +472,7 @@ export const getSearchTaggedElementsInfiniteQueryOptions = <
         ...searchTaggedElementsBody,
         offset: pageParam ?? searchTaggedElementsBody?.['offset'],
       },
-      { signal, ...fetchOptions },
+      { ...httpOptions, signal },
     );
 
   return { queryKey, queryFn, ...queryOptions } as CreateInfiniteQueryOptions<
@@ -491,7 +510,7 @@ export function injectSearchTaggedElementsInfinite<
             SearchTaggedElementsBody['offset']
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -503,7 +522,7 @@ export function injectSearchTaggedElementsInfinite<
             SearchTaggedElementsBody['offset']
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateInfiniteQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -529,11 +548,14 @@ export function injectSearchTaggedElementsInfinite<
 export const exportElements = (
   http: HttpClient,
   exportRequest: ExportRequest,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ElementPage> => {
   const url = `/elements/export`;
-  const request$ = http.post<ElementPage>(url, exportRequest);
+  const request$ = http.post<ElementPage>(url, exportRequest, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -555,7 +577,7 @@ export const getExportElementsMutationOptions = <
       ExportElementsMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof exportElements>>,
@@ -564,13 +586,13 @@ export const getExportElementsMutationOptions = <
   TContext
 > => {
   const mutationKey = getExportElementsMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof exportElements>>,
@@ -578,7 +600,7 @@ export const getExportElementsMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return exportElements(http, data, fetchOptions);
+    return exportElements(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -600,7 +622,7 @@ export const injectExportElements = <TError = unknown, TContext = unknown>(
           ExportElementsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -609,7 +631,7 @@ export const injectExportElements = <TError = unknown, TContext = unknown>(
           ExportElementsMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof exportElements>>,

@@ -13,6 +13,7 @@ import {
   omitSuccessImports,
   mergeDeep,
   type NormalizedOutputOptions,
+  OutputClient,
   OutputHttpClient,
   qualifyTemplate,
   type QueryOptions,
@@ -29,6 +30,7 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
+import { getAngularRequestOptionsHeader } from './angular-request-options';
 import { getQueryHeader, getRawResponseType } from './client';
 import {
   getAngularQueryDependencies,
@@ -119,6 +121,11 @@ export const generateQueryHeader: ClientHeaderBuilder = (params) => {
     (params.isRequestOptions && params.isMutator) ||
     code.includes('SecondParameter<');
 
+  const angularRequestOptions =
+    params.output.client === OutputClient.ANGULAR_QUERY
+      ? getAngularRequestOptionsHeader(params)
+      : '';
+
   const innerHeader = getQueryHeader(params);
   const innerImpl =
     typeof innerHeader === 'string' ? innerHeader : innerHeader.implementation;
@@ -134,7 +141,7 @@ ${
     ? `type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];\n\n`
     : ''
 }
-${innerImpl}
+${angularRequestOptions}${innerImpl}
 ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
   }${

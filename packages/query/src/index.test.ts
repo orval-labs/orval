@@ -1259,11 +1259,12 @@ describe('generateQuery — mutation request options without query.signal', () =
       client,
     );
 
-  it('passes none to the angular-query request function', async () => {
+  it('passes the http options to the angular-query request function', async () => {
     const { implementation } = await generate('angular-query');
 
-    expect(implementation).toMatch(/return\s+testOperation\(http,\s*\)/);
-    expect(implementation).not.toContain('fetchOptions');
+    expect(implementation).toMatch(
+      /return\s+testOperation\(http, httpOptions\)/,
+    );
   });
 
   it('still passes `accept` to the angular-query request function', async () => {
@@ -1280,8 +1281,9 @@ describe('generateQuery — mutation request options without query.signal', () =
       response: { ...response, types: { ...response.types, success } },
     });
 
-    expect(implementation).toContain('accept: options?.accept');
-    expect(implementation).toContain('fetch: fetchOptions');
+    expect(implementation).toContain(
+      '{ ...httpOptions, accept: options?.accept }',
+    );
   });
 
   it('still passes them for react-query with the Angular HttpClient', async () => {
