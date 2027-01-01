@@ -2641,8 +2641,10 @@ describe('custom headers and redirects (GHSA-r8fh-8jv3-hq8f)', () => {
 
     await importSpecs('test', options);
 
-    const toSource = requests.filter(({ url }) => url.startsWith(SOURCE));
-    const toOther = requests.filter(({ url }) => url.startsWith(OTHER));
+    const toSource = requests.filter(
+      ({ url }) => new URL(url).origin === SOURCE,
+    );
+    const toOther = requests.filter(({ url }) => new URL(url).origin === OTHER);
     expect(toSource.map(({ key }) => key)).toEqual(
       Array.from({ length: hops }, () => 'SECRET'),
     );
