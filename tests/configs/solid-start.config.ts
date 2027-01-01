@@ -149,4 +149,15 @@ export default defineConfig({
       target: '../specifications/typed-header-parameters.yaml',
     },
   },
+  dateParameters: {
+    output: {
+      target: '../generated/solid-start/date-parameters/endpoints.ts',
+      schemas: '../generated/solid-start/date-parameters/model',
+      client: 'solid-start',
+      override: { useDates: true },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/date-parameters.yaml' },
+  },
 });

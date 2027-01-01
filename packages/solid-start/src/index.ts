@@ -12,6 +12,9 @@ import {
   type GeneratorDependency,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  getDateFormats,
+  getDateOnlyPropertiesDeclaration,
+  getDateOnlyQueryProperties,
   getDelimitedParameters,
   getFormObjectParameters,
   getFormObjectParametersDeclaration,
@@ -20,11 +23,15 @@ import {
   getJsonReplacerArgument,
   getFormObjectQueryImplementation,
   getIsBodyVerb,
+  getDeepObjectQueryValue,
   getQueryDelimiter,
   getQueryParamsEncoding,
+  getQueryValue,
   getRawBodyCheck,
   getStandardSchemaLibrary,
   GetterPropType,
+  holdsDateArray,
+  isDateFormatType,
   isDateTimeParam,
   isFormDataContentType,
   isObject,
@@ -332,13 +339,36 @@ const generateImplementation = (
 
   // Valibot and Effect schemas keep date params as strings, the schema
   // converts them.
-  const paramsHoldDates =
-    !!context.output.override.useDates &&
+  const holdsInstants =
+    isDateFormatType('date-time', context.output.override) &&
     !getStandardSchemaLibrary(context.output);
+  const dateOnlyParameterNames = (queryParams?.dateOnlyParams ?? []).map(
+    ({ name }) => name,
+  );
 
-  const hasExplodedDateParams =
-    paramsHoldDates &&
-    explodeParameters.some((parameter) => isDateTimeParam(parameter, context));
+  // Which dates the parameters hold, for `getQueryValue`.
+  const getDates = (group: OpenApiParameterObject[]) => ({
+    hasDates:
+      holdsInstants &&
+      group.some((parameter) => isDateTimeParam(parameter, context)),
+    isDay: group.some(({ name }) => dateOnlyParameterNames.includes(name))
+      ? `${JSON.stringify(dateOnlyParameterNames)}.includes(key)`
+      : undefined,
+  });
+
+  // The generated expression that stringifies one query array item. TypeScript
+  // rejects `instanceof` on the items of a `string[]`.
+  const stringifyItem = (group: OpenApiParameterObject[]) =>
+    `v === null ? 'null' : ${getQueryValue(
+      'v',
+      getDates(
+        group.filter(
+          (parameter) =>
+            isSchemaParameter(parameter) &&
+            holdsDateArray(parameter.schema, context),
+        ),
+      ),
+    )}`;
 
   // `pipeDelimited` / `spaceDelimited` arrays join their percent-encoded
   // items with `%7C` / `%20`, bypassing URLSearchParams (which writes a
@@ -348,11 +378,6 @@ const generateImplementation = (
     parameter.name,
     getQueryDelimiter(parameter.style),
   ]);
-  const hasDelimitedDateParams =
-    paramsHoldDates &&
-    delimitedParameters.some((parameter) =>
-      isDateTimeParam(parameter, context),
-    );
 
   const deepObjectParameters = parameterObjects.filter(
     (parameterObject): parameterObject is OpenApiParameterWithSchemaObject =>
@@ -365,23 +390,26 @@ const generateImplementation = (
     (parameter) => parameter.name,
   );
 
-  const hasDeepObjectDateParams =
-    paramsHoldDates &&
-    deepObjectParameters.some((parameter) => {
-      const { schema: schemaObject } = resolveSchemaRef(
-        parameter.schema,
-        context,
-      );
-
-      if (!schemaObject.properties) {
-        return false;
-      }
-
-      return Object.values(schemaObject.properties).some((prop) => {
-        const { schema: propSchema } = resolveSchemaRef(prop, context);
-        return propSchema.format === 'date-time';
-      });
-    });
+  const formObjectParameters = getFormObjectParameters(
+    queryParams,
+    parameterObjects,
+    context,
+    operationName,
+  );
+  const dateOnlyProperties = getDateOnlyQueryProperties(
+    parameterObjects,
+    formObjectParameters,
+    context,
+  );
+  const isDayProperty =
+    dateOnlyProperties.length > 0
+      ? 'dateOnlyProperties.get(key)?.includes(subKey)'
+      : undefined;
+  const deepObjectValue = getDeepObjectQueryValue(
+    deepObjectParameters,
+    isDayProperty,
+    context,
+  );
 
   const isExplodeParametersOnly =
     explodeParameters.length + deepObjectParameters.length ===
@@ -391,19 +419,13 @@ const generateImplementation = (
         resolveSchemaRef(parameter.schema, context).schema.type === 'array',
     );
 
-  const hasDateParams =
-    paramsHoldDates &&
-    parameterObjects
-      .filter((parameter) => parameter.in === 'query')
-      .some((parameter) => isDateTimeParam(parameter, context));
-
   const explodeArrayImplementation =
     explodeParameters.length > 0
       ? `const explodeParameters = ${JSON.stringify(explodeParametersNames)};
 
       if (Array.isArray(value) && explodeParameters.includes(key)) {
         value.forEach((v) => {
-          normalizedParams.append(key, v === null ? 'null' : ${hasExplodedDateParams ? 'v instanceof Date ? v.toISOString() : ' : ''}String(v));
+          normalizedParams.append(key, ${stringifyItem(explodeParameters)});
         });
         return;
       }
@@ -413,7 +435,7 @@ const generateImplementation = (
   const delimitedArrayImplementation =
     delimitedParameters.length > 0
       ? `if (Array.isArray(value) && delimitedParameters.has(key)) {
-        delimitedEntries.push(encodeURIComponent(key) + '=' + value.map((v) => encodeURIComponent(v === null ? 'null' : ${hasDelimitedDateParams ? 'v instanceof Date ? v.toISOString() : ' : ''}String(v))).join(delimitedParameters.get(key)));
+        delimitedEntries.push(encodeURIComponent(key) + '=' + value.map((v) => encodeURIComponent(${stringifyItem(delimitedParameters)})).join(delimitedParameters.get(key)));
         return;
       }
         `
@@ -431,7 +453,7 @@ const generateImplementation = (
       if (typeof value === 'object' && value !== null && !Array.isArray(value) && deepObjectParameters.includes(key)) {
         Object.entries(value).forEach(([subKey, subValue]) => {
           if (subValue !== undefined) {
-            deepObjectEntries.push(encodeURIComponent(key) + '[' + encodeURIComponent(subKey) + ']=' + (subValue === null ? 'null' : encodeURIComponent(${hasDeepObjectDateParams ? 'subValue instanceof Date ? subValue.toISOString() : ' : ''}String(subValue))));
+            deepObjectEntries.push(encodeURIComponent(key) + '[' + encodeURIComponent(subKey) + ']=' + (subValue === null ? 'null' : encodeURIComponent(${deepObjectValue})));
           }
         });
         return;
@@ -439,21 +461,25 @@ const generateImplementation = (
         `
       : '';
 
+  const queryParameters = parameterObjects.filter(
+    (parameter) => parameter.in === 'query',
+  );
+  // Likewise for what `Array.isArray` leaves of a value that is an array.
+  const scalarDates = queryParameters.some(
+    (parameter) =>
+      isSchemaParameter(parameter) &&
+      getDateFormats(parameter.schema, context).size > 0,
+  )
+    ? getDates(queryParameters)
+    : { hasDates: false };
   const normalParamsImplementation = `if (value !== undefined) {
-        normalizedParams.append(key, Array.isArray(value) ? value.map(v => v === null ? 'null' : ${hasDateParams ? 'v instanceof Date ? v.toISOString() : ' : ''}String(v)).join(',') : value === null ? 'null' : ${hasDateParams ? 'value instanceof Date ? value.toISOString() : ' : ''}String(value))
+        normalizedParams.append(key, Array.isArray(value) ? value.map(v => ${stringifyItem(queryParameters)}).join(',') : value === null ? 'null' : ${getQueryValue('value', scalarDates)})
       }`;
 
-  // Build query params string
-  const formObjectParameters = getFormObjectParameters(
-    queryParams,
-    parameterObjects,
-    context,
-    operationName,
-  );
   const { useBigInt } = context.output.override;
   const formObjectImplementation =
     formObjectParameters.length > 0
-      ? getFormObjectQueryImplementation(useBigInt)
+      ? getFormObjectQueryImplementation(useBigInt, isDayProperty)
       : '';
 
   const jsonParameterNames = getJsonParameters(parameterObjects).map(
@@ -476,7 +502,7 @@ const generateImplementation = (
     ? `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const normalizedParams = new URLSearchParams();
 ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n    const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '    const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '    ')}
     Object.entries(${paramsEncoding ? 'encodedParams' : 'params || {}'}).forEach(([key, value]) => {
-      ${jsonImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${deepObjectImplementation}${formObjectImplementation}
+      ${getDateOnlyPropertiesDeclaration(dateOnlyProperties, '')}${jsonImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${deepObjectImplementation}${formObjectImplementation}
       ${
         // When every parameter is declared as an exploded array, scalar values
         // are a type error at the call site (orval generates array-only types),

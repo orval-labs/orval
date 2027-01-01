@@ -1913,4 +1913,42 @@ export default defineConfig({
       target: '../specifications/schemas-named-like-globals.yaml',
     },
   },
+  dateParameters: {
+    output: {
+      target: '../generated/fetch/date-parameters/endpoints.ts',
+      schemas: '../generated/fetch/date-parameters/model',
+      client: 'fetch',
+      override: { useDates: true },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/date-parameters.yaml' },
+  },
+  dateParametersShared: {
+    output: {
+      target: '../generated/fetch/date-parameters-shared/endpoints.ts',
+      schemas: '../generated/fetch/date-parameters-shared/model',
+      client: 'fetch',
+      override: {
+        useDates: true,
+        fetch: { runtimeImplementationStyle: 'shared' },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/date-parameters.yaml' },
+  },
+  dateParametersFormatType: {
+    output: {
+      target: '../generated/fetch/date-parameters-format-type/endpoints.ts',
+      schemas: '../generated/fetch/date-parameters-format-type/model',
+      client: 'fetch',
+      override: {
+        formatType: { date: { type: 'Date' }, 'date-time': { type: 'Date' } },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/date-parameters.yaml' },
+  },
 });

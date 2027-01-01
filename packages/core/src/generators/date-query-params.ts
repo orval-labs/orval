@@ -1,10 +1,17 @@
-import { getFormatTypeConfig } from '../getters';
-import { isSchemaParameter } from '../getters/query-param-serialization';
+import { getFormatTypeConfig, isDateFormatType } from '../getters';
+import {
+  getObjectProperties,
+  getQueryValue,
+  isDateTimeSchema,
+  isSchemaParameter,
+} from '../getters/query-param-serialization';
 import { resolveRef } from '../resolvers/ref';
 import type {
   ContextSpec,
   GetterParameters,
   GetterQueryParam,
+  OpenApiParameterObject,
+  OpenApiParameterWithSchemaObject,
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '../types';
@@ -25,6 +32,41 @@ export function canHoldArray(
     (!!(schema.allOf ?? schema.oneOf ?? schema.anyOf) ||
       [schema.type].flat().includes('array'))
   );
+}
+
+/**
+ * Whether the schema, or a member of its composition, is an array that can have
+ * `Date` items.
+ */
+export function holdsDateArray(
+  root: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+): boolean {
+  if (getStandardSchemaLibrary(context.output)) return false;
+  const seen = new Set<OpenApiSchemaObject | OpenApiReferenceObject>();
+  const visit = (
+    member: OpenApiSchemaObject | OpenApiReferenceObject,
+  ): boolean => {
+    if (seen.has(member)) return false;
+    seen.add(member);
+    const schema = isInlineSchema(member)
+      ? member
+      : resolveRef<OpenApiSchemaObject>(member, context).schema;
+    if (typeof schema === 'boolean') return false;
+    const { items, prefixItems } = schema;
+    return (
+      ([schema.type].flat().includes('array') &&
+        getDateFormats(
+          { type: 'array', items, prefixItems } as OpenApiSchemaObject,
+          context,
+          { items: true },
+        ).size > 0) ||
+      [schema.allOf, schema.oneOf, schema.anyOf].some((members) =>
+        members?.some(visit),
+      )
+    );
+  };
+  return visit(root);
 }
 
 /**
@@ -55,6 +97,75 @@ export function getDateOnlyQueryParams(
         isArray: !isDate || canHoldArray(parameter.schema, context),
       },
     ];
+  });
+}
+
+/**
+ * Per `deepObject` and `form` object parameter, the
+ * properties whose every `Date` has `format: date`. A `date` with its own
+ * `encode` is left out.
+ */
+export function getDateOnlyQueryProperties(
+  parameters: OpenApiParameterObject[],
+  formObjectParameters: { key: string }[],
+  context: ContextSpec,
+): [parameter: string, properties: string[]][] {
+  if (
+    getStandardSchemaLibrary(context.output) ||
+    getFormatTypeConfig('date', context.output.override)?.encode
+  ) {
+    return [];
+  }
+
+  return parameters.flatMap((parameter): [string, string[]][] => {
+    if (
+      parameter.in !== 'query' ||
+      !isSchemaParameter(parameter) ||
+      (parameter.style !== 'deepObject' &&
+        !formObjectParameters.some(({ key }) => key === parameter.name))
+    ) {
+      return [];
+    }
+    // Members of a composition can declare a property with different formats.
+    const formatsByProperty = new Map<string, Set<string>>();
+    for (const [name, schema] of getObjectProperties(
+      parameter.schema,
+      context,
+    )) {
+      formatsByProperty.set(
+        name,
+        new Set([
+          ...(formatsByProperty.get(name) ?? []),
+          ...getDateFormats(schema, context, { items: true }),
+        ]),
+      );
+    }
+    const properties = [...formatsByProperty]
+      .filter(([, formats]) => formats.size === 1 && formats.has('date'))
+      .map(([name]) => name);
+    return properties.length > 0 ? [[parameter.name, properties]] : [];
+  });
+}
+
+/**
+ * The generated expression that stringifies `subValue`, a property of one of
+ * the `deepObject` parameters. `isDay` is as in {@link getQueryValue}.
+ */
+export function getDeepObjectQueryValue(
+  parameters: OpenApiParameterWithSchemaObject[],
+  isDay: string | undefined,
+  context: ContextSpec,
+): string {
+  const schemas = parameters.flatMap(({ schema }) =>
+    getObjectProperties(schema, context).map(([, property]) => property),
+  );
+  return getQueryValue('subValue', {
+    hasDates:
+      !getStandardSchemaLibrary(context.output) &&
+      isDateFormatType('date-time', context.output.override) &&
+      schemas.some((schema) => isDateTimeSchema(schema, context)),
+    hasDateArrays: schemas.some((schema) => holdsDateArray(schema, context)),
+    isDay,
   });
 }
 

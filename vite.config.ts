@@ -86,8 +86,10 @@ export default defineConfig({
     overrides: [
       {
         // Objects of `content` params are sent as JSON before the `String(value)`
-        // fallback, which the key check does not tell the type checker.
+        // fallback, which the key check does not tell the type checker. The
+        // same goes for `form` objects.
         files: [
+          'tests/generated/*/date-parameters*/**',
           'tests/generated/mcp/content-query-params-and-raw-bodies/**',
           'tests/generated/solid-start/json-query-params/**',
         ],

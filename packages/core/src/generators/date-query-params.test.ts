@@ -8,6 +8,7 @@ import {
   getAxiosParamsMembers,
   getAxiosParamsProperty,
   getDateOnlyQueryParams,
+  getDateOnlyQueryProperties,
 } from './date-query-params';
 
 type ContextOptions = Parameters<typeof createTestContextSpec>[0];
@@ -149,5 +150,69 @@ describe('getAxiosParamsMembers', () => {
     expect(evaluate(property, { since: day })).toEqual({
       params: { since: '2024-05-06' },
     });
+  });
+});
+
+describe('getDateOnlyQueryProperties', () => {
+  const getProperties = (
+    schema: OpenApiSchemaObject,
+    {
+      style = 'deepObject',
+      options = { override: { useDates: true } },
+    }: { style?: string; options?: ContextOptions } = {},
+  ) =>
+    getDateOnlyQueryProperties(
+      [{ name: 'filter', in: 'query', style, schema }],
+      style === 'form' ? [{ key: 'filter' }] : [],
+      createTestContextSpec(options),
+    );
+  const object = (
+    properties: Record<string, OpenApiSchemaObject>,
+  ): OpenApiSchemaObject => ({ type: 'object', properties });
+  const range = object({
+    from: date,
+    days: { type: 'array', items: date },
+    at: dateTime,
+    name: { type: 'string' },
+  });
+
+  it.each(['deepObject', 'form'])(
+    'finds the date-only properties of a %s parameter',
+    (style) => {
+      expect(getProperties(range, { style })).toEqual([
+        ['filter', ['from', 'days']],
+      ]);
+    },
+  );
+
+  it.each(['allOf', 'oneOf', 'anyOf'])('looks inside %s', (keyword) => {
+    expect(getProperties({ [keyword]: [range] })).toEqual([
+      ['filter', ['from', 'days']],
+    ]);
+  });
+
+  it('leaves out a property that another member declares as a date-time', () => {
+    expect(
+      getProperties({
+        oneOf: [object({ on: date }), object({ on: dateTime })],
+      }),
+    ).toEqual([]);
+  });
+
+  it('follows a `formatType` of Date and leaves one with `encode` alone', () => {
+    expect(
+      getProperties(range, {
+        options: { override: { formatType: { date: { type: 'Date' } } } },
+      }),
+    ).toEqual([['filter', ['from', 'days']]]);
+    expect(
+      getProperties(range, {
+        options: {
+          override: {
+            formatType: { date: { type: 'Date', encode: 'toDay' } },
+          },
+        },
+      }),
+    ).toEqual([]);
   });
 });

@@ -5679,13 +5679,13 @@ export function handleDates(body: any) {
 }
 ```
 
-> If using `fetch` client with `useDates: true`, query and path parameters of type Date are stringified using `toISOString()`. A `format: date` path parameter is sent as `YYYY-MM-DD`, the UTC calendar day. So is a `format: date` query parameter, and each item of an exploded array of them, with the default [`runtimeImplementationStyle: 'inline'`](#runtimeimplementationstyle). With `'shared'`, these query values are sent as the full instant. A date property of a `style: form` object parameter is sent as the full instant with both styles. For a `style: form` array with `explode: false` and no `arrayFormat`, both styles convert the dates to strings without ISO formatting.
+> If using `fetch` client with `useDates: true`, query and path parameters of type Date are stringified using `toISOString()`. A `format: date` path parameter is sent as `YYYY-MM-DD`, the UTC calendar day. So is a `format: date` query parameter, each item of an array of them, and each such property of a `style: form` or `style: deepObject` object parameter. The `mcp` and `solid-start` clients send query parameters in the same way.
 >
 > With `headers: true`, the `fetch`, `axios` and `axios-functions` clients, and the clients with `httpClient: 'fetch'`, `'ky'` or `'axios'`, send a `format: date` header parameter, and each item of an array of them, as `YYYY-MM-DD`, and a `format: date-time` one as the full instant. A custom mutator for Axios receives these values as strings.
 >
 > All other clients that build requests send Date path parameters in the same way, also through a custom mutator.
 >
-> The `axios` and `axios-functions` clients, and the TanStack Query, `swr` and `pinia-colada` clients with `httpClient: 'axios'`, send a `format: date` query parameter, and each item of an array of them, as `YYYY-MM-DD`. A custom mutator or `paramsSerializer` receives these values as strings. Dates in `options.params` and in object parameters are left to Axios, which sends the full instant. The `angular`, `angular-query` and `solid-start` clients send `format: date` query parameters as the full instant.
+> The `axios` and `axios-functions` clients, and the TanStack Query, `swr` and `pinia-colada` clients with `httpClient: 'axios'`, send a `format: date` query parameter, and each item of an array of them, as `YYYY-MM-DD`. A custom mutator or `paramsSerializer` receives these values as strings. Dates in `options.params` and in object parameters are left to Axios, which sends the full instant. The `angular` and `angular-query` clients send `format: date` query parameters as the full instant.
 
 In a JSON request body, `JSON.stringify` calls `Date.toJSON()`, so a `format: date` property is sent as the full instant (`2024-01-15T00:00:00.000Z`). `useDates` alone generates no date serializer for JSON bodies. Set [`useDatesTransform`](#usedatestransform) to send `format: date` properties as `YYYY-MM-DD`.
 
@@ -5843,8 +5843,9 @@ also generates no serializer, since the two shapes can't be walked together on
 the request side — the same conflict with a map-valued `additionalProperties` in
 place of `properties` drops both the serializer and the deserializer. The
 transform does not change query and path parameters, which the `fetch` client
-formats as described under `override.useDates`, and the `mcp` client is not
-transformed.
+formats as described under `override.useDates`. The `mcp` client converts
+request bodies only, because its handlers forward a response to the model as
+JSON.
 
 Wired clients:
 
@@ -5852,6 +5853,7 @@ Wired clients:
   and `solid-query` with `httpClient: 'axios'`;
 - `client: 'fetch'`, plus `react-query`, `vue-query`, `svelte-query`,
   `solid-query`, `swr` and `pinia-colada` under `httpClient: 'fetch'`;
+- `client: 'mcp'`, for request bodies;
 - `client: 'angular'`, both its `HttpClient` services and its `httpResource`
   helpers;
 - `client: 'angular-query'` with `httpClient: 'angular'`.
