@@ -1289,6 +1289,12 @@ const omitsNestedDefault = (
   );
 };
 
+// Whether a string is validated as a `Blob`.
+const isBinarySchema = (schema: OpenApiNonBooleanSchemaObject): boolean =>
+  schema.format === 'binary' ||
+  (isOctetStreamContentType(schema.contentMediaType) &&
+    !schema.contentEncoding);
+
 // Whether a default can belong to a union member, going by its type and, for an
 // object, by the member's required keys and enum properties.
 const canBeUnionMember = (
@@ -1639,8 +1645,8 @@ const formatModelDefault = (
   context: ContextSpec,
   renamesKeys = false,
   isOpen = false,
-  // Also count the numbers that the model types as a `bigint`.
-  countsBigInts = false,
+  // Also count what the model types as a `bigint` or a `Blob`.
+  countsEncoded = false,
 ): { literal: string; isChanged: boolean; hasTuple: boolean } => {
   let changes = 0;
   let hasTuple = false;
@@ -1680,7 +1686,7 @@ const formatModelDefault = (
     }
     // Zod tries every member that fits, so any of them can decode the value.
     if (
-      countsBigInts &&
+      countsEncoded &&
       matchedMembers &&
       matchedMembers.length > 1 &&
       (isObject(value) || Array.isArray(value))
@@ -1693,10 +1699,11 @@ const formatModelDefault = (
         changes += 1;
         return `new Date(${JSON.stringify(value)})`;
       }
+      if (countsEncoded && schema && isBinarySchema(schema)) changes += 1;
       return `${JSON.stringify(value)} as const`;
     }
     if (isNumber(value)) {
-      if (countsBigInts && canBeBigInt(node, context)) {
+      if (countsEncoded && canBeBigInt(node, context)) {
         changes += 1;
       }
       return `${value} as const`;
@@ -1754,8 +1761,8 @@ const formatModelDefault = (
   return { literal, isChanged: changes > 0, hasTuple };
 };
 
-// Whether a default holds date strings or `bigint`s that the schema itself
-// decodes.
+// Whether a default holds date strings, `bigint`s or binary strings that the
+// schema itself decodes.
 const hasEncodedValue = (
   defaultValue: unknown,
   defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,

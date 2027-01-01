@@ -1448,6 +1448,37 @@ export const NodeSchema = models;
     expect(check([`${name}/tool-schemas.zod.ts`], zod)).toEqual([]);
   });
 
+  it.each<[string, OutputOptions['override']]>([
+    ['classic', { zod: { version: 4 } }],
+    ['mini', { zod: { version: 4, variant: 'mini' } }],
+  ])(
+    'compiles a recursive default with a binary string in Zod 4 %s',
+    async (variant, override) => {
+      const name = `binary-default-${variant}`;
+      await generateServer(
+        name,
+        { override, schemas: `./${name}/models` },
+        {
+          ...spec,
+          paths: { '/tree': operation('saveTree', ref('Tree')) },
+          components: {
+            schemas: {
+              Tree: {
+                type: 'object',
+                properties: {
+                  file: { type: 'string', format: 'binary' },
+                  child: { ...ref('Tree'), default: { file: 'AQ==' } },
+                },
+              },
+            },
+          },
+        },
+      );
+
+      expect(check([`${name}/tool-schemas.zod.ts`])).toEqual([]);
+    },
+  );
+
   it('requires the keys of a union beside properties in strict Zod 3 input types', async () => {
     await generateServer('type-assertions-v3-strict', {
       override: {
