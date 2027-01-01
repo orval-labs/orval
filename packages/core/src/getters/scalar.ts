@@ -382,6 +382,9 @@ export interface GlobalTypeNames {
   file: string;
   promise: string;
   record: string;
+  response: string;
+  array: string;
+  partial: string;
 }
 
 // Keyed by spec, then by the component naming overrides, since one spec can be
@@ -456,6 +459,9 @@ export function getGlobalTypeNames(
     file: qualify('File'),
     promise: qualify('Promise'),
     record: qualify('Record'),
+    response: qualify('Response'),
+    array: qualify('Array'),
+    partial: qualify('Partial'),
   };
   specCache.set(overrides, names);
   return names;
@@ -473,10 +479,14 @@ export function qualifyTemplate(
   template: string,
   context: GlobalTypeContext,
 ): string {
-  const { promise, record } = getGlobalTypeNames(context);
+  const { promise, record, response, array, partial } =
+    getGlobalTypeNames(context);
   return template
     .replaceAll(/(?<![\w$.])Promise(?=<|\.\w)/g, promise)
-    .replaceAll(/(?<![\w$.])Record(?=<)/g, record);
+    .replaceAll(/(?<![\w$.])Record(?=<)/g, record)
+    .replaceAll(/(?<![\w$.])Response(?![\w$])/g, response)
+    .replaceAll(/(?<![\w$.])Array(?=<|\.\w)/g, array)
+    .replaceAll(/(?<![\w$.])Partial(?=<)/g, partial);
 }
 
 interface GetScalarOptions {

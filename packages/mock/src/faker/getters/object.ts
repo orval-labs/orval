@@ -2,6 +2,7 @@ import {
   compareNatural,
   type ContextSpec,
   type GeneratorImport,
+  getGlobalTypeNames,
   getKey,
   getRefInfo,
   isClosedEmptyObjectSchema,
@@ -615,7 +616,7 @@ export function getMockObject({
       const min = minProperties ?? Math.min(1, maxProperties ?? 1);
       const max = maxProperties ?? Math.max(1, minProperties ?? 1);
       // Spread into an object literal, so an allOf member can spread it too.
-      objectValue = `{...Object.fromEntries(Array.from({ length: faker.number.int({min: ${min}, max: ${max}}) }, (_, i) => [\`\${${DEFAULT_OBJECT_KEY_MOCK}}\${i}\`, ${resolvedValue.value}]))}`;
+      objectValue = `{...Object.fromEntries(${getGlobalTypeNames(context).array}.from({ length: faker.number.int({min: ${min}, max: ${max}}) }, (_, i) => [\`\${${DEFAULT_OBJECT_KEY_MOCK}}\${i}\`, ${resolvedValue.value}]))}`;
     }
     const { value: finalValue, nullWrapped } = wrapRootNullableObjectValue(
       objectValue,

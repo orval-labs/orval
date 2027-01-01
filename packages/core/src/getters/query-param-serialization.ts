@@ -390,7 +390,14 @@ export const getQueryValue = (
     hasDates,
     hasDateArrays,
     isDay,
-  }: { hasDates: boolean; hasDateArrays?: boolean; isDay?: string },
+    arrayName = 'Array',
+  }: {
+    hasDates: boolean;
+    hasDateArrays?: boolean;
+    isDay?: string;
+    /** See `getGlobalTypeNames`. */
+    arrayName?: string;
+  },
 ) =>
   [
     // First, because TypeScript rejects `instanceof` on what `Array.isArray`
@@ -399,7 +406,7 @@ export const getQueryValue = (
       ? `${name} instanceof Date ? ${getDateQueryValue(name, isDay)} : `
       : '',
     hasDateArrays
-      ? `Array.isArray(${name}) ? ${name}.map((v: unknown) => v instanceof Date ? ${getDateQueryValue('v', isDay)} : v).join(',') : `
+      ? `${arrayName}.isArray(${name}) ? ${name}.map((v: unknown) => v instanceof Date ? ${getDateQueryValue('v', isDay)} : v).join(',') : `
       : '',
     `String(${name})`,
   ].join('');
@@ -417,15 +424,17 @@ export const getQueryValue = (
  *
  * @param isDay The generated condition for sending the dates of the property
  * `subKey` as `YYYY-MM-DD`.
+ * @param arrayName See `getGlobalTypeNames`.
  */
 export const getFormObjectQueryImplementation = (
   useBigInt?: boolean,
   isDay?: string,
+  arrayName = 'Array',
 ) =>
-  `if (typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date) && formObjectParameters.has(key)) {
+  `if (typeof value === 'object' && value !== null && !${arrayName}.isArray(value) && !(value instanceof Date) && formObjectParameters.has(key)) {
       const commaParts: string[] = [];
       Object.entries(value).forEach(([subKey, subValue]) => {
-        const items = (Array.isArray(subValue) ? subValue : [subValue])
+        const items = (${arrayName}.isArray(subValue) ? subValue : [subValue])
           .filter((v) => v !== undefined)
           .map((v: unknown) => v === null ? 'null' : v instanceof Date ? ${getDateQueryValue('v', isDay)} : typeof v === 'object' ? JSON.stringify(v${getJsonReplacerArgument(useBigInt)}) : String(v));
         if (formObjectParameters.get(key) === 'flatten') {

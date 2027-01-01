@@ -241,6 +241,7 @@ export const createAngularAdapter = ({
       hasInvalidation,
       useRuntimeFetcher,
       acceptType,
+      partialTypeName,
     }): string {
       const definition = getQueryOptionsDefinition({
         operationName,
@@ -254,6 +255,7 @@ export const createAngularAdapter = ({
         pageParamType,
         isReturnType: false,
         initialData,
+        partialTypeName,
       });
 
       // For Angular inject* functions (not the *Options factories), allow options

@@ -1,6 +1,7 @@
 import {
   type ContextSpec,
   type GeneratorImport,
+  getGlobalTypeNames,
   getOperationTagKey,
   getRefInfo,
   isFunction,
@@ -378,7 +379,7 @@ export function extractArrayItemMock({
       mockOptions,
       {
         isOverridable: true,
-        overrideType: `Partial<${typeName}>`,
+        overrideType: `${getGlobalTypeNames(context).partial}<${typeName}>`,
       },
     );
     const spreadPrefix = mapValue.startsWith('...') ? '' : '...';

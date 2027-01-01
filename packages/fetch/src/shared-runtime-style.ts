@@ -485,7 +485,7 @@ const getResponseTypes = (
         (isEventStream
           ? sseBareResultType
           : getNdJsonMode(response)
-            ? getNdJsonBareType({ response, mutator })
+            ? getNdJsonBareType({ response, mutator }, context)
             : response.definition.success),
     };
   }

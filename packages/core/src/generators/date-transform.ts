@@ -2839,13 +2839,14 @@ const buildUnionStatements = ({
     cyclicRefs,
   });
   const objects = { anyOf: split.objects };
+  const { array: arrayName } = getGlobalTypeNames(context);
   return mergeResults([
     guard(
-      `Array.isArray(${accessor})`,
+      `${arrayName}.isArray(${accessor})`,
       buildStatements({ ...params, schema: split.array, writeAccessor }),
     ),
     guard(
-      `!Array.isArray(${accessor})`,
+      `!${arrayName}.isArray(${accessor})`,
       buildUndiscriminatedUnionStatements({ ...params, schema: objects }),
       mode.objectPrelude(accessor, objects, context, writeAccessor),
     ),

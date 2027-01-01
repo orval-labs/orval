@@ -47,7 +47,7 @@ export function collectSplitMockTypeImports(
 
   for (const impl of implementations) {
     for (const match of impl.matchAll(
-      /export const get\w+Mock = \(\s*overrideResponse: Partial<(\w+)[^)]*\):\s*(\w+)\s*=>/g,
+      /export const get\w+Mock = \(\s*overrideResponse: (?:globalThis\.)?Partial<(\w+)[^)]*\):\s*(\w+)\s*=>/g,
     )) {
       addType(match[1]);
       addType(match[2]);

@@ -8,6 +8,7 @@ import {
   type GeneratorOptions,
   type GeneratorSchema,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   type GlobalMockOptions,
   hasSchemaDefinition,
   isBrandablePrimitiveSchema,
@@ -184,7 +185,7 @@ export function generateFakerForSchemas(
       mockOptions,
       {
         isOverridable,
-        overrideType: `Partial<${typeName}>`,
+        overrideType: `${getGlobalTypeNames(context).partial}<${typeName}>`,
       },
     );
     const factory = formatMockFactoryDeclaration(
