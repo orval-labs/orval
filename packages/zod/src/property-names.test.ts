@@ -204,6 +204,60 @@ describe.each(TARGETS)('propertyNames record key schema ($name)', (target) => {
 
     expect(validator.safeParse({ foo_bar: 'a' }).success).toBe(false);
   });
+
+  it('does not check a key that only a default adds in a renamed allOf', () => {
+    const { validator } = render(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: { foo_bar: { type: 'string', default: 'a' } },
+          },
+          {
+            type: 'object',
+            additionalProperties: true,
+            propertyNames: { pattern: '^[a-zA-Z]+$' },
+          },
+        ],
+      },
+      target,
+      'error',
+      { properties: NamingConvention.CAMEL_CASE },
+    );
+
+    const result = validator.safeParse({});
+    expect(result).toMatchObject({ success: true, data: { fooBar: 'a' } });
+    expect(result.data).not.toHaveProperty('foo_bar');
+    expect(validator.safeParse({ foo_bar: 'b' }).success).toBe(false);
+  });
+
+  it('still rejects undeclared keys when a renamed allOf is closed', () => {
+    const { validator } = render(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: { foo_bar: { type: 'string' } },
+            additionalProperties: false,
+          },
+          {
+            type: 'object',
+            additionalProperties: true,
+            propertyNames: { pattern: '^[a-z_]+$' },
+          },
+        ],
+      },
+      target,
+      'warn',
+      { properties: NamingConvention.CAMEL_CASE },
+    );
+
+    expect(validator.safeParse({ foo_bar: 'a' })).toMatchObject({
+      success: true,
+      data: { fooBar: 'a' },
+    });
+    expect(validator.safeParse({ foo_bar: 'a', extra: 1 }).success).toBe(false);
+  });
 });
 
 describe('propertyNames unsupported reporting (#5203)', () => {

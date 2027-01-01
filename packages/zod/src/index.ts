@@ -4726,10 +4726,30 @@ const getConstrainedKeySchema = ({
     : undefined;
 };
 
-// The refinement that checks every wire key of a merged object against the key
-// schema of an absorbed record. It has to run before the keys are renamed.
-const renderKeyCheck = (keyExpr: string): string =>
-  `(value) => Object.keys(value).every((key) => ${keyExpr}.safeParse(key).success), { message: 'Invalid key in record' }`;
+// A record that checks the wire keys of a merged object and outputs `{}`, to
+// intersect with that object. It parses the raw input, so a key that a default
+// adds is not checked, and its output brings no wire key back. Zod 4 drops the
+// unrecognized keys that only one side of an intersection reports, so for a
+// closed object the record rejects undeclared keys as well.
+const renderKeyCheck = (
+  keyExpr: string,
+  variant: ZodVariantOption,
+  closedKeys: string[] | undefined,
+): string => {
+  const isDeclared =
+    closedKeys && `(key) => ${JSON.stringify(closedKeys)}.includes(key)`;
+  if (variant === 'mini') {
+    const key = isDeclared
+      ? `${keyExpr}.check(${zodMiniCall('refine', isDeclared)})`
+      : keyExpr;
+    return zodMiniCall(
+      'pipe',
+      `${zodMiniCall('record', `${key}, ${zodMiniCall('unknown')}`)}, ${zodMiniCall('transform', '() => ({})')}`,
+    );
+  }
+  const key = isDeclared ? `${keyExpr}.refine(${isDeclared})` : keyExpr;
+  return `zod.record(${key}, zod.unknown()).transform(() => ({}))`;
+};
 
 const isAllowedOpenPartTail = (rest: [string, unknown][]): boolean =>
   rest.every(
@@ -6555,10 +6575,13 @@ ${Object.entries(objectArgs)
       }
       for (const keySchema of keySchemas) {
         appendConsts(keySchema.consts);
-        const key = renderMiniDefinition(keySchema, fieldPath);
+        const key = renderMiniDefinition(keySchema, fieldPath).expr;
         rendered = {
-          ...rendered,
-          expr: `${rendered.expr}.check(${zodMiniCall('refine', renderKeyCheck(key.expr))})`,
+          kind: 'intersection',
+          expr: zodMiniCall(
+            'intersection',
+            `${rendered.expr}, ${renderKeyCheck(key, variant, additional ? undefined : Object.keys(mergedProperties))}`,
+          ),
         };
       }
       rendered = renameMiniKeys(
@@ -7172,7 +7195,11 @@ ${Object.entries(mergedProperties)
     for (const keySchema of keySchemas) {
       appendConsts(keySchema.consts);
       const key = parsePropertyChain(keySchema.functions, fieldPath);
-      objectString += `.refine(${renderKeyCheck(`${key.startsWith('.') ? 'zod' : ''}${key}`)})`;
+      objectString += `.and(${renderKeyCheck(
+        `${key.startsWith('.') ? 'zod' : ''}${key}`,
+        variant,
+        additional ? undefined : Object.keys(mergedProperties),
+      )})`;
     }
     const renames = mergePropertyRenames(parts, Object.keys(mergedProperties));
     if (renames.length > 0) {
