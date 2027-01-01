@@ -140,7 +140,8 @@ export const getKeyParameter = (
  * A name that is neither the key in `query: value` nor read from an object, as
  * in `page.query`. A spread reads the name after its dots.
  */
-const LOCAL_NAME = /(?<![\w$]|(?<!\.)\.)[\w$]+(?![\w$:])/g;
+const LOCAL_NAME =
+  /(?<![\p{ID_Continue}$]|(?<!\.)\.)[\p{ID_Continue}$]+(?![\p{ID_Continue}$:])/gu;
 
 /** Declares the local names that `code` reads next to the object itself. */
 export const getArgumentBindings = (

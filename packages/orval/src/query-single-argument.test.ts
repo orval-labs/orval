@@ -580,6 +580,43 @@ describe.each(['inline', 'shared'] as const)(
       expect(diagnose(`import './client';`)).toEqual([]);
     });
 
+    it('declares a local name that is not in ASCII', async () => {
+      await writeFile(
+        path.join(workspace, 'keys.ts'),
+        'export const petKey = (names: object) => [names];',
+      );
+      await generate({
+        query: {
+          useQuery: true,
+          queryKey: { path: './keys.ts', name: 'petKey' },
+        },
+        // The body is named after the operation.
+        target: {
+          ...spec,
+          paths: {
+            '/search': {
+              post: {
+                operationId: 'größe',
+                requestBody: {
+                  required: true,
+                  content: {
+                    'application/json': {
+                      schema: {
+                        type: 'object',
+                        properties: { text: { type: 'string' } },
+                      },
+                    },
+                  },
+                },
+                responses,
+              },
+            },
+          },
+        } as unknown as OpenApiDocument,
+      });
+      expect(diagnose(`import './client';`)).toEqual([]);
+    });
+
     it('calls the keys of the files of other tags', async () => {
       const paths = structuredClone(spec.paths) as Record<
         string,
