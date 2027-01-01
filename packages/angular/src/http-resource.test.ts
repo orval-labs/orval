@@ -8416,6 +8416,47 @@ describe('useDatesTransform', () => {
     expect(header).toContain('deserializeReadPetResponse');
   });
 
+  // Media type names are case-insensitive, so a schema-less
+  // `Application/JSON` sibling still suppresses conversion (#5053).
+  it('leaves out a deserializer beside a schema-less Application/JSON sibling', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = { schemas };
+    const verb = datedVerb({
+      operationId: 'readPet',
+      operationName: 'readPet',
+      typeName: 'readPet',
+      route: '/pet',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Pet' },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+          '201': {
+            description: 'created',
+            content: { 'Application/JSON': {} },
+          },
+        },
+        operationName: 'readPet',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { clientImplementation } = await generateFile([verb], output);
+
+    expect(clientImplementation).not.toContain('deserializeReadPetResponse');
+    expect(clientImplementation).not.toContain('new Date(data.bornAt)');
+  });
+
   // The schema is named only by the referenced response, so its value
   // import has to come from the JSON branch, not the alias (#5053).
   it.each([

@@ -10,6 +10,7 @@ import {
   isFormDataContentType,
   isFormUrlEncodedContentType,
   isOctetStreamContentType,
+  isSameMediaType,
   isStreamingContentType,
   isTextContentType,
   type MediaTypeKind,
@@ -60,6 +61,40 @@ describe('getMediaTypeKind', () => {
     ['other', '*/*'],
   ])('reads %s from "%s"', (kind, contentType) => {
     expect(getMediaTypeKind(contentType)).toBe(kind);
+  });
+});
+
+describe('isSameMediaType', () => {
+  it('matches type/subtype case-insensitively', () => {
+    expect(isSameMediaType('Application/JSON', 'application/json')).toBe(true);
+    expect(
+      isSameMediaType(
+        'Application/JSON; charset=utf-8',
+        'application/json; charset=utf-8',
+      ),
+    ).toBe(true);
+  });
+
+  it('matches parameter names case-insensitively, in any order', () => {
+    expect(
+      isSameMediaType(
+        'Application/JSON; Charset = utf-8; profile=Foo',
+        'application/json; profile=Foo; charset=utf-8',
+      ),
+    ).toBe(true);
+    expect(isSameMediaType('application/json;', 'application/json')).toBe(true);
+  });
+
+  it('keeps parameter case', () => {
+    expect(
+      isSameMediaType(
+        'application/json; profile=Foo',
+        'application/json; profile=foo',
+      ),
+    ).toBe(false);
+    expect(
+      isSameMediaType('application/json', 'application/problem+json'),
+    ).toBe(false);
   });
 });
 

@@ -25,6 +25,33 @@ export const getBaseMediaType = (contentType: string): string =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
 /**
+ * Whether two media types are the same: the type/subtype name is
+ * case-insensitive (RFC 9110 §8.3.1), so `Application/JSON` matches
+ * `application/json`, but parameter values keep their case.
+ */
+export const isSameMediaType = (a: string, b: string): boolean => {
+  const normalize = (contentType: string) => {
+    const [base, ...parameters] = contentType.split(';');
+    // Parameter names are case-insensitive too and their order does
+    // not matter; values keep their case.
+    const normalized = parameters
+      .map((parameter) => parameter.trim())
+      .filter(Boolean)
+      .map((parameter) => {
+        const eq = parameter.indexOf('=');
+        return eq < 0
+          ? parameter.toLowerCase()
+          : `${parameter.slice(0, eq).trim().toLowerCase()}=${parameter
+              .slice(eq + 1)
+              .trim()}`;
+      })
+      .sort();
+    return [base.trim().toLowerCase(), ...normalized].join(';');
+  };
+  return normalize(a) === normalize(b);
+};
+
+/**
  * Determine if a content type is binary.
  * Only known binary types return true. Unknown types default to false (non-binary)
  * so that schema type information is preserved rather than being overridden with Blob.

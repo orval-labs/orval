@@ -9,6 +9,7 @@ import {
   getSuccessResponseType,
   getUniqueName,
   isBinaryResponseType,
+  isSameMediaType,
   isBodylessResponse,
   isTextContentType,
   jsStringLiteralEscape,
@@ -240,7 +241,9 @@ export const getJsonResponses = (
       ...group.response,
       hasUntypedJson: response.untypedJsonMediaTypes
         ? response.untypedJsonMediaTypes.some((contentType) =>
-            group.contentTypes.includes(contentType),
+            group.contentTypes.some((selected) =>
+              isSameMediaType(contentType, selected),
+            ),
           )
         : response.hasUntypedJson,
     },

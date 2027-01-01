@@ -294,11 +294,33 @@ const admitsTopLevelNull = (
     return false;
   };
 
+  // A recursive `oneOf`/`allOf` pair can flip answers every pass, so
+  // `outdated` never empties. The transition is deterministic, so a
+  // repeated state means it will never settle; answer from the cycle
+  // then, as the helper before memoization did, rather than hang
+  // (#5053).
+  const keyIds = new Map<unknown, number>();
+  const seenStates = new Map<string, boolean>();
   let admits: boolean;
   do {
     outdated.clear();
     visited = new Set();
     admits = visit(root);
+    if (outdated.size > 0) {
+      const state = [...known]
+        .map(([key, value]) => {
+          if (!keyIds.has(key)) keyIds.set(key, keyIds.size);
+          return `${keyIds.get(key)}:${value ? 1 : 0}`;
+        })
+        .join(',');
+      const cycleStart = [...seenStates.keys()].indexOf(state);
+      if (cycleStart >= 0) {
+        // Admit `null` only if some pass in the cycle did; a sibling
+        // that rejects it in every pass still wins.
+        return [...seenStates.values()].slice(cycleStart).some(Boolean);
+      }
+      seenStates.set(state, admits);
+    }
   } while (outdated.size > 0);
   return admits;
 };

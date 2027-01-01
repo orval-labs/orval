@@ -794,6 +794,71 @@ describe('getResponse', () => {
       expect(result.types.success[0]?.isNullable).toBe(true);
     });
 
+    // A recursive oneOf/allOf pair can alternate between passes; the
+    // traversal must stop and keep the answer the old helper gave (#5053).
+    it('terminates when nullability results alternate', () => {
+      const cyclic = createTestContextSpec({
+        target: 'spec',
+        spec: {
+          components: {
+            schemas: {
+              A: {
+                oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/B' }],
+                allOf: [
+                  {
+                    oneOf: [
+                      { type: 'null' },
+                      { $ref: '#/components/schemas/B' },
+                    ],
+                  },
+                ],
+              },
+              B: { allOf: [{ $ref: '#/components/schemas/A' }] },
+            },
+          },
+        },
+      });
+      const result = getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/A' },
+              },
+            },
+          },
+        },
+        operationName: 'readX',
+        context: cyclic,
+      });
+
+      expect(result.types.success[0]?.isNullable).toBe(true);
+
+      // A sibling rejecting `null` in every pass still wins.
+      const constrained = getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: {
+                  allOf: [
+                    { $ref: '#/components/schemas/A' },
+                    { type: 'string' },
+                  ],
+                },
+              },
+            },
+          },
+        },
+        operationName: 'readX',
+        context: cyclic,
+      });
+
+      expect(constrained.types.success[0]?.isNullable).toBeUndefined();
+    });
+
     it('does not admit null beside an allOf member excluding it', () => {
       expect(
         isNullable({

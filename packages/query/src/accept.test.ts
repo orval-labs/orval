@@ -1169,6 +1169,24 @@ describe('angular-query output for several media types (#4930)', () => {
       );
     });
 
+    // Media type names are case-insensitive, so a schema-less
+    // `Application/JSON` sibling still suppresses conversion (#5053).
+    it('leaves out a deserializer beside a schema-less Application/JSON sibling', async () => {
+      const implementation = await generate({
+        response: {
+          ...success(
+            { ...date('created'), contentType: 'application/json' },
+            'text/plain',
+          ),
+          hasUntypedJson: true,
+          untypedJsonMediaTypes: ['Application/JSON'],
+        },
+        override: { useDates: true, useDatesTransform: true },
+      });
+
+      expect(implementation).not.toContain('deserializeReportResponse');
+    });
+
     it('leaves out a deserializer when JSON has no dates', async () => {
       expect(
         await generateWithDates(['application/json', 'application/pdf']),
