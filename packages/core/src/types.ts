@@ -3325,6 +3325,8 @@ export interface GetterResponse {
   contentTypes: string[];
   /** A success response declares JSON without a schema, which `types` omits. */
   hasUntypedJson?: boolean;
+  /** The JSON media types declared without a schema, for media-scoped checks. */
+  untypedJsonMediaTypes?: string[];
   /**
    * Every success body is text that a client must not parse as JSON: a string,
    * XML, an event stream or ndjson. Other text with another schema, such as an

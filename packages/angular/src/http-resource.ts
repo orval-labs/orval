@@ -761,6 +761,13 @@ const getResourceDateHelpers = (
           ),
         },
         types: { ...response.types, success: successTypes },
+        // A schema-less JSON body suppresses only its own media type's
+        // deserializer, not a sibling branch's (#5053).
+        hasUntypedJson: response.untypedJsonMediaTypes
+          ? response.untypedJsonMediaTypes.some((contentType) =>
+              contentTypes.includes(contentType),
+            )
+          : response.hasUntypedJson,
         // Set when any media type is binary, which these are not.
         isBlob: false,
       },

@@ -153,67 +153,154 @@ const getMediaTypeSchema = (
   return mediaType.schema ?? undefined;
 };
 
+/** Schema keywords that do not constrain the instance. */
+const ANNOTATION_KEYS = new Set([
+  '$anchor',
+  '$comment',
+  '$schema',
+  '$defs',
+  '$id',
+  'default',
+  'deprecated',
+  'description',
+  'discriminator',
+  'example',
+  'examples',
+  'externalDocs',
+  'readOnly',
+  'summary',
+  'title',
+  'writeOnly',
+  'xml',
+]);
+
 /**
  * Whether a body schema admits a top-level `null`, following `$ref`s:
  * `isSchemaNullable` alone cannot see behind a reference, and a nullable
  * array item must not count (#5053).
  */
 const admitsTopLevelNull = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  root: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
   context: ContextSpec,
-  seen = new Set<string>(),
 ): boolean => {
-  if (schema === undefined) return false;
-  if (!isInlineSchema(schema)) {
-    if (seen.has(schema.$ref)) return false;
-    seen.add(schema.$ref);
-    // One step at a time for a local component, so an alias cycle
-    // (`A` -> `B` -> `A`) ends at `seen` instead of recursing inside
-    // `resolveRef` (#5053).
-    const local = /^#\/components\/schemas\/(.+)$/
-      .exec(schema.$ref)?.[1]
-      ?.replaceAll('~1', '/')
-      .replaceAll('~0', '~');
-    let decoded = local;
-    try {
-      decoded = local === undefined ? undefined : decodeURIComponent(local);
-    } catch {
-      // A malformed escape keeps the raw name; the lookup just misses.
+  if (root === undefined) return false;
+  // Each pass visits a schema once, however many paths lead to it; without
+  // this a diamond of `anyOf` refs is walked once per path. A schema in a
+  // cycle is read before its answer is known, so repeat when it changes,
+  // as in `getJsonKinds` in body.ts.
+  const known = new Map<unknown, boolean>();
+  const unfinished = new Set<unknown>();
+  const readUnfinished = new Set<unknown>();
+  const outdated = new Set<unknown>();
+  let visited = new Set<unknown>();
+  let unfinishedReads = 0;
+
+  const visit = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  ): boolean => {
+    if (schema === undefined) return false;
+    // A reference is keyed by its `$ref`, as it can be a new copy each time.
+    const key = isInlineSchema(schema) ? schema : schema.$ref;
+    const before = known.get(key) ?? false;
+    if (visited.has(key)) {
+      if (unfinished.has(key)) {
+        readUnfinished.add(key);
+        unfinishedReads++;
+      }
+      return before;
     }
-    const target =
-      decoded === undefined
-        ? undefined
-        : context.spec.components?.schemas?.[decoded];
-    return admitsTopLevelNull(
-      target ?? resolveRef<OpenApiSchemaObject>(schema, context).schema,
-      context,
-      seen,
-    );
-  }
-  if (isSchemaNullable(schema)) return true;
-  if (!isBooleanJsonSchema(schema) && schema.const === null) return true;
-  if (isBooleanJsonSchema(schema)) return false;
-  const variants = [
-    ...(Array.isArray(schema.oneOf) ? schema.oneOf : []),
-    ...(Array.isArray(schema.anyOf) ? schema.anyOf : []),
-  ];
-  if (
-    variants.some((variant) =>
-      admitsTopLevelNull(variant, context, new Set(seen)),
-    )
-  ) {
-    return true;
-  }
-  // An `allOf` admits `null` only when every branch does, and a sibling
-  // `type` or `enum` without `null` still rejects it.
-  const allOf = Array.isArray(schema.allOf) ? schema.allOf : [];
-  return (
-    allOf.length > 0 &&
-    (schema.type === undefined ||
-      [schema.type].flat().includes('null' as never)) &&
-    (!Array.isArray(schema.enum) || schema.enum.includes(null)) &&
-    allOf.every((branch) => admitsTopLevelNull(branch, context, new Set(seen)))
-  );
+    visited.add(key);
+    unfinished.add(key);
+    const admits = compute(schema);
+    unfinished.delete(key);
+    if (readUnfinished.delete(key) && admits !== before) outdated.add(key);
+    known.set(key, admits);
+    return admits;
+  };
+
+  const compute = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  ): boolean => {
+    if (!isInlineSchema(schema)) {
+      // One step at a time for a local component, so an alias cycle
+      // (`A` -> `B` -> `A`) ends at `visited` instead of recursing inside
+      // `resolveRef` (#5053).
+      const local = /^#\/components\/schemas\/(.+)$/
+        .exec(schema.$ref)?.[1]
+        ?.replaceAll('~1', '/')
+        .replaceAll('~0', '~');
+      let decoded = local;
+      try {
+        decoded = local === undefined ? undefined : decodeURIComponent(local);
+      } catch {
+        // A malformed escape keeps the raw name; the lookup just misses.
+      }
+      const target =
+        decoded === undefined
+          ? undefined
+          : context.spec.components?.schemas?.[decoded];
+      return visit(
+        target ?? resolveRef<OpenApiSchemaObject>(schema, context).schema,
+      );
+    }
+    if (isBooleanJsonSchema(schema)) return schema;
+    // Sibling constraints combine with the variants by AND, so a `type`,
+    // `enum` or `const` without `null` rejects it whatever a variant
+    // admits (#5053). OAS 3.0 `nullable: true` adds `null` back.
+    if ((schema as { nullable?: boolean }).nullable !== true) {
+      if (
+        schema.type !== undefined &&
+        ![schema.type].flat().includes('null' as never)
+      ) {
+        return false;
+      }
+      if (Array.isArray(schema.enum) && !schema.enum.includes(null)) {
+        return false;
+      }
+      if (schema.const !== undefined && schema.const !== null) return false;
+    }
+    const anyOf = Array.isArray(schema.anyOf) ? schema.anyOf : [];
+    const oneOf = Array.isArray(schema.oneOf) ? schema.oneOf : [];
+    const allOf = Array.isArray(schema.allOf) ? schema.allOf : [];
+    if (anyOf.length + oneOf.length + allOf.length > 0) {
+      // Composition keywords combine by AND, and `oneOf` admits `null`
+      // only when exactly one branch does. In a cycle that rule has no
+      // fixpoint (a branch flipping to `true` flips the count back), so
+      // a branch read before its answer is known falls back to `anyOf`.
+      const readsBefore = unfinishedReads;
+      const oneOfAdmits = oneOf.map((branch) => visit(branch));
+      const oneOfCyclic = unfinishedReads > readsBefore;
+      return (
+        (anyOf.length === 0 || anyOf.some((branch) => visit(branch))) &&
+        (oneOf.length === 0 ||
+          (oneOfCyclic
+            ? oneOfAdmits.some(Boolean)
+            : oneOfAdmits.filter(Boolean).length === 1)) &&
+        allOf.every((branch) => visit(branch))
+      );
+    }
+    if ((schema as { nullable?: boolean }).nullable === true) return true;
+    if (isSchemaNullable(schema)) return true;
+    if (schema.const === null) return true;
+    // An unconstrained schema (annotations only) admits `null` like any
+    // other value, so it does not block an `allOf` (#5053).
+    if (
+      Object.keys(schema).every(
+        (key) => ANNOTATION_KEYS.has(key) || key.startsWith('x-'),
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  let admits: boolean;
+  do {
+    outdated.clear();
+    visited = new Set();
+    admits = visit(root);
+  } while (outdated.size > 0);
+  return admits;
 };
 
 function getResReqContentTypes({

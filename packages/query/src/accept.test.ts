@@ -1149,6 +1149,26 @@ describe('angular-query output for several media types (#4930)', () => {
       expect(implementation).not.toContain('deserialize');
     });
 
+    // A schema-less JSON sibling in another media type must not suppress
+    // the selected branch's deserializer (#5053).
+    it('converts dates beside a schema-less problem+json sibling', async () => {
+      const implementation = await generate({
+        response: {
+          ...success(
+            { ...date('created'), contentType: 'application/json' },
+            'text/plain',
+          ),
+          hasUntypedJson: true,
+          untypedJsonMediaTypes: ['application/problem+json'],
+        },
+        override: { useDates: true, useDatesTransform: true },
+      });
+
+      expect(implementation).toContain(
+        'const deserializeReportResponse = (data: created): created =>',
+      );
+    });
+
     it('leaves out a deserializer when JSON has no dates', async () => {
       expect(
         await generateWithDates(['application/json', 'application/pdf']),

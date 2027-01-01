@@ -690,6 +690,117 @@ describe('getResponse', () => {
         expect(response.hasUntypedJson).toBeUndefined();
       },
     );
+
+    // A media-specific caller scopes the flag to its own branch (#5053).
+    it('records which JSON media types have no schema', () => {
+      const response = getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': { schema: { type: 'string' } },
+            },
+          },
+          '201': {
+            description: 'created',
+            content: { 'application/problem+json': {} },
+          },
+        },
+        operationName: 'readX',
+        context,
+      });
+
+      expect(response.untypedJsonMediaTypes).toEqual([
+        'application/problem+json',
+      ]);
+    });
+  });
+
+  describe('top-level null admission', () => {
+    const nullableRef = {
+      anyOf: [{ $ref: '#/components/schemas/Pet' }, { type: 'null' }],
+    } as const;
+    const isNullable = (schema: OpenApiSchemaObject) =>
+      getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: { 'application/json': { schema } },
+          },
+        },
+        operationName: 'readX',
+        context,
+      }).types.success[0]?.isNullable;
+
+    // A sibling `type` still rejects `null`, whatever a variant admits.
+    it('does not admit null beside a sibling object type', () => {
+      expect(
+        isNullable({ type: 'object', anyOf: [nullableRef] } as never),
+      ).toBeUndefined();
+    });
+
+    // An unconstrained `allOf` member admits `null` like any other value.
+    it.each<OpenApiSchemaObject>([{}, { title: 'anything' }])(
+      'admits null beside an unconstrained allOf member %j',
+      (member) => {
+        expect(isNullable({ allOf: [nullableRef, member] } as never)).toBe(
+          true,
+        );
+      },
+    );
+
+    // Composition keywords combine by AND; `oneOf` needs exactly one
+    // branch to admit `null`.
+    it.each<OpenApiSchemaObject>([
+      { oneOf: [{ type: 'null' }, { type: 'null' }] },
+      { anyOf: [{ type: 'null' }], allOf: [{ type: 'object' }] },
+    ])('does not admit null for %j', (schema) => {
+      expect(isNullable(schema)).toBeUndefined();
+    });
+
+    // A self-referencing `oneOf` has no exact fixpoint; it must still
+    // terminate.
+    it('terminates on a self-referencing oneOf', () => {
+      const cyclic = createTestContextSpec({
+        target: 'spec',
+        spec: {
+          components: {
+            schemas: {
+              Node: {
+                oneOf: [
+                  { $ref: '#/components/schemas/Node' },
+                  { type: 'null' },
+                ],
+              },
+            },
+          },
+        },
+      });
+      const result = getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Node' },
+              },
+            },
+          },
+        },
+        operationName: 'readX',
+        context: cyclic,
+      });
+
+      expect(result.types.success[0]?.isNullable).toBe(true);
+    });
+
+    it('does not admit null beside an allOf member excluding it', () => {
+      expect(
+        isNullable({
+          allOf: [nullableRef, { type: 'object' }],
+        } as never),
+      ).toBeUndefined();
+    });
   });
 
   describe('content type filter on a $ref to components/responses', () => {

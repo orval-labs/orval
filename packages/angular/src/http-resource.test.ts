@@ -8372,6 +8372,50 @@ describe('useDatesTransform', () => {
     expect(header).toContain("accept: 'text/plain'");
   });
 
+  // A schema-less JSON sibling in another media type must not suppress
+  // the selected branch's deserializer (#5053).
+  it('converts dates beside a schema-less problem+json sibling', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = { schemas };
+    const verb = datedVerb({
+      operationId: 'readPet',
+      operationName: 'readPet',
+      typeName: 'readPet',
+      route: '/pet',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Pet' },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+          '201': {
+            description: 'created',
+            content: { 'application/problem+json': {} },
+          },
+        },
+        operationName: 'readPet',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { clientImplementation, header } = await generateFile([verb], output);
+
+    expect(clientImplementation).toContain(
+      'const deserializeReadPetResponse = ',
+    );
+    expect(clientImplementation).toContain('new Date(data.bornAt)');
+    expect(header).toContain('deserializeReadPetResponse');
+  });
+
   // The schema is named only by the referenced response, so its value
   // import has to come from the JSON branch, not the alias (#5053).
   it.each([
