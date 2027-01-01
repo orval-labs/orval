@@ -1884,6 +1884,21 @@ export default defineConfig({
       target: '../specifications/petstore.yaml',
     },
   },
+  returnErrors: {
+    output: {
+      target: '../generated/fetch/return-errors/endpoints.ts',
+      schemas: '../generated/fetch/return-errors/model',
+      client: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        fetch: { runtimeImplementationStyle: 'shared', returnErrors: true },
+      },
+    },
+    input: {
+      target: '../specifications/petstore.yaml',
+    },
+  },
   // Schemas named `Promise`, `Record` and `Blob` next to the built-ins (#5001).
   schemasNamedLikeGlobals: {
     output: {

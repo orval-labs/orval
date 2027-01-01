@@ -3153,6 +3153,47 @@ await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } })
 - [`useNamedParameters`](#usenamedparameters) 会将路径参数归入 `pathParams`，其中 `data` 保持原名。
 - `get<Op>Url` 辅助函数仍使用独立参数。
 
+### returnErrors
+
+**类型：** `Boolean`
+**默认值：** `false`
+
+生成的函数返回 `{ data, error }`，仅在调用时传入 `throwOnError: true` 才会抛出错误。需要 `runtimeImplementationStyle: 'shared'`。适用于 `client: 'fetch'` 和基于它的自定义客户端函数，其他客户端会忽略该选项。不能与 `contentMapper.client` 同时使用。
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'fetch',
+      override: {
+        fetch: {
+          runtimeImplementationStyle: 'shared',
+          returnErrors: true,
+        },
+      },
+    },
+  },
+});
+```
+
+```ts
+const { data, error } = await getPet('1');
+if (error) {
+  console.log(error.status, error.info);
+} else {
+  console.log(data.name);
+}
+
+// 返回 pet，或抛出同样的错误
+const pet = await getPet('1', { throwOnError: true });
+```
+
+- `data` 为响应体，与 `includeHttpResponseReturnType` 和 `forceSuccessResponse` 的设置无关。响应为 `204` 或 JSON 响应体为空时，`data` 为 `undefined`，因此请先检查 `error`。
+- `error.info` 为失败响应的响应体，其类型来自规范中声明的错误响应。它不经过 `runtimeValidation` 校验，其中的日期仍为字符串。
+- 网络故障、请求中止、无法解析的成功响应以及 `runtimeValidation` 校验失败同样通过 `error` 返回，此时没有 `status`。
+- 结果的类型为 `Awaited<ReturnType<typeof getPet<false>>>`。
+- 流式响应（`text/event-stream` 和 NDJSON）以及使用 [`mutator`](#mutator) 的调用，其生成结果与未启用该选项时相同。
+
 ### useRuntimeFetcher
 
 **类型：** `Boolean`
