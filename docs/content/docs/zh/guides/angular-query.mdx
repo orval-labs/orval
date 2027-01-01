@@ -131,6 +131,8 @@ report = injectReport(() => ({ accept: this.format() }));
 
 JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回。声明的返回类型是这些类型的联合，不随 `accept` 变化。如果其中某个 JSON 媒体类型没有 schema，返回类型为 `unknown`。
 
+启用 `useDatesTransform` 且未启用运行时校验时，如果不同 JSON 格式的日期字段不同，生成的代码会根据响应的 `Content-Type` 选择转换方式。缺少此响应头时，使用请求的媒体类型。模拟这些请求时，需要返回包含响应头和响应体的 `HttpResponse`。
+
 存在 JSON 时，`accept` 只提供实际返回值与 schema 类型一致的媒体类型。使用对象 schema 的 XML 响应体以字符串返回，因此不在其中。如果只剩一个媒体类型，该 operation 没有 `accept` 选项，并始终请求该类型，即使声明的 `Accept` 请求头参数是其他值。
 
 当带有 `accept` 选项的 operation 声明了 `Accept` 请求头参数、未设置 `accept`，并且参数值是可选的媒体类型之一时，该值决定媒体类型。其他任何值，例如带权重的列表 `application/vnd.report+json;q=0.9, application/json;q=0.8`，都会在请求中被替换为默认媒体类型。
@@ -445,7 +447,7 @@ const request$ = http.get<PetsOutput>(url, { params: httpParams }).pipe(
 );
 ```
 
-使用 `runtimeValidation: true` 可保持原有 `Schema.parse()` 行为。对于原始类型响应（`string`、`void` 等）以及使用自定义 mutator 的操作，校验会自动跳过。
+使用 `runtimeValidation: true` 可保持原有 `Schema.parse()` 行为。无 schema 的响应、非 JSON 响应和使用自定义 mutator 的操作会跳过校验。如果没有单一 schema 可用于解析内联联合类型（例如 `A | B`），也可能跳过校验。
 
 经过校验的请求函数会使用 schema 的 `zod.output` 别名作为类型（上例中为 `Promise<PetsOutput>`），因为这才是运行时 parse 后返回的类型。当 schema 通过 `coerce`、`useDates`、默认值或 `.transform()` 转换值时，这一点尤其重要。使用 mutator 的操作则仍保留 schema 的输入类型，因为生成的 parse 不会在那条路径上执行。
 

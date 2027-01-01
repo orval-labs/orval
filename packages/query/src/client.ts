@@ -579,7 +579,13 @@ export const generateAngularHttpRequestFunction = (
   const readsStatus = !!validation?.parsers.some(
     ({ condition }) => condition !== true,
   );
-  if (readsStatus) httpOptions.push(`observe: 'response'`);
+  const readsContentType =
+    !!accept &&
+    !validation &&
+    hasDeserializer &&
+    (deserializers.length > 1 ||
+      deserializers.some(({ helper }) => helper?.takesContentType));
+  if (readsStatus || readsContentType) httpOptions.push(`observe: 'response'`);
 
   const acceptDeclarations = acceptResponseType
     ? `const $accept = ${getAcceptExpression(accept, headers)};
@@ -635,9 +641,7 @@ export const generateAngularHttpRequestFunction = (
     }
   }
 
-  // Without a selected validator, infer the representation from the body.
-  // A server can ignore Accept.
-  const passesAccept = !!accept && !!validation;
+  const mediaType = readsContentType ? '$contentType' : '$accept';
   // Dates are converted before the validation runs, since `zod.date()` rejects
   // the wire string. A validated call is typed as the schema output, which need
   // not overlap the type the deserializer takes.
@@ -659,11 +663,11 @@ export const generateAngularHttpRequestFunction = (
         const value = helper
           ? `${helper.name}(data${
               validation ? ' as unknown' : ''
-            } as ${jsonType}${passesAccept && helper.takesContentType ? ', $accept' : ''})`
+            } as ${jsonType}${accept && helper.takesContentType ? `, ${mediaType}` : ''})`
           : 'data';
         return index === used.length - 1
           ? value
-          : `${getAcceptCondition(contentTypes)} ? ${value} : `;
+          : `${getAcceptCondition(contentTypes, mediaType)} ? ${value} : `;
       })
       .join('');
   };
@@ -723,6 +727,17 @@ export const generateAngularHttpRequestFunction = (
       parsed = conditions ? `${conditions} ? ${value} : ${parsed}` : value;
     }
     httpCall += `.pipe(map((${readsStatus ? '{ status, body: data }' : 'data'}) => ${parsed}))`;
+  } else if (readsContentType) {
+    // A referenced response has its own dispatcher, including profile parameters.
+    const offered = JSON.stringify([...accept.responseTypes.keys()]);
+    const selectType =
+      deserializers.length === 1
+        ? "headers.get('Content-Type') ?? $accept"
+        : `${offered}.find(type => type.split(';')[0]?.trim().toLowerCase() === received) ?? $accept`;
+    httpCall += `.pipe(map(({ headers, body: data }) => {
+      ${dependsOnAccept ? "if ($responseType !== 'json') return data;\n      " : ''}${deserializers.length > 1 ? "const received = headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase();\n      " : ''}const $contentType = ${selectType};
+      return ${convertDates()};
+    }))`;
   } else {
     // The pipes take JSON with a schema, so another body bypasses them.
     const pipedContentTypes =

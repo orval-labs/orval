@@ -5,6 +5,7 @@ import {
   type GeneratorImport,
   type GeneratorVerbOptions,
   generateVerbImports,
+  getReferencedIdentifiers,
   getSchemaNamespaceImport,
   getSchemaOutputTypeRef,
   isBodylessResponse,
@@ -159,11 +160,9 @@ const omitUnusedSuccessImports = (
   response: GeneratorVerbOptions['response'],
   implementation: string,
 ) => {
-  const code = stripComments(implementation).replaceAll(
-    /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g,
-    '',
+  const names = getReferencedIdentifiers(
+    stripComments(implementation, { keepTemplateExpressions: true }),
   );
-  const names = new Set(code.match(/[\p{ID_Continue}$]+/gu));
   const getNames = (types: ResReqTypesValue[]) =>
     types.flatMap((type) =>
       [type, ...(type.representations ?? [])].flatMap(({ imports }) =>

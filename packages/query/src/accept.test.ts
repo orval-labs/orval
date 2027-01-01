@@ -1236,7 +1236,7 @@ describe('angular-query output for what the spec declares (#5069)', () => {
     expect(implementation).toContain('Other.parse(deserializeReportResponse(');
   });
 
-  it('infers the date representation from the body without validation', async () => {
+  it('uses the received media type for dates without validation', async () => {
     const { implementation } = await generateReport(
       { '200': { $ref: '#/components/responses/Report' } },
       {
@@ -1254,7 +1254,7 @@ describe('angular-query output for what the spec declares (#5069)', () => {
     );
 
     expect(implementation).toContain(
-      'deserializeReportResponse(data as Report)',
+      'deserializeReportResponse(data as Report, $contentType)',
     );
   });
 
@@ -1273,34 +1273,38 @@ describe('angular-query output for what the spec declares (#5069)', () => {
   });
 
   it('omits an unused $ref 204 import even when the operation doc mentions its name', async () => {
-    const { implementation, imports } = await generateQuery(
-      makeVerbOptions({
-        doc: '/** Returns EmptyResponse on 204 */\n',
-        response: getResponse({
-          responses: {
-            '200': ok({ 'application/json': item }),
-            '204': { $ref: '#/components/responses/Empty' },
-          },
-          operationName: 'report',
-          context: createTestContextSpec({
-            spec: {
-              components: {
-                schemas: {
-                  Item: {
-                    type: 'object',
-                    properties: { id: { type: 'string' } },
-                  },
-                },
-                responses: { Empty: { description: 'empty' } },
+    const response = getResponse({
+      responses: {
+        '200': ok({ 'application/json': item }),
+        '204': { $ref: '#/components/responses/Empty' },
+      },
+      operationName: 'report',
+      context: createTestContextSpec({
+        spec: {
+          components: {
+            schemas: {
+              Item: {
+                type: 'object',
+                properties: { id: { type: 'string' } },
               },
             },
-          }),
-        }),
+            responses: { Empty: { description: 'empty' } },
+          },
+        },
+      }),
+    });
+    const name = response.types.success.find(({ key }) => key === '204')?.value;
+    expect(name).toBeTruthy();
+    expect(response.imports.map((entry) => entry.name)).toContain(name);
+    const { implementation, imports } = await generateQuery(
+      makeVerbOptions({
+        doc: `/** Returns ${name} on 204 */\n`,
+        response,
         override: { query: { useQuery: true, signal: true } },
       }),
       createTestGeneratorOptions({
-        route: '/report',
-        pathRoute: '/report',
+        route: `/${name}`,
+        pathRoute: `/${name}`,
         output: '/workspace/endpoints.ts',
         context: {
           output: {
@@ -1313,7 +1317,7 @@ describe('angular-query output for what the spec declares (#5069)', () => {
     );
 
     expect(implementation).toContain('Promise<Item | void>');
-    expect(imports.map(({ name }) => name)).not.toContain('EmptyResponse');
+    expect(imports.map(({ name }) => name)).not.toContain(name);
   });
 
   it('returns unknown next to a 204 when the filter drops every body', async () => {
@@ -1933,7 +1937,7 @@ describe('angular-query output for several media types (#4930)', () => {
       );
 
       expect(implementation).toContain(
-        "map((data) => $accept === 'application/json' ? deserializeReportResponse2(data as created) : deserializeReportResponse3(data as updated))",
+        "return $contentType === 'application/json' ? deserializeReportResponse2(data as created) : deserializeReportResponse3(data as updated)",
       );
     });
 

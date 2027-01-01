@@ -426,9 +426,12 @@ export const getJsonResponses = (
 };
 
 /** Whether `$accept` is one of the media types. */
-export const getAcceptCondition = (contentTypes: string[]) =>
+export const getAcceptCondition = (
+  contentTypes: string[],
+  variable = '$accept',
+) =>
   contentTypes
-    .map((contentType) => `$accept === ${quote(contentType)}`)
+    .map((contentType) => `${variable} === ${quote(contentType)}`)
     .join(' || ');
 
 const quote = (contentType: string) =>

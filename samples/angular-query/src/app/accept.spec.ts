@@ -288,6 +288,18 @@ describe('options.accept', () => {
     });
   });
 
+  it('uses the returned media type when the server ignores Accept', async () => {
+    const response = getVersions(http, undefined, { accept: 'application/json' });
+    httpMock.expectOne('/versions').flush(
+      { releasedAt: '2026-01-02T00:00:00Z' },
+      { headers: { 'Content-Type': 'application/vnd.version+json; charset=UTF-8' } },
+    );
+
+    await expect(response).resolves.toEqual({
+      releasedAt: new Date('2026-01-02T00:00:00Z'),
+    });
+  });
+
   it('converts the dates of the JSON media type that accept asks for', async () => {
     const response = getVersions(http, undefined, {
       accept: 'application/vnd.version+json',
