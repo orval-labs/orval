@@ -692,6 +692,211 @@ describe('getResponse', () => {
     );
   });
 
+  describe('declaredSuccess', () => {
+    const declaredContext = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: { Nothing: { not: {} } },
+          responses: {
+            Report: {
+              description: 'A report',
+              content: {
+                'text/plain': { schema: { type: 'string' } },
+                'text/html': {},
+              },
+            },
+            NoContent: { description: 'No content' },
+            Impossible: {
+              description: 'No content',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Nothing' },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const declare = (
+      responses: OpenApiResponsesObject,
+      contentType?: OverrideOutputContentType,
+    ) =>
+      getResponse({
+        responses,
+        operationName: 'readX',
+        context: declaredContext,
+        contentType,
+      }).declaredSuccess;
+
+    it('lists every media type of each 2xx status, with or without a schema', () => {
+      expect(
+        declare({
+          '200': {
+            description: 'ok',
+            content: {
+              'application/vnd.x+json': { schema: { type: 'object' } },
+              'text/html; charset=utf-8': {},
+            },
+          },
+          '2XX': { description: 'ok', content: { 'application/json': {} } },
+          '400': { description: 'bad', content: { 'text/plain': {} } },
+          default: { description: 'bad' },
+        }),
+      ).toEqual({
+        mediaTypes: [
+          {
+            status: '200',
+            contentType: 'application/vnd.x+json',
+            hasSchema: true,
+          },
+          {
+            status: '200',
+            contentType: 'text/html; charset=utf-8',
+            hasSchema: false,
+          },
+          { status: '2XX', contentType: 'application/json', hasSchema: false },
+        ],
+        bodylessStatuses: [],
+      });
+    });
+
+    it('is empty without a 2xx response', () => {
+      expect(
+        declare({
+          default: { description: 'ok', content: { 'text/plain': {} } },
+        }),
+      ).toEqual({ mediaTypes: [], bodylessStatuses: [] });
+    });
+
+    it('lists the statuses without content, also behind a $ref', () => {
+      expect(
+        declare({
+          '201': { description: 'created', content: {} },
+          '202': { description: 'accepted' },
+          '204': { $ref: '#/components/responses/NoContent' },
+          '304': { description: 'not modified' },
+        }),
+      ).toEqual({ mediaTypes: [], bodylessStatuses: ['201', '202', '204'] });
+    });
+
+    it('reads the media types of a $ref response', () => {
+      expect(
+        declare({ '200': { $ref: '#/components/responses/Report' } }),
+      ).toEqual({
+        mediaTypes: [
+          { status: '200', contentType: 'text/plain', hasSchema: true },
+          { status: '200', contentType: 'text/html', hasSchema: false },
+        ],
+        bodylessStatuses: [],
+      });
+    });
+
+    it('counts a 204 or 205 with only impossible schemas as bodyless', () => {
+      const impossible = {
+        description: 'empty',
+        content: {
+          'application/json': { schema: false },
+          'text/plain': { schema: { not: {} } },
+        },
+      } as OpenApiResponseObject;
+
+      expect(
+        declare({
+          '200': impossible,
+          '204': { $ref: '#/components/responses/Impossible' },
+          '205': impossible,
+        }),
+      ).toEqual({
+        mediaTypes: [
+          { status: '200', contentType: 'application/json', hasSchema: true },
+          { status: '200', contentType: 'text/plain', hasSchema: true },
+        ],
+        bodylessStatuses: ['204', '205'],
+      });
+    });
+
+    it('applies the media type filter to what the spec declares', () => {
+      expect(
+        declare(
+          {
+            '200': {
+              description: 'ok',
+              content: {
+                'application/json': { schema: { type: 'object' } },
+                'text/plain': { schema: { type: 'string' } },
+              },
+            },
+            // Every media type is filtered out, so it is in neither list.
+            '201': { description: 'ok', content: { 'application/json': {} } },
+            '204': { $ref: '#/components/responses/Impossible' },
+            '205': {
+              description: 'empty',
+              content: {
+                'application/json': { schema: { not: {} } },
+                'text/plain': { schema: { not: {} } },
+              },
+            },
+          },
+          { include: ['text/plain'] },
+        ),
+      ).toEqual({
+        mediaTypes: [
+          { status: '200', contentType: 'text/plain', hasSchema: true },
+        ],
+        bodylessStatuses: ['205'],
+      });
+    });
+
+    it.each<OverrideOutputContentType>([
+      { include: ['text/plain'] },
+      { exclude: ['application/json'] },
+    ])('keeps a response without content under the filter %j', (filter) => {
+      expect(
+        declare(
+          {
+            '202': { $ref: '#/components/responses/NoContent' },
+            '204': { description: 'empty' },
+            '205': { description: 'empty', content: {} },
+          },
+          filter,
+        ),
+      ).toEqual({ mediaTypes: [], bodylessStatuses: ['202', '204', '205'] });
+    });
+
+    it('reads a Swagger 2.0 schema as application/json', () => {
+      const responses = {
+        '200': { description: 'ok', schema: { type: 'string' } },
+      } as unknown as OpenApiResponsesObject;
+
+      expect(declare(responses)).toEqual({
+        mediaTypes: [
+          { status: '200', contentType: 'application/json', hasSchema: true },
+        ],
+        bodylessStatuses: [],
+      });
+      expect(declare(responses, { include: ['text/plain'] })).toEqual({
+        mediaTypes: [],
+        bodylessStatuses: [],
+      });
+    });
+
+    it('takes an itemSchema as a schema, but not null', () => {
+      const content = {
+        'text/event-stream': { itemSchema: { type: 'object' } },
+        'application/json': { schema: null },
+      } as unknown as NonNullable<OpenApiResponseObject['content']>;
+
+      expect(declare({ '200': { description: 'ok', content } })).toEqual({
+        mediaTypes: [
+          { status: '200', contentType: 'text/event-stream', hasSchema: true },
+          { status: '200', contentType: 'application/json', hasSchema: false },
+        ],
+        bodylessStatuses: [],
+      });
+    });
+  });
+
   describe('content type filter on a $ref to components/responses', () => {
     const refContext: ContextSpec = {
       ...context,

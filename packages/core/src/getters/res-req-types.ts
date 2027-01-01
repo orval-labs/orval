@@ -123,7 +123,14 @@ export const SSE_JSON_MARKER = 'x-orval-sse-json';
 export const isEventStreamMediaType = (contentType: string) =>
   getMediaTypeKind(contentType) === 'event-stream';
 
-const getMediaTypeSchema = (
+/** The schema of a Swagger 2.0 response, which has no `content`. */
+export const getSwaggerSchema = (
+  res: OpenApiResponseObject | OpenApiRequestBodyObject,
+) =>
+  (res as { schema?: OpenApiSchemaObject | OpenApiReferenceObject | null })
+    .schema ?? undefined;
+
+export const getMediaTypeSchema = (
   mediaType: OpenApiMediaTypeObject,
   contentType: string,
   context: ContextSpec,
@@ -621,14 +628,7 @@ export function getResReqTypes(
           .filter(Boolean)
           .map((x) => ({ ...x, key })) as ResReqTypesValue[];
       }
-      const swaggerSchema =
-        'schema' in res
-          ? (
-              res as {
-                schema?: OpenApiSchemaObject | OpenApiReferenceObject;
-              }
-            ).schema
-          : undefined;
+      const swaggerSchema = getSwaggerSchema(res);
 
       if (swaggerSchema) {
         const propName = key

@@ -3,6 +3,7 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 import { resolveRef } from '../resolvers/ref';
 import type {
   ContextSpec,
+  DeclaredSuccess,
   GetterResponse,
   OpenApiReferenceObject,
   OpenApiResponseObject,
@@ -21,7 +22,12 @@ import {
   isOctetStreamContentType,
   isXmlContentType,
 } from '../utils';
-import { getReferencedResponseTypes, getResReqTypes } from './res-req-types';
+import {
+  getMediaTypeSchema,
+  getReferencedResponseTypes,
+  getResReqTypes,
+  getSwaggerSchema,
+} from './res-req-types';
 import { getGlobalTypeNames } from './scalar';
 import { getSchemaKind } from './schema-kind';
 
@@ -94,6 +100,55 @@ function isRawText(
     schemaKind === 'string' ||
     (isXmlContentType(contentType) && schemaKind !== 'binary')
   );
+}
+
+/** Reads what the 2xx responses declare, see {@link DeclaredSuccess}. */
+function getDeclaredSuccess(
+  entries: [
+    string,
+    OpenApiResponseObject | OpenApiReferenceObject | undefined,
+  ][],
+  context: ContextSpec,
+  filter?: OverrideOutputContentType,
+): DeclaredSuccess {
+  const declared: DeclaredSuccess = { mediaTypes: [], bodylessStatuses: [] };
+  for (const [status, response] of entries) {
+    if (!response || !status.startsWith('2')) continue;
+
+    const noContent = normalizeNoContentResponse(status, response, context);
+    if (noContent) {
+      if (filterByContentType(noContent.mediaTypes, filter).length > 0) {
+        declared.bodylessStatuses.push(status);
+      }
+      continue;
+    }
+
+    const resolved = isInlineSchema(response)
+      ? response
+      : resolveRef<OpenApiResponseObject>(response, context).schema;
+    const mediaTypes = Object.entries(resolved.content ?? {}).map(
+      ([contentType, mediaType]) => ({
+        status,
+        contentType,
+        hasSchema:
+          getMediaTypeSchema(mediaType, contentType, context) !== undefined,
+      }),
+    );
+    if (!resolved.content && getSwaggerSchema(resolved)) {
+      mediaTypes.push({
+        status,
+        contentType: 'application/json',
+        hasSchema: true,
+      });
+    }
+
+    if (mediaTypes.length === 0) {
+      declared.bodylessStatuses.push(status);
+    } else {
+      declared.mediaTypes.push(...filterByContentType(mediaTypes, filter));
+    }
+  }
+  return declared;
 }
 
 export function getResponse({
@@ -237,6 +292,7 @@ export function getResponse({
     ...(blobTypeName !== 'Blob' && { blobTypeName }),
     types: groupedByStatus,
     contentTypes,
+    declaredSuccess: getDeclaredSuccess(entries, context, contentType),
     ...(hasUntypedJson && { hasUntypedJson }),
     ...(hasOnlyRawText && { hasOnlyRawText }),
     ...(hasNoParsedBody && { hasNoParsedBody }),
