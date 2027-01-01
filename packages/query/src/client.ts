@@ -635,7 +635,9 @@ export const generateAngularHttpRequestFunction = (
     }
   }
 
-  const passesAccept = !!accept;
+  // Without a selected validator, infer the representation from the body.
+  // A server can ignore Accept.
+  const passesAccept = !!accept && !!validation;
   // Dates are converted before the validation runs, since `zod.date()` rejects
   // the wire string. A validated call is typed as the schema output, which need
   // not overlap the type the deserializer takes.

@@ -1236,7 +1236,7 @@ describe('angular-query output for what the spec declares (#5069)', () => {
     expect(implementation).toContain('Other.parse(deserializeReportResponse(');
   });
 
-  it('passes $accept to the date deserializer when validation is disabled', async () => {
+  it('infers the date representation from the body without validation', async () => {
     const { implementation } = await generateReport(
       { '200': { $ref: '#/components/responses/Report' } },
       {
@@ -1254,7 +1254,7 @@ describe('angular-query output for what the spec declares (#5069)', () => {
     );
 
     expect(implementation).toContain(
-      'deserializeReportResponse(data as Report, $accept)',
+      'deserializeReportResponse(data as Report)',
     );
   });
 
