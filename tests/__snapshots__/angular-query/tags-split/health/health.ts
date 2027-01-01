@@ -20,7 +20,7 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 
 import { takeUntil } from 'rxjs/operators';
 
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 

@@ -90,4 +90,20 @@ describe('getAngularRequestError (#4939)', () => {
       typeFor([blob], '', { reservedSchemaNames: new Set(['Blob']) }),
     ).toBe('$HttpErrorResponseWithBody<globalThis.Blob>');
   });
+
+  it('drops void from error unions and types a bodyless error as null', () => {
+    expect(typeFor([json], "'a | void | b' | void")).toBe(
+      "$HttpErrorResponseWithBody<'a | void | b'>",
+    );
+    expect(typeFor([json], 'void')).toBe('$HttpErrorResponseWithBody<null>');
+    expect(typeFor([json], 'Problem | void')).toBe(
+      '$HttpErrorResponseWithBody<Problem>',
+    );
+    expect(typeFor([json], '{ code: string | number } | void')).toBe(
+      '$HttpErrorResponseWithBody<{ code: string | number }>',
+    );
+    expect(typeFor([json, text], 'void')).toBe(
+      '$HttpErrorResponseWithBody<string>',
+    );
+  });
 });

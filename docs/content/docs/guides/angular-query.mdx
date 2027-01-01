@@ -235,7 +235,7 @@ export class CreatePetComponent {
 `HttpClient` rejects with an `HttpErrorResponse`, where `status` is the HTTP status and `error` is the response body. `TError` and the `*QueryError` and `*MutationError` aliases are that class with the type of the body:
 
 ```ts
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 
@@ -261,6 +261,7 @@ export class PetComponent {
 Orval does not check the body at runtime, and a `status` check does not validate it either:
 
 - On a network failure `status` is `0`, and `error` is what `fetch` threw, usually a `TypeError`, or a `ProgressEvent` with the XHR backend.
+- When a `timeout` expires, `status` is `0`, and `error` is a `DOMException` named `'TimeoutError'`.
 - With `responseType: 'json'`, a non-2xx body that is not JSON arrives as a string.
 - With `responseType: 'json'`, a 2xx response with invalid JSON rejects with `error` set to a `SyntaxError` (fetch backend) or `{ error, text }` (XHR backend).
 - Angular turns a `false`, `0` or `''` body into `null`.

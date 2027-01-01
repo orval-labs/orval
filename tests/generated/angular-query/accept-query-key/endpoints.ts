@@ -44,7 +44,7 @@ import type {
 } from './model';
 
 import { customQueryKey } from '../../../mutators/custom-query-key';
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 

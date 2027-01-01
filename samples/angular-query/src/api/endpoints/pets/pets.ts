@@ -41,7 +41,7 @@ import type {
   UploadFormDataBody,
 } from '../../model';
 
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 
@@ -1205,7 +1205,7 @@ export const uploadFile = (
 export const getUploadFileMutationKey = () => ['uploadFile'] as const;
 
 export const getUploadFileMutationOptions = <
-  TError = $HttpErrorResponseWithBody<void | Error>,
+  TError = $HttpErrorResponseWithBody<Error>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1265,7 +1265,7 @@ export type UploadFileMutationResult = NonNullable<
   Awaited<ReturnType<typeof uploadFile>>
 >;
 export type UploadFileMutationBody = Blob | undefined;
-export type UploadFileMutationError = $HttpErrorResponseWithBody<void | Error>;
+export type UploadFileMutationError = $HttpErrorResponseWithBody<Error>;
 export type UploadFileMutationVariables = {
   petId: number;
   data?: Blob;
@@ -1277,7 +1277,7 @@ export type UploadFileMutationVariables = {
  * @summary Uploads an image.
  */
 export const injectUploadFile = <
-  TError = $HttpErrorResponseWithBody<void | Error>,
+  TError = $HttpErrorResponseWithBody<Error>,
   TContext = unknown,
 >(
   options?:
@@ -1350,7 +1350,7 @@ export const uploadFormData = (
 export const getUploadFormDataMutationKey = () => ['uploadFormData'] as const;
 
 export const getUploadFormDataMutationOptions = <
-  TError = $HttpErrorResponseWithBody<void | Error>,
+  TError = $HttpErrorResponseWithBody<Error>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1394,8 +1394,7 @@ export type UploadFormDataMutationResult = NonNullable<
   Awaited<ReturnType<typeof uploadFormData>>
 >;
 export type UploadFormDataMutationBody = UploadFormDataBody;
-export type UploadFormDataMutationError =
-  $HttpErrorResponseWithBody<void | Error>;
+export type UploadFormDataMutationError = $HttpErrorResponseWithBody<Error>;
 export type UploadFormDataMutationVariables = {
   petId: number;
   data: UploadFormDataBody;
@@ -1407,7 +1406,7 @@ export type UploadFormDataMutationVariables = {
  * @summary Upload a file via multipart form data.
  */
 export const injectUploadFormData = <
-  TError = $HttpErrorResponseWithBody<void | Error>,
+  TError = $HttpErrorResponseWithBody<Error>,
   TContext = unknown,
 >(
   options?:

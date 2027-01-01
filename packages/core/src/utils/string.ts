@@ -437,6 +437,10 @@ export function jsStringLiteralEscape(input: string) {
  * Only splits on top-level | (not inside {} () [] <> or string literals).
  */
 export function dedupeUnionType(unionType: string): string {
+  return splitUnionType(unionType).join(' | ');
+}
+
+export function splitUnionType(unionType: string): string[] {
   const parts: string[] = [];
   let current = '';
   let depth = 0;
@@ -475,5 +479,5 @@ export function dedupeUnionType(unionType: string): string {
   }
   if (current.trim()) parts.push(current.trim());
 
-  return [...new Set(parts)].join(' | ');
+  return [...new Set(parts)];
 }

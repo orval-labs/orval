@@ -35,7 +35,7 @@ import type {
 import { forwardHeaders } from '../mutator/forward-headers';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 

@@ -3,6 +3,7 @@ import {
   dedupeUnionType,
   type GeneratorVerbOptions,
   getUniqueName,
+  splitUnionType,
 } from '@orval/core';
 
 import { getAngularResponseType } from './client';
@@ -13,10 +14,18 @@ const ERROR_CLASS = 'HttpErrorResponse';
 // `$` keeps it apart from schema names, though not from a `formatType` import.
 const ERROR_TYPE = '$HttpErrorResponseWithBody';
 
+// Angular returns `null` for an empty error body, never `undefined` (`void`).
+const getJsonErrorBody = (errors: string): string => {
+  if (!errors) return 'unknown';
+  const members = splitUnionType(errors).filter((member) => member !== 'void');
+  return members.length > 0 ? members.join(' | ') : 'null';
+};
+
 /**
  * `HttpClient` rejects with an `HttpErrorResponse`, whose `error` holds the
- * response body. The type is an interface that extends the class, so that an
- * `instanceof` check keeps the type of the body. See #4939.
+ * response body. The type is an exported interface that extends the class, so
+ * `instanceof` keeps the body type and declaration emit (`tsc --declaration`)
+ * can name it in consumers. See #4939.
  *
  * `choosesAccept` is whether the hooks can pass a media type to the request.
  */
@@ -42,12 +51,15 @@ export const getAngularRequestError = (
     (responseType) => {
       if (responseType === 'text') return 'string';
       if (responseType === 'blob') return blob;
-      return response.definition.errors || 'unknown';
+      return getJsonErrorBody(response.definition.errors);
     },
   );
+  const nonNullBodies = bodies.filter((member) => member !== 'null');
   const body = bodies.includes('unknown')
     ? 'unknown'
-    : dedupeUnionType(bodies.join(' | '));
+    : nonNullBodies.length > 0
+      ? dedupeUnionType(nonNullBodies.join(' | '))
+      : 'null';
 
   return {
     type: `${typeName}<${body}>`,
@@ -58,7 +70,7 @@ export const getAngularRequestError = (
     },
     declaration: {
       name: typeName,
-      exported: false,
+      exported: true,
       code: `interface ${typeName}<TBody> extends ${binding} {\n  readonly error: TBody | null;\n}\n`,
     },
   };

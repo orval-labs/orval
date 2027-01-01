@@ -34,7 +34,7 @@ import { paramsSerializer } from '../mutator/params-hooks';
 import { paramsFilter } from '../mutator/params-hooks';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 

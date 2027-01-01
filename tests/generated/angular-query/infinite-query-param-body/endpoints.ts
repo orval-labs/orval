@@ -38,7 +38,7 @@ import type {
   SearchTaggedElementsBody,
 } from './model';
 
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 

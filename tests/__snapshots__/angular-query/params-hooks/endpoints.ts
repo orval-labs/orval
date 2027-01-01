@@ -24,7 +24,7 @@ import type { SearchParams, SearchResult } from './model';
 
 import { customParamsSerializer } from '../../../mutators/params-serializer';
 import { flattenParamsFilter } from '../../../mutators/params-filter';
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 

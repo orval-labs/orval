@@ -22,7 +22,7 @@ import { takeUntil } from 'rxjs/operators';
 
 import type { ListItemsHeaders } from './model';
 
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 

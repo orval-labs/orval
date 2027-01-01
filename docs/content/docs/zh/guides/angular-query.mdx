@@ -202,7 +202,7 @@ export class CreatePetComponent {
 `HttpClient` 以 `HttpErrorResponse` 拒绝请求，其中 `status` 是 HTTP 状态码，`error` 是响应体。`TError` 以及 `*QueryError`、`*MutationError` 类型别名就是该类，并标注了响应体的类型：
 
 ```ts
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 
@@ -228,6 +228,7 @@ export class PetComponent {
 Orval 不会在运行时校验响应体，检查 `status` 也不能代替校验：
 
 - 网络失败时 `status` 为 `0`，`error` 是 `fetch` 抛出的错误，通常是 `TypeError`；使用 XHR 后端时是 `ProgressEvent`。
+- 请求 `timeout` 超时时 `status` 为 `0`，`error` 是名称为 `'TimeoutError'` 的 `DOMException`。
 - `responseType: 'json'` 时，不是 JSON 的非 2xx 响应体以字符串返回。
 - `responseType: 'json'` 时，2xx 响应的 JSON 无效会使请求失败，`error` 是 `SyntaxError`（fetch 后端）或 `{ error, text }`（XHR 后端）。
 - Angular 会将 `false`、`0` 或 `''` 响应体转为 `null`。

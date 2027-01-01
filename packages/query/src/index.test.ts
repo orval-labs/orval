@@ -1644,7 +1644,7 @@ describe('generateQuery — the error of native angular-query (#4939)', () => {
   };
   const helper = (extended: string) => ({
     name: '$HttpErrorResponseWithBody',
-    exported: false,
+    exported: true,
     code: `interface $HttpErrorResponseWithBody<TBody> extends ${extended} {\n  readonly error: TBody | null;\n}\n`,
   });
 

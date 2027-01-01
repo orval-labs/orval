@@ -28,7 +28,7 @@ import type { EventOutput, ListEventsParams, ReminderOutput } from './model';
 
 import * as zod from 'zod';
 
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 

@@ -49,7 +49,7 @@ import type {
 
 import { customQueryKey } from '../../../mutators/custom-query-key';
 import { appendTenant } from '../../../mutators/append-tenant';
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 

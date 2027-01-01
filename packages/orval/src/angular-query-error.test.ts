@@ -392,4 +392,52 @@ export const read = (query: ${aliases[0]}, mutation: ${aliases[1]}) => [
       expect(check(files)).toEqual([]);
     },
   );
+
+  it('emits declarations for consumers and deduplicates tags-split barrels', async () => {
+    const multiTag: OpenApiDocument = {
+      openapi: '3.1.0',
+      info: { title: 'MultiTag', version: '1.0.0' },
+      paths: {
+        '/items': {
+          get: {
+            operationId: 'getItems',
+            tags: ['items'],
+            responses: {
+              '200': json({ type: 'string' }),
+              '404': { description: 'Not found' },
+            },
+          },
+        },
+        '/users': {
+          get: {
+            operationId: 'getUsers',
+            tags: ['users'],
+            responses: {
+              '200': json({ type: 'string' }),
+              default: json(object),
+            },
+          },
+        },
+      },
+    };
+    const files = await generate(multiTag, {
+      mode: 'tags-split',
+      indexFiles: true,
+    });
+    const consumer = `import { injectGetItems, injectGetUsers } from './out';
+export class DemoComponent {
+  items = injectGetItems();
+  users = injectGetUsers();
+}
+`;
+    await writeFile(path.join(workspace, 'consumer.ts'), consumer);
+
+    expect(files['out/index.ts']).toContain(
+      'export type { $HttpErrorResponseWithBody }',
+    );
+    expect(files['out/items/items.ts']).toContain(
+      'export type GetItemsQueryError = $HttpErrorResponseWithBody<null>',
+    );
+    expect(check({ ...files, 'consumer.ts': consumer })).toEqual([]);
+  });
 });

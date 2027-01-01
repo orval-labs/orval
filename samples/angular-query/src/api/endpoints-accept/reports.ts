@@ -41,7 +41,7 @@ import type {
 
 import { tenantQueryKey } from '../mutator/tenant-query-key';
 import { appendTenant } from '../mutator/append-tenant';
-interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
 }
 
