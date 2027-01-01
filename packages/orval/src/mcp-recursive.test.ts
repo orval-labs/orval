@@ -120,6 +120,10 @@ const spec = {
     '/optional-first': operation('saveOptionalFirst', ref('OptionalFirst')),
     '/two-unions': operation('saveTwoUnions', ref('TwoUnions')),
     '/open-extra': operation('saveOpenExtra', ref('OpenExtra')),
+    '/required-in-union': operation(
+      'saveRequiredInUnion',
+      ref('RequiredInUnion'),
+    ),
     '/required-sibling': operation(
       'saveRequiredSibling',
       ref('RequiredSibling'),
@@ -1108,6 +1112,34 @@ const spec = {
           },
         ],
       },
+      // A key that the root requires and only the union branches declare.
+      RequiredInUnion: {
+        required: ['code'],
+        allOf: [
+          {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['a'],
+                properties: {
+                  code: { type: 'string' },
+                  a: { type: 'string' },
+                  list: { type: 'array', items: { default: 'x' } },
+                },
+              },
+              {
+                type: 'object',
+                required: ['b'],
+                properties: {
+                  code: { type: 'string' },
+                  b: { type: 'string' },
+                },
+              },
+            ],
+          },
+          { type: 'object', properties: { next: ref('RequiredInUnion') } },
+        ],
+      },
       // A key that one member declares and another requires.
       RequiredSibling: {
         type: 'object',
@@ -1373,6 +1405,7 @@ import {
   SaveScalarAllOfBranchBody,
   SaveTwoUnionsBody,
   SaveOpenExtraBody,
+  SaveRequiredInUnionBody,
   SaveRequiredItemDefaultBody,
   SaveRequiredSiblingBody,
   SaveUndeclaredOnlyBody,
@@ -1546,6 +1579,20 @@ const requiredItemDefaultValid: RequiredItemDefaultInput = { next: { name: 'a' }
 const requiredItemDefaultBad: RequiredItemDefaultInput = { next: {} };
 
 void [optionalFirstValid, optionalFirstBad, twoUnionsValid, twoUnionsBad];
+type RequiredInUnionInput = zod.input<typeof SaveRequiredInUnionBody>;
+const requiredInUnionValid: RequiredInUnionInput = {
+  code: 'c',
+  a: 'a',
+  next: { code: 'c', a: 'a' },
+};
+const requiredInUnionBad: RequiredInUnionInput = {
+  code: 'c',
+  a: 'a',
+  // @ts-expect-error \`next\` requires \`code\`
+  next: { a: 'a' },
+};
+void [requiredInUnionValid, requiredInUnionBad];
+
 type RequiredSiblingInput = zod.input<typeof SaveRequiredSiblingBody>;
 const requiredSiblingValid: RequiredSiblingInput = { next: { code: 'a' } };
 // @ts-expect-error \`next\` requires \`code\`
@@ -1860,6 +1907,11 @@ void [validList, badList, badNext, validNestedList, badNestedList, badNestedInli
         'saveMarked',
         { next: { next: { kind: '__REF_Marked__' } } },
         { next: { next: { kind: 'NodeSchema' } } },
+      ],
+      [
+        'saveRequiredInUnion',
+        { code: 'c', a: 'a', next: { code: 'c', a: 'a' } },
+        { code: 'c', a: 'a', next: { a: 'a' } },
       ],
       ['saveJson', { a: [{ b: ['c'] }] }, { a: [{ b: [1] }] }],
     ])('checks the nested input of %s', async (name, valid, invalid) => {

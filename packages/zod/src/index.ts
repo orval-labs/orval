@@ -9267,11 +9267,18 @@ const renderZod3InputType = (
   const additionalSchema = getObjectAdditionalProperties(schema, context);
   const unionMembers = schema.oneOf ?? schema.anyOf;
   if (Array.isArray(unionMembers)) {
+    // The keys that the schema requires apply to each member.
+    const memberRequired = [
+      ...new Set([
+        ...(Array.isArray(schema.required) ? schema.required : []),
+        ...extraRequired,
+      ]),
+    ];
     const parts = unionMembers.map((member) =>
       renderZod3InputType(
         member,
         undefined,
-        [],
+        memberRequired,
         undefined,
         context,
         entries,
@@ -9318,11 +9325,11 @@ const renderZod3InputType = (
   ) {
     const { properties, required } = getObjectLevel(schema, '', context);
     const propEntries = Object.entries(properties);
-    const renderPart = (part: unknown) =>
+    const renderPart = (part: unknown, partRequired: readonly string[] = []) =>
       renderZod3InputType(
         part,
         undefined,
-        [],
+        partRequired,
         undefined,
         context,
         entries,
@@ -9487,7 +9494,7 @@ const renderZod3InputType = (
     // A rebuilt object has lost the unions that the model type held.
     if (rebuildAll) {
       for (const member of allOfUnions) {
-        objType = `(${objType}) & (${renderPart(member)})`;
+        objType = `(${objType}) & (${renderPart(member, [...reqSet])})`;
       }
     }
     return withWrappers(objType);
