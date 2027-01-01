@@ -118,16 +118,20 @@ anything. A property already set in `override.query.options` is dropped from
 **Required options force earlier parameters to widen.** TypeScript rejects a
 required parameter after an optional one (TS1016), so a non-empty `require` means
 preceding optional parameters become `name: undefined | T`, via
-`widenOptionalPropsToUndefined` in `src/query-generator.ts`. Apply it only where
-`options` is required: `invalidateListPets` and every other generated `invalidate`
-helper ends in an optional `options?: InvalidateOptions`, and widening those would
-force callers to pass `undefined` for nothing.
+`widenOptionalPropsToUndefined` in `src/utils.ts`. The same happens when an
+adapter's `requiresRequestOptions` returns `true`, as for an Angular mutator whose
+third parameter is required. Apply it only where `options` is required:
+`invalidateListPets` and every other generated `invalidate` helper ends in an
+optional `options?: InvalidateOptions`, and widening those would force callers to
+pass `undefined` for nothing.
 
 **Before adopting this in another adapter.** Two places build parameter lists from
 the `definition` field rather than `implementation` and need the same widening
 first, or the generated signatures fail with TS1016: the overload declarations in
 `overrideTypes` in `src/query-generator.ts`, and `getHookPropsDefinitions` in
-`src/frameworks/angular.ts` and `src/frameworks/svelte.ts`.
+`src/frameworks/angular.ts` and `src/frameworks/svelte.ts`. The shared generator
+widens `definition` for the hook signature only when `requiresRequestOptions`
+returns `true`.
 
 ## Common Pitfalls
 

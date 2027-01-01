@@ -140,6 +140,7 @@ export default defineConfig({
 `requestOptions` 的优先级最低，其次是 `http`，最高的是 `lockedRequestOptions`。对于相同的 `requestOptions`，`angular` client 会发送相同的请求：
 
 - `http.params` 覆盖查询参数，查询参数覆盖静态 `params`。同时带有查询参数和 `accept` 选项的 operation 会忽略静态 `params`。
+- 调用未传入查询参数时，静态 `params` 和 `http.params` 仍会传给 `paramsSerializer`。此时 `angular` client 不发送任何参数。
 - `http.headers` 覆盖请求头参数，并替换全部静态 `headers`。
 - 锁定的 `headers` 替换同名请求头，并保留其他请求头。
 - 配置无法包含 `HttpContext` 实例，因此请在 `http` 中传入 `context`。
@@ -170,14 +171,12 @@ interface RequestConfig {
 
 export const customClient = <T>(
   { url, method, params, data, headers }: RequestConfig,
-  http?: HttpClient,
+  http: HttpClient,
   options?: { timeout?: number; withCredentials?: boolean },
-): Promise<T> => {
-  if (!http) throw new Error('HttpClient is required.');
-  return lastValueFrom(
+): Promise<T> =>
+  lastValueFrom(
     http.request<T>(method, url, { params, body: data, headers, ...options }),
   );
-};
 ```
 
 此时，生成的函数接收 `request` 而不是 `http`，其类型与该参数一致：
@@ -186,10 +185,14 @@ export const customClient = <T>(
 pets = injectListPets({ limit: 10 }, { request: { timeout: 5000 } });
 ```
 
-`requestOptions` 和 `lockedRequestOptions` 也会传入第三个参数。带有两个参数的 mutator 不会收到这些选项，对应的函数也没有 `request` 选项。
+如果 mutator 的第三个参数是必填的，`request` 也是必填的。此时设置 `requestOptions: false`，Orval 会报错。
+
+`requestOptions` 和 `lockedRequestOptions` 也会传入第三个参数。带有两个参数的 mutator 不会收到这些选项，对应的函数也没有 `request` 选项。如果配置中设置了这类 mutator 无法接收的选项，Orval 会输出警告。
+
+锁定的 `headers` 会合并到第三个参数的 `headers` 中。调用传入 `HttpHeaders` 实例时，合并后仍是 `HttpHeaders` 实例。调用未传入请求头时，mutator 收到普通对象，除非 mutator 所在文件将 `headers` 的类型只声明为 `HttpHeaders`。
 
 <Callout type="warn">
-  在 9.0.0 之前，使用两个参数的 mutator 时，函数带有一个不起作用的 `request?: HttpClient` 选项。请从调用中移除它。带有三个参数的 mutator 以前收不到第三个参数。现在，其导出的请求函数在 `http` 和 `signal` 之间接收 `options`。
+  在 9.0.0 之前，使用两个参数的 mutator 时，函数带有一个不起作用的 `request?: HttpClient` 选项。请从调用中移除它。带有三个参数的 mutator 以前收不到第三个参数。现在，其导出的请求函数在 `http` 和 `signal` 之间接收 `options`。如果 mutator 的 `http` 是必填的，这些函数的 `http` 也是必填的。
 </Callout>
 
 ## 响应媒体类型
@@ -227,7 +230,7 @@ report = injectReport(() => ({ accept: this.format() }));
 
 `setReportQueryData` 写入默认条目，或写入最后一个参数所指定媒体类型的条目。当 `$exactMatch` 为 `false` 且未指定媒体类型时，它也会写入其他媒体类型的条目。指定了非默认媒体类型但没有传入参数的调用，不会匹配带有参数的条目。
 
-JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回。声明的返回类型是这些类型的联合，不随 `accept` 变化。
+JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回。声明的返回类型是这些类型的联合，不随 `accept` 变化。只有[锁定的 `Accept` 请求头](#请求选项中的-accept)会收窄该类型。
 
 存在 JSON 时，`accept` 只提供实际返回值与 schema 类型一致的媒体类型。使用对象 schema 的 XML 响应体以字符串返回，因此不在其中。如果只剩一个媒体类型，该 operation 没有 `accept` 选项，并始终请求该类型，即使声明的 `Accept` 请求头参数是其他值。
 
@@ -238,6 +241,19 @@ JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回�
 使用 `queryKey` mutator 时则不同：三者都会接收请求头，并从中读取媒体类型。使用带有第二个参数的 `queryOptions` mutator 时，`getReportQueryData` 和 `setReportQueryData` 也是如此，但 `getReportQueryKey` 不是。`$accept` 参数优先于请求头。
 
 使用自定义 mutator 的 operation 不会生成此选项。设置 `requestOptions: false` 时，只有请求函数带有此选项。
+
+### 请求选项中的 `Accept`
+
+对于带有 `accept` 选项的 operation，配置中的 `Accept` 请求头可以决定媒体类型：
+
+- 在 `requestOptions.headers` 中，可选的类型会成为默认类型，query key 也使用该默认类型。`accept` 和声明的 `Accept` 请求头参数仍然优先。
+- 在 `lockedRequestOptions.headers` 中，可选的类型会成为唯一的类型。该 operation 没有 `accept` 选项，声明的 `Accept` 请求头参数不起作用，返回类型是锁定的媒体类型对应的类型。
+
+对于其他任何值，Orval 会输出警告并忽略它，因为请求无法读取相应的响应。始终只请求一种类型的 operation 也会以同样的方式忽略其他值。
+
+`http.headers` 中的 `Accept` 不会决定媒体类型。请求会替换它，`angular` client 也是如此。请改用 `accept`。
+
+当 operation 只声明了一种媒体类型时，请求会原样发送配置或 `http` 中的 `Accept` 请求头。
 
 ## Mutations（变更操作）
 

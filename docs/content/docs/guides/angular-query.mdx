@@ -155,6 +155,9 @@ export default defineConfig({
 - `http.params` are merged over the query parameters, and those over the static
   `params`. An operation that has query parameters and an
   [`accept` option](#response-media-type) ignores the static `params`.
+- A call without query parameters still passes the static `params` and
+  `http.params` to a `paramsSerializer`. The `angular` client then sends no
+  parameters at all.
 - `http.headers` are merged over the header parameters. They replace all static
   `headers`.
 - Locked `headers` replace headers of the same name and keep the others.
@@ -191,14 +194,12 @@ interface RequestConfig {
 
 export const customClient = <T>(
   { url, method, params, data, headers }: RequestConfig,
-  http?: HttpClient,
+  http: HttpClient,
   options?: { timeout?: number; withCredentials?: boolean },
-): Promise<T> => {
-  if (!http) throw new Error('HttpClient is required.');
-  return lastValueFrom(
+): Promise<T> =>
+  lastValueFrom(
     http.request<T>(method, url, { params, body: data, headers, ...options }),
   );
-};
 ```
 
 The generated functions then take `request` instead of `http`, with the type of
@@ -208,15 +209,25 @@ that argument:
 pets = injectListPets({ limit: 10 }, { request: { timeout: 5000 } });
 ```
 
+When the mutator requires its third argument, `request` is required too. Orval
+then reports an error for `requestOptions: false`.
+
 `requestOptions` and `lockedRequestOptions` also go into the third argument. A
 mutator with two arguments gets none of them, and its functions have no
-`request` option.
+`request` option. Orval logs a warning when the config sets options that such a
+mutator cannot receive.
+
+Locked `headers` are merged into the `headers` of the third argument. They stay
+an `HttpHeaders` instance when the call passes one. When the call passes none,
+the mutator gets a plain object, unless its own file types `headers` as only
+`HttpHeaders`.
 
 <Callout type="warn">
   Before 9.0.0, the functions of a mutator with two arguments had a
   `request?: HttpClient` option that did nothing. Remove it from your calls. A
   mutator with three arguments did not receive the third one. Its exported
-  request functions now take `options` between `http` and `signal`.
+  request functions now take `options` between `http` and `signal`. They require
+  `http` when the mutator does.
 </Callout>
 
 ## Response media type
@@ -270,6 +281,7 @@ parameters.
 
 JSON is parsed, text arrives as a string, and binary types arrive as a `Blob`.
 The declared return type is the union of these and does not depend on `accept`.
+Only a [locked `Accept` header](#accept-in-the-request-options) narrows it.
 
 Next to JSON, `accept` offers only the media types that arrive as their schema
 says. An XML body with an object schema arrives as a string, so it is left out.
@@ -295,6 +307,27 @@ media type from them. With a `queryOptions` mutator that has a second parameter,
 
 The option is not generated for operations with a custom mutator. With
 `requestOptions: false`, only the request function has it.
+
+### `Accept` in the request options
+
+An `Accept` header in the config can pick the media type of an operation with an
+`accept` option:
+
+- In `requestOptions.headers`, an offered type becomes the default, also for the
+  query key. `accept` and a declared `Accept` header parameter still win over it.
+- In `lockedRequestOptions.headers`, an offered type is the only one. The
+  operation has no `accept` option, a declared `Accept` header parameter picks
+  nothing, and the return type is that of the locked type.
+
+Orval logs a warning for any other value and ignores it, because the request
+could not read the response. An operation that always asks for one of its types
+ignores other values in the same way.
+
+`Accept` in `http.headers` never picks the media type. The request replaces it,
+as the `angular` client does. Set `accept` instead.
+
+When an operation declares one media type, the request sends the `Accept` header
+of the config or of `http` as given.
 
 ## Mutations
 

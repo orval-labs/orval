@@ -6133,6 +6133,7 @@ export default defineConfig({
 - `headers` are merged with the generated, static and caller headers instead of replacing them. A locked header wins on a name clash, and the `headers` key stays in the `options` type.
 - A locked key also set in `requestOptions` uses the locked value. Keys the generated code writes itself (`url`, `method`, `data`, `params`, `paramsSerializer`, `responseType` and `signal` for the built-in axios call, `method`, `body` and `schema` for fetch, `url`, `method`, `body`, `params`, `observe`, `responseType`, `signal` and `context` for `angular-query`) are skipped.
 - With a `mutator`, the locked options go into its second argument, or its third for `angular-query`, which it must declare and whose options type should have no required fields. Keep that options type a plain object type: `Omit` cannot narrow a union or an index signature, although the locked value still wins at runtime.
+- With `angular-query`, a locked or static `Accept` header can pick one of several response media types, see [`Accept` in the request options](/docs/guides/angular-query#accept-in-the-request-options).
 - It works with `fetch`, `axios`, `axios-functions`, `react-query`, `vue-query`, `svelte-query`, `solid-query`, `pinia-colada` and `angular-query` with `httpClient: 'angular'`. For `angular`, `swr`, `solid-start`, `zod`, `effect`, `valibot`, `hono`, `mcp`, the shared fetch runtime (`override.fetch.runtimeImplementationStyle: 'shared'`) and operations with `requestOptions: false`, Orval logs a warning and ignores it.
 
 ### jsDoc.filter
