@@ -4698,7 +4698,15 @@ const hasRenamedKeys = (parts: ZodValidationSchemaDefinition[]): boolean =>
 const isUnconstrainedAdditionalValue = (
   valueDef: ZodValidationSchemaDefinition,
 ): boolean => {
-  if (valueDef.propertyNames !== undefined) return false;
+  // A bare `string` key schema accepts every key, so it does not constrain the
+  // record.
+  if (
+    valueDef.propertyNames?.functions.some(
+      ([fn]) => fn !== 'string' && !ANNOTATION_FUNCTIONS.has(fn),
+    )
+  ) {
+    return false;
+  }
   const core = valueDef.functions.filter(
     ([fn]) => !ANNOTATION_FUNCTIONS.has(fn),
   );

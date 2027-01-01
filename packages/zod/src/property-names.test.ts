@@ -5,7 +5,7 @@
  */
 import { runInNewContext } from 'node:vm';
 
-import type { OpenApiSchemaObject } from '@orval/core';
+import { NamingConvention, type OpenApiSchemaObject } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 import * as zod from 'zod';
 import * as zodMini from 'zod/mini';
@@ -24,13 +24,14 @@ const TARGETS = [
 ] as const;
 
 interface Validator {
-  safeParse(value: unknown): { success: boolean };
+  safeParse(value: unknown): { success: boolean; data?: unknown };
 }
 
 const render = (
   schema: OpenApiSchemaObject,
   target: (typeof TARGETS)[number],
   unsupported: 'warn' | 'error' = 'error',
+  namingConvention: { properties?: NamingConvention } = {},
 ) => {
   const context = createTestContextSpec({
     output: {
@@ -43,6 +44,7 @@ const render = (
     ...context.output.override.zod,
     unsupported,
   };
+  context.output.override.namingConvention = namingConvention;
   const definition = generateZodValidationSchemaDefinition(
     schema,
     context,
@@ -136,6 +138,55 @@ describe.each(TARGETS)('propertyNames record key schema ($name)', (target) => {
     expect(validator.safeParse({ ab: 1 }).success).toBe(true);
     expect(validator.safeParse({ a: 1 }).success).toBe(false);
     expect(validator.safeParse({ abcde: 1 }).success).toBe(false);
+  });
+
+  const renamedAllOf = (
+    propertyNames: OpenApiSchemaObject,
+  ): OpenApiSchemaObject => ({
+    allOf: [
+      {
+        type: 'object',
+        properties: { foo_bar: { type: 'string' } },
+        required: ['foo_bar'],
+      },
+      { type: 'object', additionalProperties: true, propertyNames },
+    ],
+  });
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['empty', {}],
+    ['type-only', { type: 'string' }],
+    ['annotation-only', { description: 'A key' }],
+  ])(
+    'merges a map with %s propertyNames into a renamed allOf',
+    (_name, propertyNames) => {
+      const { validator } = render(
+        renamedAllOf(propertyNames),
+        target,
+        'error',
+        { properties: NamingConvention.CAMEL_CASE },
+      );
+
+      expect(validator.safeParse({ foo_bar: 'a', extra: 1 })).toMatchObject({
+        success: true,
+        data: { fooBar: 'a', extra: 1 },
+      });
+      expect(validator.safeParse({ foo_bar: 'a' }).data).not.toHaveProperty(
+        'foo_bar',
+      );
+    },
+  );
+
+  it('keeps checking constrained propertyNames in a renamed allOf', () => {
+    const { validator } = render(
+      renamedAllOf({ pattern: '^[a-z_]+$' }),
+      target,
+      'error',
+      { properties: NamingConvention.CAMEL_CASE },
+    );
+
+    expect(validator.safeParse({ foo_bar: 'a', extra: 1 }).success).toBe(true);
+    expect(validator.safeParse({ foo_bar: 'a', EXTRA: 1 }).success).toBe(false);
   });
 });
 
