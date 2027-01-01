@@ -222,6 +222,15 @@ const CLIENTS: [name: string, output: TestOutput, tags?: string[]][] = [
       override: { fetch: { runtimeImplementationStyle: 'shared' } },
     },
   ],
+  [
+    'fetch-return-errors',
+    {
+      client: 'fetch',
+      override: {
+        fetch: { runtimeImplementationStyle: 'shared', returnErrors: true },
+      },
+    },
+  ],
   ['fetch-factory', { client: 'fetch', factoryMethods: {} }],
   ['fetch-mock', { client: 'fetch', mock: true }],
   ['ky', { client: 'fetch', httpClient: 'ky' }, ['json', 'file']],

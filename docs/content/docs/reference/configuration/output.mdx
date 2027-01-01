@@ -4226,6 +4226,47 @@ await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } })
 - [`useNamedParameters`](#usenamedparameters) groups the path parameters under `pathParams`, where `data` keeps its name.
 - The `get<Op>Url` helpers keep separate arguments.
 
+### returnErrors
+
+**Type:** `Boolean`
+**Default:** `false`
+
+The generated functions return `{ data, error }`, and throw only when called with `throwOnError: true`. Requires [`runtimeImplementationStyle: 'shared'`](#runtimeimplementationstyle). It applies to `client: 'fetch'` and a custom client function built on it; the other clients ignore it. It can't be combined with [`contentMapper.client`](#contentmapper).
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'fetch',
+      override: {
+        fetch: {
+          runtimeImplementationStyle: 'shared',
+          returnErrors: true,
+        },
+      },
+    },
+  },
+});
+```
+
+```ts
+const { data, error } = await getPet('1');
+if (error) {
+  console.log(error.status, error.info);
+} else {
+  console.log(data.name);
+}
+
+// Returns the pet, or throws the same error
+const pet = await getPet('1', { throwOnError: true });
+```
+
+- `data` is the response body, whatever `includeHttpResponseReturnType` and `forceSuccessResponse` are set to. It is `undefined` for a `204` and for an empty JSON response, so check `error` first.
+- `error.info` is the body of a failed response, typed by the error responses in the spec. It is not validated by `runtimeValidation`, and its dates stay strings.
+- A network failure, an abort, a successful response that can't be parsed and a failed `runtimeValidation` are also returned as `error`, without a `status`.
+- `Awaited<ReturnType<typeof getPet<false>>>` is the type of the result.
+- Streams (`text/event-stream` and NDJSON) and calls with a [`mutator`](#mutator) are generated as without the option.
+
 ### useRuntimeFetcher
 
 **Type:** `Boolean`

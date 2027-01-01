@@ -2365,6 +2365,7 @@ export interface NormalizedFetchOptions {
   /** Set only when configured, so default normalized values are unchanged. */
   sseEvent?: FetchSseEvent;
   useSingleArgument?: boolean;
+  returnErrors?: boolean;
   useRuntimeFetcher: boolean;
   httpClientInjection?: 'factory';
   /**
@@ -2434,6 +2435,15 @@ export interface FetchOptions {
    * @default false
    */
   useSingleArgument?: boolean;
+  /**
+   * Request functions return `{ data, error }` instead of the response, and
+   * throw only when called with `throwOnError: true`. Requires
+   * `runtimeImplementationStyle: 'shared'`, and applies to `client: 'fetch'` and
+   * to custom clients built on it. Streams and calls with a mutator don't change.
+   *
+   * @default false
+   */
+  returnErrors?: boolean;
   useRuntimeFetcher?: boolean;
   /**
    * When `'factory'`, wraps all generated functions inside a factory closure
