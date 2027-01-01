@@ -10,6 +10,7 @@ import type {
   OpenApiSchemaObject,
 } from '../types';
 import { isInlineSchema, logger, toObjectSchema } from '../utils';
+import { hasScalarEnum } from './scalar';
 
 export type QueryArrayFormat = 'repeat' | 'brackets' | 'comma';
 
@@ -119,6 +120,7 @@ export const isDateTimeSchema = (
     // Bounded so a self-referencing schema can't recurse forever.
     if (depth > 4) return false;
     const { schema: schemaObject } = resolveSchemaRef(schema, context);
+    if (hasScalarEnum(schemaObject)) return false;
     return (
       schemaObject.format === 'date-time' ||
       [

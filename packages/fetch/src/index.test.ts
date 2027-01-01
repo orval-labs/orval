@@ -3953,10 +3953,13 @@ describe.each([
     expect(code).not.toContain('formatDay(');
   });
 
-  it('formats a date enum', () => {
-    expect(
-      implementation({ ...dateSchema, enum: ['2024-05-06', '2024-05-07'] }),
-    ).toContain('.toISOString().slice(0, 10)');
+  it('keeps a date enum as its literals', () => {
+    const code = implementation({
+      ...dateSchema,
+      enum: ['2024-05-06', '2024-05-07'],
+    });
+    expect(code).toContain("bornAt: '2024-05-06' | '2024-05-07'");
+    expect(code).toContain('`/pets/${bornAt}`');
   });
 
   it('calls a configured encoder named like the callback parameter', () => {

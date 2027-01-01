@@ -817,7 +817,7 @@ describe('getScalar with formatType', () => {
     expect(result.value).toContain('2024-01-01');
   });
 
-  it('keeps typing a date enum as Date under useDates', () => {
+  it('types a date enum as its literals under useDates', () => {
     const ctx = createTestContextSpec({ override: { useDates: true } });
 
     const result = getScalar({
@@ -829,7 +829,7 @@ describe('getScalar with formatType', () => {
       context: ctx,
     });
 
-    expect(result.value).toBe('Date');
+    expect(result.value).toContain('2024-01-01');
   });
 
   it('ignores inherited members for document-supplied formats', () => {

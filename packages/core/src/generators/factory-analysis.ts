@@ -3,7 +3,7 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 import {
   getModelFormatType,
   isBinaryScalarSchema,
-  isDateFormatType,
+  isDateModelSchema,
 } from '../getters/scalar';
 import { resolveRef } from '../resolvers/ref';
 import type {
@@ -365,9 +365,7 @@ export function isBlobModel(schema: SchemaNode): boolean {
 
 function stringKind(target: SchemaNode, context: ContextSpec): string {
   if (isBlobModel(target)) return 'binary';
-  return isDateFormatType(target.format, context.output.override)
-    ? 'Date'
-    : 'string';
+  return isDateModelSchema(target, context.output.override) ? 'Date' : 'string';
 }
 
 function toJsonKind(kind: string): string {
