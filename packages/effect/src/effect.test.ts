@@ -309,6 +309,62 @@ describe('composites', () => {
     expect(effect).toBe('S.Array(S.Number)');
   });
 
+  describe.each([3, 4] as const)('open tuples on Effect %i', (version) => {
+    const decoder = (schema: OpenApiSchemaObject) => {
+      const { effect, consts } = gen(schema, { isEffectV4: version === 4 });
+      const code = `${consts}\nconst decoded = ${effect}`;
+      return version === 4
+        ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+        : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
+    };
+    const prefixItems: OpenApiSchemaObject[] = [
+      { type: 'string' },
+      { type: 'integer' },
+    ];
+
+    it('validates the items after the prefix', () => {
+      const decode = decoder({
+        type: 'array',
+        prefixItems,
+        items: { type: 'boolean' },
+        minItems: 0,
+      });
+      for (const value of [
+        ['a', 1],
+        ['a', 1, true, false],
+      ]) {
+        expect(decode(value)).toEqual(value);
+      }
+      expect(() => decode(['a'])).toThrow();
+      expect(() => decode(['a', 1, 'b'])).toThrow();
+    });
+
+    it('checks the length bounds', () => {
+      const decode = decoder({
+        type: 'array',
+        prefixItems,
+        items: { type: 'boolean' },
+        minItems: 3,
+        maxItems: 4,
+      });
+      expect(decode(['a', 1, true])).toEqual(['a', 1, true]);
+      expect(() => decode(['a', 1])).toThrow();
+      expect(() => decode(['a', 1, true, true, true])).toThrow();
+    });
+
+    it.each([
+      { items: false },
+      { items: { type: 'boolean' }, maxItems: 2 },
+    ] as OpenApiNonBooleanSchemaObject[])(
+      'takes no more items with %j',
+      (rest) => {
+        const decode = decoder({ type: 'array', prefixItems, ...rest });
+        expect(decode(['a', 1])).toEqual(['a', 1]);
+        expect(() => decode(['a', 1, true])).toThrow();
+      },
+    );
+  });
+
   it('emits S.Struct for objects with properties', () => {
     const { effect } = gen({
       type: 'object',
