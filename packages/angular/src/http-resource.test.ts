@@ -5041,6 +5041,117 @@ describe('angular httpResource generator', () => {
       expect(parse(null)).toBeNull();
     });
 
+    // The nullability can hide behind two references: a referenced
+    // response whose single JSON representation names a nullable
+    // component. The alias and the unresolved schema reference carry no
+    // `null` spelling, but a JSON `null` is still a valid body (#5053).
+    it('lets a JSON null reach a nullable schema behind a referenced response', () => {
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+      const base = createContextSpec(output);
+      const context: ContextSpec = {
+        ...base,
+        spec: {
+          ...base.spec,
+          components: {
+            schemas: {
+              Pet: {
+                type: 'object',
+                properties: { name: { type: 'string' } },
+              },
+              NullablePet: {
+                anyOf: [{ $ref: '#/components/schemas/Pet' }, { type: 'null' }],
+              },
+            },
+            responses: {
+              MaybePet: {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/NullablePet' },
+                  },
+                },
+              },
+              AllOfMaybePet: {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: {
+                      allOf: [
+                        { $ref: '#/components/schemas/NullablePet' },
+                        { $ref: '#/components/schemas/NullablePet' },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      };
+      const verbOption = createVerbOption({
+        response: getResponse({
+          responses: {
+            '200': { $ref: '#/components/responses/MaybePet' },
+            '201': {
+              description: 'created',
+              content: { 'text/plain': { schema: { type: 'string' } } },
+            },
+            '204': { description: 'empty' },
+          },
+          operationName: 'getPetById',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+      const allOfVerbOption = createVerbOption({
+        operationId: 'getAllOfPetById',
+        operationName: 'getAllOfPetById',
+        response: getResponse({
+          responses: {
+            '200': { $ref: '#/components/responses/AllOfMaybePet' },
+            '204': { description: 'empty' },
+          },
+          operationName: 'getAllOfPetById',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+      routeRegistry.set('getPetById', '/api/pets/${petId}');
+      routeRegistry.set('getAllOfPetById', '/api/pets/${petId}');
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: {
+          getPetById: verbOption,
+          getAllOfPetById: allOfVerbOption,
+        },
+        clientImplementation: '',
+      } as never);
+
+      expect(header).toContain(
+        'parse: (raw: unknown) => (raw === undefined ? undefined : MaybePetResponse.parse(raw))',
+      );
+      // The single-ref `allOf` collapses to the same alias, so both
+      // operations guard their parse the same way.
+      expect(
+        header.match(
+          /parse: \(raw: unknown\) => \(raw === undefined \? undefined : MaybePetResponse\.parse\(raw\)\)/g,
+        ),
+      ).toHaveLength(2);
+      expect(header).not.toContain('raw == null ? undefined');
+    });
+
     it('wraps parse in the Standard Schema helper', () => {
       const verbOption = createVerbOption({
         response: baseResponse({

@@ -4019,10 +4019,24 @@ export const generateResponseDateDeserializer = ({
     isParsed(type.contentType) &&
     getMediaTypeKind(type.contentType) !== 'ndjson' &&
     !isBinaryResponseType(type);
+  // A schema-less JSON media type of a sibling status is dropped from
+  // its types (inline) or from `representations` (referenced), but its
+  // unconstrained body still reaches the shared deserializer (#5053).
+  const hasUntypedJson = (type: ResReqTypesValue) =>
+    (type.untypedMediaTypes ?? []).some((contentType) =>
+      isJsonMedia({ contentType } as ResReqTypesValue),
+    ) ||
+    (type.additionalRepresentations ?? []).some(
+      (representation) =>
+        !representation.originalSchema &&
+        getMediaTypeKind(representation.contentType) !== 'event-stream' &&
+        isJsonMedia(representation as ResReqTypesValue),
+    );
   const siblingsConvert =
     byRepresentation &&
     successTypes.every((type) => {
       if (type === referencedType) return true;
+      if (hasUntypedJson(type)) return false;
       const jsonTypes = type.representations?.length
         ? type.representations.filter(isJsonMedia)
         : isJsonMedia(type)
@@ -4039,11 +4053,20 @@ export const generateResponseDateDeserializer = ({
   // root conversion would otherwise turn a text date string into a `Date`.
   const siblingOthers = successTypes
     .filter((type) => type !== referencedType)
-    .flatMap((type) =>
-      type.representations?.length ? type.representations : [type],
-    )
+    .flatMap((type) => [
+      ...(type.representations?.length ? type.representations : [type]),
+      // A schema-less non-JSON media type of a sibling is dropped from
+      // its types, but its body still passes through here (#5053).
+      ...(type.untypedMediaTypes ?? []).map(
+        (contentType) => ({ contentType }) as ResReqTypesValue,
+      ),
+    ])
     .filter((type) => type.contentType && !isJsonMedia(type));
   if (
+    // A schema-less JSON body anywhere in the success responses is
+    // unconstrained; when no typed media type survives to carry that
+    // declaration, only the response-level flag still sees it (#5053).
+    (!eventStream && response.hasUntypedJson) ||
     (!originalSchema && !byRepresentation) ||
     (eventStream && successTypes.length > 1) ||
     (!eventStream && !isParsed(contentType) && !byRepresentation) ||

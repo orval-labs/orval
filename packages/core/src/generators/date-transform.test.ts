@@ -5726,9 +5726,89 @@ describe('generateResponseDateDeserializer — referenced responses with several
         },
       },
     });
+    // The schema-less JSON type can also hide beside a typed text type of
+    // the same sibling status, inline or behind a referenced response:
+    // resolution drops it, but its body still reaches the deserializer.
+    const multiMedia: OpenApiResponseObject['content'] = {
+      'text/plain': { schema: { type: 'string' } },
+      [JSON_TYPE]: {},
+    };
+    const inlineMulti = build(content, {
+      parsesJsonBranch: true,
+      siblings: {
+        '201': { description: 'created', content: multiMedia },
+      },
+    });
+    const referencedMulti = build(content, {
+      parsesJsonBranch: true,
+      siblings: {
+        '201': { $ref: '#/components/responses/Created' } as never,
+      },
+      extraResponses: {
+        Created: { description: 'created', content: multiMedia },
+      },
+    });
+
+    const referencedMultiReversed = build(content, {
+      parsesJsonBranch: true,
+      siblings: {
+        '201': { $ref: '#/components/responses/Created' } as never,
+      },
+      extraResponses: {
+        Created: {
+          description: 'created',
+          content: {
+            [JSON_TYPE]: {},
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    });
+
+    // No typed media type survives to carry the declaration when every
+    // media type of the sibling is schema-less.
+    const inlineUntyped = build(content, {
+      parsesJsonBranch: true,
+      siblings: {
+        '201': {
+          description: 'created',
+          content: { 'text/plain': {}, [JSON_TYPE]: {} },
+        },
+      },
+    });
+    // The referenced response's own schema-less JSON representation is
+    // just as unconstrained.
+    const ownUntyped = build(
+      {
+        [JSON_TYPE]: dated,
+        'application/problem+json': undefined as never,
+        ...text,
+      },
+      { parsesJsonBranch: true },
+    );
 
     expect(referenced.result).toBeUndefined();
     expect(stringSchema.result).toBeUndefined();
+    expect(inlineMulti.result).toBeUndefined();
+    expect(referencedMulti.result).toBeUndefined();
+    expect(referencedMultiReversed.result).toBeUndefined();
+    expect(inlineUntyped.result).toBeUndefined();
+    expect(ownUntyped.result).toBeUndefined();
+    // Even when the referenced response has a single JSON type, so no
+    // representation conversion is involved.
+    const singleJson = build(
+      { [JSON_TYPE]: dated },
+      {
+        parsesJsonBranch: true,
+        siblings: {
+          '201': {
+            description: 'created',
+            content: { [JSON_TYPE]: {} },
+          },
+        },
+      },
+    );
+    expect(singleJson.result).toBeUndefined();
   });
 
   // A parameter value no referenced type declares still converts when every

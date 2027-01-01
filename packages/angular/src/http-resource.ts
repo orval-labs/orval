@@ -1502,7 +1502,8 @@ const getParseExpression = (
       (type) =>
         !!type.contentType &&
         (!responseTypeOverride || type.value === responseTypeOverride) &&
-        ((type.originalSchema && isSchemaNullable(type.originalSchema)) ||
+        (type.isNullable ||
+          (type.originalSchema && isSchemaNullable(type.originalSchema)) ||
           hasTopLevelNull(type.value)),
     ) ||
       (!responseTypeOverride && hasTopLevelNull(response.definition.success)));

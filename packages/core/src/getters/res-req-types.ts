@@ -153,6 +153,69 @@ const getMediaTypeSchema = (
   return mediaType.schema ?? undefined;
 };
 
+/**
+ * Whether a body schema admits a top-level `null`, following `$ref`s:
+ * `isSchemaNullable` alone cannot see behind a reference, and a nullable
+ * array item must not count (#5053).
+ */
+const admitsTopLevelNull = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  context: ContextSpec,
+  seen = new Set<string>(),
+): boolean => {
+  if (schema === undefined) return false;
+  if (!isInlineSchema(schema)) {
+    if (seen.has(schema.$ref)) return false;
+    seen.add(schema.$ref);
+    // One step at a time for a local component, so an alias cycle
+    // (`A` -> `B` -> `A`) ends at `seen` instead of recursing inside
+    // `resolveRef` (#5053).
+    const local = /^#\/components\/schemas\/(.+)$/
+      .exec(schema.$ref)?.[1]
+      ?.replaceAll('~1', '/')
+      .replaceAll('~0', '~');
+    let decoded = local;
+    try {
+      decoded = local === undefined ? undefined : decodeURIComponent(local);
+    } catch {
+      // A malformed escape keeps the raw name; the lookup just misses.
+    }
+    const target =
+      decoded === undefined
+        ? undefined
+        : context.spec.components?.schemas?.[decoded];
+    return admitsTopLevelNull(
+      target ?? resolveRef<OpenApiSchemaObject>(schema, context).schema,
+      context,
+      seen,
+    );
+  }
+  if (isSchemaNullable(schema)) return true;
+  if (!isBooleanJsonSchema(schema) && schema.const === null) return true;
+  if (isBooleanJsonSchema(schema)) return false;
+  const variants = [
+    ...(Array.isArray(schema.oneOf) ? schema.oneOf : []),
+    ...(Array.isArray(schema.anyOf) ? schema.anyOf : []),
+  ];
+  if (
+    variants.some((variant) =>
+      admitsTopLevelNull(variant, context, new Set(seen)),
+    )
+  ) {
+    return true;
+  }
+  // An `allOf` admits `null` only when every branch does, and a sibling
+  // `type` or `enum` without `null` still rejects it.
+  const allOf = Array.isArray(schema.allOf) ? schema.allOf : [];
+  return (
+    allOf.length > 0 &&
+    (schema.type === undefined ||
+      [schema.type].flat().includes('null' as never)) &&
+    (!Array.isArray(schema.enum) || schema.enum.includes(null)) &&
+    allOf.every((branch) => admitsTopLevelNull(branch, context, new Set(seen)))
+  );
+};
+
 function getResReqContentTypes({
   mediaType,
   mediaSchema,
@@ -329,10 +392,20 @@ export function getResReqTypes(
         const { contentType, mediaType } = firstEntry;
         const additionalRepresentations = representations
           .slice(1)
-          .map(({ contentType, mediaType }) => ({
-            contentType,
-            originalSchema: getMediaTypeSchema(mediaType, contentType, context),
-          }));
+          .map(({ contentType, mediaType }) => {
+            const originalSchema = getMediaTypeSchema(
+              mediaType,
+              contentType,
+              context,
+            );
+            return {
+              contentType,
+              originalSchema,
+              ...(admitsTopLevelNull(originalSchema, context) && {
+                isNullable: true,
+              }),
+            };
+          });
         const representationMetadata =
           additionalRepresentations.length > 0
             ? { additionalRepresentations }
@@ -345,6 +418,21 @@ export function getResReqTypes(
               context,
             ),
         );
+        const firstSchema = getMediaTypeSchema(mediaType, contentType, context);
+        const nullableMetadata = admitsTopLevelNull(firstSchema, context)
+          ? { isNullable: true }
+          : {};
+        const untypedMediaTypes = representations
+          .filter(
+            ({ contentType, mediaType }) =>
+              getMediaTypeSchema(mediaType, contentType, context) ===
+                undefined &&
+              !isBinaryContentType(contentType) &&
+              !isEventStreamMediaType(contentType),
+          )
+          .map(({ contentType }) => contentType);
+        const untypedMetadata =
+          untypedMediaTypes.length > 0 ? { untypedMediaTypes } : {};
 
         const isFormData = isFormDataContentType(contentType);
         const isFormUrlEncoded = isFormUrlEncodedContentType(contentType);
@@ -363,11 +451,8 @@ export function getResReqTypes(
               isRef: !inlineBlob,
               hasReadonlyProps: !inlineBlob && hasReadonlyProps,
               dependencies: inlineBlob ? [] : [name],
-              originalSchema: getMediaTypeSchema(
-                mediaType,
-                contentType,
-                context,
-              ),
+              originalSchema: firstSchema,
+              ...nullableMetadata,
               example: mediaType.example,
               examples: resolveExampleRefs(
                 mediaType.examples as
@@ -378,6 +463,7 @@ export function getResReqTypes(
               key,
               contentType,
               ...representationMetadata,
+              ...untypedMetadata,
             },
           ] as ResReqTypesValue[];
         }
@@ -435,11 +521,13 @@ export function getResReqTypes(
             formatTypeWarnings: formatTypeIssues.warnings,
             isRef: true,
             originalSchema: mediaType.schema,
+            ...nullableMetadata,
             example: mediaType.example,
             examples: resolveExampleRefs(mediaType.examples, context),
             key,
             contentType,
             ...representationMetadata,
+            ...untypedMetadata,
           },
         ] as ResReqTypesValue[];
       }
@@ -569,6 +657,9 @@ export function getResReqTypes(
               return {
                 ...resolvedValue,
                 ...(isStringAlias && { isStringAlias }),
+                ...(admitsTopLevelNull(mediaSchema, context) && {
+                  isNullable: true,
+                }),
                 imports: resolvedValue.imports,
                 dependencies: resolvedValue.dependencies,
                 contentType,
@@ -615,6 +706,9 @@ export function getResReqTypes(
             });
             return {
               ...resolvedValue,
+              ...(admitsTopLevelNull(mediaSchema, context) && {
+                isNullable: true,
+              }),
               imports: [...resolvedValue.imports, ...additionalImports],
               ...getFormCode(effectivePropName, formData, formUrlEncoded),
               formatTypeError: formatTypeIssues.errors[0],
@@ -631,9 +725,27 @@ export function getResReqTypes(
           },
         );
 
-        return contents
-          .filter(Boolean)
-          .map((x) => ({ ...x, key })) as ResReqTypesValue[];
+        // A media type without a schema resolves to no type above, but
+        // its body still reaches the client; keep its declaration on the
+        // surviving types so compatibility checks can see it (#5053).
+        const untypedMediaTypes = filterByContentType(
+          Object.entries(res.content)
+            .filter(
+              ([contentType, mediaType]) =>
+                getMediaTypeSchema(mediaType, contentType, context) ===
+                  undefined &&
+                !isBinaryContentType(contentType) &&
+                !isEventStreamMediaType(contentType),
+            )
+            .map(([contentType]) => ({ contentType })),
+          contentTypeFilter,
+        ).map(({ contentType }) => contentType);
+
+        return contents.filter(Boolean).map((x) => ({
+          ...x,
+          key,
+          ...(untypedMediaTypes.length > 0 && { untypedMediaTypes }),
+        })) as ResReqTypesValue[];
       }
       const swaggerSchema =
         'schema' in res
@@ -663,6 +775,9 @@ export function getResReqTypes(
         return [
           {
             ...resolvedValue,
+            ...(admitsTopLevelNull(swaggerSchema, context) && {
+              isNullable: true,
+            }),
             contentType: 'application/json',
             key,
           },
