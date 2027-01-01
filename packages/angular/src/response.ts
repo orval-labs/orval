@@ -72,10 +72,14 @@ export const getSuccessTypes = (
   response.types.success.flatMap((type) => {
     if (!type.additionalRepresentations?.length) return [type];
     const branches = [
-      { contentType: type.contentType, originalSchema: type.originalSchema },
+      {
+        contentType: type.contentType,
+        originalSchema: type.originalSchema,
+        isNullable: type.isNullable,
+      },
       ...type.additionalRepresentations,
     ];
-    return branches.map(({ contentType, originalSchema }) => {
+    return branches.map(({ contentType, originalSchema, isNullable }) => {
       const representation = type.representations?.find(
         (entry) => entry.contentType === contentType,
       );
@@ -84,6 +88,7 @@ export const getSuccessTypes = (
         ...type,
         contentType,
         originalSchema,
+        isNullable,
         additionalRepresentations: undefined,
         representations: undefined,
         // `text/json` is read as JSON, so it keeps the alias type.

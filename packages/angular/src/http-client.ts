@@ -1611,12 +1611,19 @@ export const generateHttpClientImplementation = (
     const jsonDatesPipeFor = (
       observe: Observe,
       parses: boolean = !!jsonSchemaRef,
+      branchContentType?: string,
     ) => {
       if (!deserializer) return '';
       const decodeBody = (input: string, response?: string) =>
         `${deserializer.name}(${input} as ${shouldValidateResponse ? 'unknown as ' : ''}${dataType}${
           deserializer.takesContentType
-            ? `, ${response ? `(${response}.headers.get('content-type')?.trim() || ${acceptName})` : acceptName}`
+            ? `, ${
+                branchContentType
+                  ? `'${jsStringLiteralEscape(branchContentType)}'`
+                  : response
+                    ? `(${response}.headers.get('content-type')?.trim() || ${acceptName})`
+                    : acceptName
+              }`
             : ''
         })${parses ? '' : ` as ${parsedJsonReturnType}`}`;
       return observe === 'events'
@@ -1633,7 +1640,7 @@ export const generateHttpClientImplementation = (
         `<${branch?.returnType ?? parsedJsonReturnType}>`,
         'json',
         observe,
-      )}${jsonDatesPipeFor(observe, branch ? !!branch.schema : undefined)}${jsonPipeFor(observe, branch ? branch.schema?.schemaRef : jsonSchemaRef)};`;
+      )}${jsonDatesPipeFor(observe, branch ? !!branch.schema : undefined, branch?.schema ? branch.contentType : undefined)}${jsonPipeFor(observe, branch ? branch.schema?.schemaRef : jsonSchemaRef)};`;
     const requestHeaders = getAngularHttpHeadersExpression({
       recordTypeName,
       jsonBody,

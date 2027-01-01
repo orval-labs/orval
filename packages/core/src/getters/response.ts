@@ -159,10 +159,17 @@ export function getResponse({
     ),
     contentType,
   );
-  const hasUntypedJson = successMediaTypes.some(
-    ({ contentType, schema }) =>
-      getMediaTypeKind(contentType) === 'json' && schema === undefined,
-  );
+  const untypedJsonMediaTypes = [
+    ...new Set(
+      successMediaTypes
+        .filter(
+          ({ contentType, schema }) =>
+            getMediaTypeKind(contentType) === 'json' && schema === undefined,
+        )
+        .map(({ contentType }) => contentType),
+    ),
+  ];
+  const hasUntypedJson = untypedJsonMediaTypes.length > 0;
   const hasBodyless = successContents.some(
     (content) => Object.keys(content).length === 0,
   );
@@ -237,7 +244,7 @@ export function getResponse({
     ...(blobTypeName !== 'Blob' && { blobTypeName }),
     types: groupedByStatus,
     contentTypes,
-    ...(hasUntypedJson && { hasUntypedJson }),
+    ...(hasUntypedJson && { hasUntypedJson, untypedJsonMediaTypes }),
     ...(hasOnlyRawText && { hasOnlyRawText }),
     ...(hasNoParsedBody && { hasNoParsedBody }),
     schemas,

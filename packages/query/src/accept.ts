@@ -9,6 +9,7 @@ import {
   getSuccessResponseType,
   getUniqueName,
   isBinaryResponseType,
+  isSameMediaType,
   isBodylessResponse,
   isTextContentType,
   jsStringLiteralEscape,
@@ -232,7 +233,21 @@ export const getJsonResponses = (
       },
     });
   }
-  return [...groups.values()];
+  // A schema-less JSON body suppresses only its own media type's
+  // deserializer, not a sibling branch's (#5053).
+  return [...groups.values()].map((group) => ({
+    ...group,
+    response: {
+      ...group.response,
+      hasUntypedJson: response.untypedJsonMediaTypes
+        ? response.untypedJsonMediaTypes.some((contentType) =>
+            group.contentTypes.some((selected) =>
+              isSameMediaType(contentType, selected),
+            ),
+          )
+        : response.hasUntypedJson,
+    },
+  }));
 };
 
 /** Whether `$accept` is one of the media types. */
