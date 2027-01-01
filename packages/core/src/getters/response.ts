@@ -64,7 +64,8 @@ function normalizeNoContentResponse(
 
   // Match the omitted-content path when an impossible schema denotes no body.
   const hasOnlyImpossibleSchemas = mediaTypes.every(([, { schema }]) => {
-    if (schema === undefined) return false;
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    if (schema === undefined || schema === null) return false;
     const payload = isInlineSchema(schema)
       ? schema
       : resolveRef<OpenApiSchemaObject>(schema, context).schema;
@@ -87,12 +88,12 @@ function normalizeNoContentResponse(
  */
 function isRawText(
   contentType: string,
-  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | null | undefined,
   context: ContextSpec,
 ): boolean {
   const kind = getMediaTypeKind(contentType);
   if (kind !== 'text') return kind === 'event-stream' || kind === 'ndjson';
-  const schemaKind = getSchemaKind(schema, context);
+  const schemaKind = getSchemaKind(schema ?? undefined, context);
   return (
     schemaKind === 'string' ||
     (isXmlContentType(contentType) && schemaKind !== 'binary')

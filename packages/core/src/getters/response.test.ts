@@ -925,6 +925,34 @@ describe('getResponse', () => {
     });
   });
 
+  // Some generators write it for a response without a schema.
+  it.each([
+    ['204', 'application/json'],
+    ['204', 'text/plain'],
+    ['200', 'text/plain'],
+  ])(
+    'reads a %s with `schema: null` as %s without a schema',
+    (status, type) => {
+      const response = getResponse({
+        responses: {
+          [status]: {
+            description: 'ok',
+            content: { [type]: { schema: null } },
+          },
+        } as unknown as OpenApiResponsesObject,
+        operationName: 'readX',
+        context,
+      });
+
+      expect(response.declaredSuccess).toEqual({
+        mediaTypes: [{ status, contentType: type, hasSchema: false }],
+        bodylessStatuses: [],
+      });
+      expect(response.hasUntypedJson).toBeUndefined();
+      expect(response.hasOnlyRawText).toBeUndefined();
+    },
+  );
+
   describe('content type filter on a $ref to components/responses', () => {
     const refContext: ContextSpec = {
       ...context,
