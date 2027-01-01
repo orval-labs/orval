@@ -134,6 +134,24 @@ describe('multipart array items that are files (#5158)', () => {
         expect(nullableArray.accepts([file])).toBe(true);
         expect(nullableArray.accepts([null])).toBe(false);
       });
+
+      it('keeps the constraints of the string a text item can be', () => {
+        const { accepts } = build(
+          {
+            type: 'array',
+            items: {
+              type: ['string', 'null'],
+              contentMediaType: 'text/plain',
+              minLength: 3,
+              pattern: '^abc',
+            },
+          },
+          { target },
+        );
+        expect(accepts([file, 'abc', null])).toBe(true);
+        expect(accepts([''])).toBe(false);
+        expect(accepts(['xyz'])).toBe(false);
+      });
     },
   );
 
@@ -180,5 +198,15 @@ describe('multipart array items that are files (#5158)', () => {
     );
     const { files } = parse({ files: ['aGk='] }) as { files: unknown[] };
     expect(files[0]).toBeInstanceOf(Blob);
+  });
+
+  it('takes text items of an MCP tool input as constrained strings', () => {
+    const { accepts } = build(
+      { type: 'array', items: { type: 'string', minLength: 3 } },
+      { jsonInput: 'form', contentType: 'text/csv' },
+    );
+    expect(accepts(['a,b'])).toBe(true);
+    expect(accepts([''])).toBe(false);
+    expect(accepts([file])).toBe(false);
   });
 });

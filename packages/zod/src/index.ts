@@ -2177,13 +2177,6 @@ export const generateZodValidationSchemaDefinition = (
      */
     propertyOverrides?: Record<string, ZodValidationSchemaDefinition>;
     /**
-     * Like `propertyOverrides`, but replaces only the item schema of array
-     * properties, so the array keeps its own bounds, default and metadata.
-     */
-    propertyItemOverrides?: Record<string, ZodValidationSchemaDefinition>;
-    /** Replaces the item schema when THIS schema is an array. */
-    itemOverride?: ZodValidationSchemaDefinition;
-    /**
      * Internal registry to keep generated const names unique within a single
      * schema generation tree without leaking suffixes across unrelated top-level
      * schemas.
@@ -3761,23 +3754,22 @@ export const generateZodValidationSchemaDefinition = (
       case 'array': {
         functions.push([
           'array',
-          rules?.itemOverride ??
-            generateZodValidationSchemaDefinition(
-              // An omitted `items` allows any item, like `items: true`.
-              schema.items ?? true,
-              getItemContext(context, schema.items),
-              camel(`${name}-item`),
-              strict,
-              isZodV4,
-              {
-                required: true,
-                path: joinPath(path, 'items'),
-                constNameRegistry,
-                useReusableSchemas,
-                schemaExtension: rules?.schemaExtension,
-                urlEncoded,
-              },
-            ),
+          generateZodValidationSchemaDefinition(
+            // An omitted `items` allows any item, like `items: true`.
+            schema.items ?? true,
+            getItemContext(context, schema.items),
+            camel(`${name}-item`),
+            strict,
+            isZodV4,
+            {
+              required: true,
+              path: joinPath(path, 'items'),
+              constNameRegistry,
+              useReusableSchemas,
+              schemaExtension: rules?.schemaExtension,
+              urlEncoded,
+            },
+          ),
         ]);
         break;
       }
@@ -4041,11 +4033,6 @@ export const generateZodValidationSchemaDefinition = (
                     isZodV4,
                     {
                       required: requiredKeys.has(key),
-                      itemOverride:
-                        rules?.propertyItemOverrides &&
-                        Object.hasOwn(rules.propertyItemOverrides, key)
-                          ? rules.propertyItemOverrides[key]
-                          : undefined,
                       path: joinPath(path, key),
                       constNameRegistry,
                       useReusableSchemas,
@@ -7845,6 +7832,32 @@ export const dereference = (
 };
 
 /**
+ * Rewrites the items of a multipart array that are files, so that the array is
+ * generated like any other one.
+ */
+const toFileItems = (
+  items: OpenApiNonBooleanSchemaObject,
+  fileType: 'binary' | 'text',
+  context: ContextSpec,
+): OpenApiSchemaObject => {
+  const file: OpenApiSchemaObject = {
+    type: 'string',
+    contentMediaType: 'application/octet-stream',
+  };
+  if (fileType === 'binary') {
+    return {
+      ...file,
+      ...(isSchemaNullable(items) && { type: ['string', 'null'] }),
+      ...(items.description && { description: items.description }),
+    };
+  }
+  // The keywords of a text item constrain the string, not the file.
+  const { contentMediaType: _, ...text } = items;
+  // The client makes a text file of a string.
+  return context.jsonInput ? text : { anyOf: [file, text] };
+};
+
+/**
  * Generate zod schema for form-data request body.
  * Handles file type detection for top-level properties based on encoding.contentType
  * and contentMediaType. Mirrors type gen's resolveFormDataRootObject.
@@ -7882,19 +7895,8 @@ export const generateFormDataZodSchema = (
 
   // Precompute file type overrides for top-level properties only
   const propertyOverrides: Record<string, ZodValidationSchemaDefinition> = {};
-  const propertyItemOverrides: Record<string, ZodValidationSchemaDefinition> =
-    {};
-  const inlinedProperties: Record<string, OpenApiSchemaObject> = {};
-
-  const getFileFunctions = (fileType: 'binary' | 'text'): [string, unknown][] =>
-    fileType === 'binary'
-      ? getBlobFunctions(getPropertyContext(formContext))
-      : // The client makes a text file of a string.
-        [
-          context.jsonInput
-            ? ['string', undefined]
-            : ['fileOrString', getGlobalTypeNames(context).blob],
-        ];
+  // Array properties whose items are files, with the items made explicit.
+  const fileArrays: Record<string, OpenApiSchemaObject> = {};
 
   if (schema.properties) {
     for (const key of Object.keys(schema.properties)) {
@@ -7924,7 +7926,15 @@ export const generateFormDataZodSchema = (
         // `Blob | File | null` (#4141). Same precedence as the main path.
         const isNullable =
           !!resolvedPropSchema && isSchemaNullable(resolvedPropSchema);
-        const fileFunctions = getFileFunctions(fileType);
+        const fileFunctions: [string, unknown][] =
+          fileType === 'binary'
+            ? getBlobFunctions(getPropertyContext(formContext))
+            : // The client makes a text file of a string.
+              [
+                context.jsonInput
+                  ? ['string', undefined]
+                  : ['fileOrString', getGlobalTypeNames(context).blob],
+              ];
         if (!isRequired && isNullable) {
           fileFunctions.push(['nullish', undefined]);
         } else if (isNullable) {
@@ -7955,13 +7965,12 @@ export const generateFormDataZodSchema = (
                 encoding?.[key]?.contentType,
               );
         if (itemFileType) {
-          const itemFunctions = getFileFunctions(itemFileType);
-          if (isSchemaNullable(resolvedItems)) {
-            itemFunctions.push(['nullable', undefined]);
-          }
-          propertyItemOverrides[key] = { functions: itemFunctions, consts: [] };
-          // A named reference would keep the component's own items.
-          if (useReusableSchemas) inlinedProperties[key] = resolvedPropSchema;
+          // Only the items change, so the array keeps its bounds, default,
+          // metadata and nullability.
+          fileArrays[key] = {
+            ...resolvedPropSchema,
+            items: toFileItems(resolvedItems, itemFileType, context),
+          };
         }
       }
     }
@@ -7969,10 +7978,10 @@ export const generateFormDataZodSchema = (
 
   // Delegate to generic handler with file type overrides
   return generateZodValidationSchemaDefinition(
-    Object.keys(inlinedProperties).length > 0
+    Object.keys(fileArrays).length > 0
       ? {
           ...schema,
-          properties: { ...schema.properties, ...inlinedProperties },
+          properties: { ...schema.properties, ...fileArrays },
         }
       : schema,
     formContext,
@@ -7984,10 +7993,6 @@ export const generateFormDataZodSchema = (
       propertyOverrides:
         Object.keys(propertyOverrides).length > 0
           ? propertyOverrides
-          : undefined,
-      propertyItemOverrides:
-        Object.keys(propertyItemOverrides).length > 0
-          ? propertyItemOverrides
           : undefined,
       useReusableSchemas,
       schemaExtension,
