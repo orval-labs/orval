@@ -28,9 +28,9 @@ import type { EventOutput, ListEventsParams, ReminderOutput } from './model';
 
 import * as zod from 'zod';
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 type AngularHttpParamValue =
   | string

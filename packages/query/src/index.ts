@@ -20,6 +20,7 @@ import {
   rewriteImportsForResponseValidation,
   STREAMED_QUERY_HELPER_NAME,
   stripComments,
+  uniqueBy,
 } from '@orval/core';
 import {
   generateFetchExtraFiles,
@@ -29,11 +30,7 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import {
-  getAngularHttpErrorTypes,
-  getQueryHeader,
-  getRawResponseType,
-} from './client';
+import { getQueryHeader, getRawResponseType } from './client';
 import {
   getAngularQueryDependencies,
   getReactQueryDependencies,
@@ -122,6 +119,12 @@ export const generateQueryHeader: ClientHeaderBuilder = (params) => {
   const needsSecondParameter =
     (params.isRequestOptions && params.isMutator) ||
     code.includes('SecondParameter<');
+  const fileDeclarations = uniqueBy(
+    params.fileDeclarations ?? [],
+    ({ name }) => name,
+  )
+    .map(({ exported, code }) => `${exported ? 'export ' : ''}${code}\n`)
+    .join('');
 
   const innerHeader = getQueryHeader(params);
   const innerImpl =
@@ -137,7 +140,7 @@ ${
   needsSecondParameter
     ? `type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];\n\n`
     : ''
-}${getAngularHttpErrorTypes(code)}
+}${fileDeclarations}
 ${innerImpl}
 ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
@@ -286,6 +289,7 @@ const generateQueryWithMutators = async (
     implementation: hookImplementation,
     imports: hookImports,
     mutators,
+    fileDeclarations,
   } = await generateQueryHook(
     normalizedVerbOptions,
     options,
@@ -307,6 +311,7 @@ const generateQueryWithMutators = async (
         : []),
     ],
     mutators,
+    fileDeclarations,
     ...(isFetchHttpClient && { docComment: '' }),
   };
 };

@@ -41,9 +41,9 @@ import type {
 
 import { tenantQueryKey } from '../mutator/tenant-query-key';
 import { appendTenant } from '../mutator/append-tenant';
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 type AngularHttpParamValue =
   | string
@@ -1940,7 +1940,7 @@ export const getGetNotesQueryKey = ($accept?: GetNotesAccept) => {
 
 export const getGetNotesQueryOptions = <
   TData = Awaited<ReturnType<typeof getNotes>>,
-  TError = $HttpErrorResponseWithBody<unknown>,
+  TError = $HttpErrorResponseWithBody<string | Blob>,
 >(
   http: HttpClient,
   options?: {
@@ -1973,11 +1973,11 @@ export const getGetNotesQueryOptions = <
 export type GetNotesQueryResult = NonNullable<
   Awaited<ReturnType<typeof getNotes>>
 >;
-export type GetNotesQueryError = $HttpErrorResponseWithBody<unknown>;
+export type GetNotesQueryError = $HttpErrorResponseWithBody<string | Blob>;
 
 export function injectGetNotes<
   TData = Awaited<ReturnType<typeof getNotes>>,
-  TError = $HttpErrorResponseWithBody<unknown>,
+  TError = $HttpErrorResponseWithBody<string | Blob>,
 >(
   options?:
     | {

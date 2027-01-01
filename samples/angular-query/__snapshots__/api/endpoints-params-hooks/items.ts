@@ -34,9 +34,9 @@ import { paramsSerializer } from '../mutator/params-hooks';
 import { paramsFilter } from '../mutator/params-hooks';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 export const listItems = (
   http: HttpClient,

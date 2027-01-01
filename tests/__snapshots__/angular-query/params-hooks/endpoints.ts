@@ -24,9 +24,9 @@ import type { SearchParams, SearchResult } from './model';
 
 import { customParamsSerializer } from '../../../mutators/params-serializer';
 import { flattenParamsFilter } from '../../../mutators/params-filter';
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 export const search = (
   http: HttpClient,

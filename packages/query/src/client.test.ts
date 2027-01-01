@@ -2209,29 +2209,13 @@ describe('getQueryErrorType with the Angular HttpClient (#4939)', () => {
       errorMutator,
       forceSuccessResponse,
       false,
-      'HttpErrorResponse',
+      'RequestError',
     );
 
-  it('is HttpErrorResponse with the error body', () => {
-    expect(errorType()).toBe('$HttpErrorResponseWithBody<NotFound | Invalid>');
+  it('is the error type of the request when the framework reports one', () => {
+    expect(errorType()).toBe('RequestError');
     // `forceSuccessResponse` only changes what the fetch client throws.
-    expect(errorType(undefined, true)).toBe(
-      '$HttpErrorResponseWithBody<NotFound | Invalid>',
-    );
-  });
-
-  it('has an unknown body for an operation without error responses', () => {
-    expect(
-      getQueryErrorType(
-        'Health',
-        { ...response, definition: { success: 'void', errors: '' } },
-        OutputHttpClient.ANGULAR,
-        undefined,
-        false,
-        false,
-        'HttpErrorResponse',
-      ),
-    ).toBe('$HttpErrorResponseWithBody<unknown>');
+    expect(errorType(undefined, true)).toBe('RequestError');
   });
 
   it('keeps the error type of a custom mutator', () => {
@@ -2241,7 +2225,7 @@ describe('getQueryErrorType with the Angular HttpClient (#4939)', () => {
     );
   });
 
-  it('keeps the error body for a framework without HttpClient', () => {
+  it('keeps the error body for a framework that reports none', () => {
     expect(
       getQueryErrorType('ListPets', response, OutputHttpClient.ANGULAR),
     ).toBe('NotFound | Invalid');

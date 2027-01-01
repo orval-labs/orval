@@ -106,9 +106,9 @@ function orvalParseStandardSchema<O>(
   return result.data;
 }
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 export const listItems = (
   http: HttpClient,

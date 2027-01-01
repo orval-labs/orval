@@ -2946,6 +2946,7 @@ export interface GeneratorMockOutputFull {
 
 export interface GeneratorTarget {
   imports: GeneratorImport[];
+  fileDeclarations?: SharedTypeDeclaration[];
   implementation: string;
   mockOutputs: GeneratorMockOutput[];
   mutators?: GeneratorMutator[];
@@ -2963,6 +2964,7 @@ export interface GeneratorTarget {
 
 export interface GeneratorTargetFull {
   imports: GeneratorImport[];
+  fileDeclarations?: SharedTypeDeclaration[];
   implementation: string;
   mockOutputs: GeneratorMockOutputFull[];
   mutators?: GeneratorMutator[];
@@ -2977,6 +2979,7 @@ export interface GeneratorTargetFull {
 
 export interface GeneratorOperation {
   imports: GeneratorImport[];
+  fileDeclarations?: SharedTypeDeclaration[];
   implementation: string;
   mockOutputs: GeneratorMockOutputFull[];
   tags: string[];
@@ -3006,6 +3009,7 @@ export interface GeneratorOperation {
 export interface GeneratorOperationTarget {
   operationName: string;
   imports: GeneratorImport[];
+  fileDeclarations?: SharedTypeDeclaration[];
   implementation: string;
   mockOutputs: GeneratorMockOutput[];
   mockOutputsFull: GeneratorMockOutputFull[];
@@ -3112,6 +3116,11 @@ export interface GeneratorClient {
   implementation: string;
   imports: GeneratorImport[];
   mutators?: GeneratorMutator[];
+  /**
+   * Declarations that the header of a file with this operation must contain.
+   * Those with one name are declared once.
+   */
+  fileDeclarations?: SharedTypeDeclaration[];
   /** Optional replacements for the operation's mutator bindings (e.g. local aliases). */
   mutatorOverrides?: Partial<
     Record<
@@ -3240,6 +3249,8 @@ export type ClientHeaderBuilder = (params: {
   tag?: string;
   isDefaultTagBucket?: boolean;
   clientImplementation: string;
+  /** What the operations of the file report, see `GeneratorClient`. */
+  fileDeclarations?: SharedTypeDeclaration[];
 }) => string | HeaderResult;
 
 export type ClientFooterBuilder = (params: {
@@ -3693,6 +3704,7 @@ export type GeneratorClientHeader = (data: {
   provideIn: boolean | 'root' | 'any';
   hasAwaitedType: boolean;
   titles: GeneratorClientExtra;
+  fileDeclarations?: SharedTypeDeclaration[];
   output: NormalizedOutputOptions;
   spec?: OpenApiDocument;
   verbOptions: Record<string, GeneratorVerbOptions>;

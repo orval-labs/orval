@@ -17,9 +17,12 @@ import {
 } from '../api/endpoints-bigint-requests/items';
 import {
   type CreatePetsMutationError,
+  type DownloadFileQueryError,
   injectCreatePets,
   injectListPets,
+  injectShowPetText,
   type ListPetsQueryError,
+  type ShowPetTextQueryError,
 } from '../api/endpoints-no-transformer/pets/pets';
 import {
   injectListItems,
@@ -27,9 +30,9 @@ import {
 } from '../api/endpoints-nullable-headers/items';
 import type { Error as PetError } from '../api/model-no-transformer';
 
-type ErrorWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface ErrorWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 // `listPets` and `createPets` declare an error schema, `listItems` and
 // `deleteItems` declare none.
@@ -76,6 +79,46 @@ describe('the error of a query without a custom mutator', () => {
       expect(deleteItems.error()?.status).toBeUndefined();
       expect(deleteItems.error()?.error).toBeUndefined();
     });
+  });
+
+  it('keeps the type of the body after an instanceof check', () => {
+    // The type of `error()` on a query: narrowing a union with `null`.
+    const read = (error: ListPetsQueryError | null) => {
+      if (error instanceof HttpErrorResponse) {
+        expectTypeOf(error.error).toEqualTypeOf<PetError | null>();
+        // @ts-expect-error: the error schema has no such field.
+        return error.error?.missing;
+      }
+      return;
+    };
+
+    expect(read(null)).toBeUndefined();
+  });
+
+  it('has the body that HttpClient leaves for the response type', () => {
+    expectTypeOf<ShowPetTextQueryError['error']>().toEqualTypeOf<
+      string | null
+    >();
+    expectTypeOf<DownloadFileQueryError['error']>().toEqualTypeOf<Blob | null>();
+  });
+
+  it('holds the body of a text request as a string', async () => {
+    const text = runInInjectionContext(TestBed.inject(Injector), () =>
+      injectShowPetText('1'),
+    );
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    await vi.waitFor(() => {
+      httpMock
+        .expectOne('/pets/1/text')
+        .flush(
+          { code: 7, message: 'Bad id' },
+          { status: 400, statusText: 'Bad Request' },
+        );
+    });
+    await vi.waitFor(() => expect(text.isError()).toBe(true));
+
+    expect(text.error()?.error).toBe('{"code":7,"message":"Bad id"}');
   });
 
   it('holds the status and the body of the response', async () => {

@@ -1,5 +1,6 @@
 import type {
   ContextSpec,
+  GeneratorImport,
   GeneratorMutator,
   GeneratorOptions,
   GeneratorVerbOptions,
@@ -11,6 +12,7 @@ import type {
   InvalidateTargetParam,
   OutputClient,
   OutputHttpClient,
+  SharedTypeDeclaration,
 } from '@orval/core';
 
 import type { ResponseAccept } from './accept';
@@ -93,6 +95,15 @@ export interface MutationHookBodyContext {
   optionalQueryClientArgument: string;
 }
 
+/** The error type of a client that rejects with its own error class. */
+export interface RequestError {
+  type: string;
+  /** The import of the class. */
+  import: GeneratorImport;
+  /** The declaration of the type, which a file with the type needs once. */
+  declaration: SharedTypeDeclaration;
+}
+
 /**
  * FrameworkAdapter encapsulates all framework-specific behavior for the query generator.
  * Each framework (React, Vue, Angular, Svelte, Solid) implements this interface.
@@ -169,6 +180,15 @@ export interface FrameworkAdapter {
 
   /** Angular: 'http, ' when isAngularHttp && !mutator. Others: '' */
   getMutationHttpPrefix(mutator?: GeneratorMutator): string;
+
+  /**
+   * The error type of a hook, for an adapter whose client rejects with its own
+   * error class. Only for an operation without a custom mutator. Angular only.
+   */
+  getRequestError?(
+    verbOptions: GeneratorVerbOptions,
+    context: ContextSpec,
+  ): RequestError;
 
   /**
    * How the operation picks one of several success media types, for an adapter

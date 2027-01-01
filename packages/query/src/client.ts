@@ -16,6 +16,7 @@ import {
   generateRequestDateSerializer,
   generateResponseDateDeserializer,
   type GeneratedDateDeserializer,
+  type ContextSpec,
   type GeneratorDependency,
   type GeneratorMutator,
   type GeneratorOptions,
@@ -164,6 +165,35 @@ export const getRawResponseType = (
     return;
   }
   return responseType === 'text' ? 'string' : blobTypeName;
+};
+
+/**
+ * How `HttpClient` reads the response of an operation: the `responseType`
+ * option of the request, and the values that the request can send it with.
+ */
+export const getAngularResponseType = (
+  verbOptions: GeneratorVerbOptions,
+  context: ContextSpec,
+) => {
+  const accept = getResponseAccept(verbOptions, context);
+  const acceptResponseType = accept && getAcceptResponseType(accept);
+  const dependsOnAccept = !!acceptResponseType && !acceptResponseType.constant;
+  const constant = acceptResponseType
+    ? acceptResponseType.constant
+    : (getOnlyAccept(verbOptions, context)?.responseType ??
+      getSuccessResponseType(verbOptions.response));
+  return {
+    acceptResponseType,
+    dependsOnAccept,
+    option: dependsOnAccept
+      ? '$responseType'
+      : constant && constant !== 'json'
+        ? `'${constant}'`
+        : undefined,
+    values: dependsOnAccept
+      ? [...new Set(accept.responseTypes.values())]
+      : [constant ?? 'json'],
+  };
 };
 
 const ANGULAR_HTTP_CLIENT_REQUIRED =
@@ -422,24 +452,20 @@ export const generateAngularHttpRequestFunction = (
   // Use only success response content types to determine responseType
   // (response.contentTypes includes error responses which may be JSON and would
   // incorrectly prevent text/blob responseType from being set)
-  const acceptResponseType = accept && getAcceptResponseType(accept);
-  const dependsOnAccept = !!acceptResponseType && !acceptResponseType.constant;
-  const constantResponseType = acceptResponseType
-    ? acceptResponseType.constant
-    : (onlyAccept?.responseType ?? getSuccessResponseType(response));
-  const responseTypeOption = dependsOnAccept
-    ? '$responseType'
-    : constantResponseType && constantResponseType !== 'json'
-      ? `'${constantResponseType}'`
-      : undefined;
+  const {
+    acceptResponseType,
+    dependsOnAccept,
+    option: responseTypeOption,
+  } = getAngularResponseType(verbOptions, context);
   if (responseTypeOption) {
     httpOptions.push(`responseType: ${responseTypeOption}`);
   }
 
-  const acceptDeclarations = acceptResponseType
-    ? `const $accept = ${getAcceptExpression(accept, headers)};
+  const acceptDeclarations =
+    accept && acceptResponseType
+      ? `const $accept = ${getAcceptExpression(accept, headers)};
     ${dependsOnAccept ? `const $responseType = ${acceptResponseType.expression};\n    ` : ''}`
-    : '';
+      : '';
 
   const optionsStr =
     httpOptions.length > 0 ? `, { ${httpOptions.join(', ')} }` : '';
@@ -1116,52 +1142,6 @@ const dedupeUnionTypes = (types: string): string => {
   return unique.join(' | ');
 };
 
-// The local names that the Angular `HttpErrorResponse` can have in a file.
-const ANGULAR_HTTP_ERROR_NAMES = [
-  'HttpErrorResponse',
-  'AngularHttpErrorResponse',
-] as const;
-
-export type AngularHttpErrorName = (typeof ANGULAR_HTTP_ERROR_NAMES)[number];
-
-// `$` cannot appear in a schema's type name, so no type here can clash with one.
-const getAngularHttpErrorTypeName = (name: AngularHttpErrorName) =>
-  `$${name}WithBody`;
-
-/** The declarations of the error types that `code` names. */
-export const getAngularHttpErrorTypes = (code: string) =>
-  ANGULAR_HTTP_ERROR_NAMES.filter((name) =>
-    code.includes(`${getAngularHttpErrorTypeName(name)}<`),
-  )
-    .map(
-      (name) =>
-        `type ${getAngularHttpErrorTypeName(name)}<TBody> = Omit<${name}, 'error'> & {\n  readonly error: TBody | null;\n};\n\n`,
-    )
-    .join('');
-
-/** A schema can have the name of the Angular class, which then gets an alias. */
-export const getAngularHttpErrorName = (
-  reservedSchemaNames?: ReadonlySet<string>,
-): AngularHttpErrorName =>
-  reservedSchemaNames?.has('HttpErrorResponse')
-    ? 'AngularHttpErrorResponse'
-    : 'HttpErrorResponse';
-
-/**
- * Not one of `ANGULAR_HTTP_DEPENDENCIES`, which custom mutator files import
- * too.
- */
-export const getAngularHttpErrorImport = (
-  reservedSchemaNames?: ReadonlySet<string>,
-) => {
-  const name = getAngularHttpErrorName(reservedSchemaNames);
-  return {
-    name: 'HttpErrorResponse',
-    ...(name !== 'HttpErrorResponse' && { alias: name }),
-    importPath: '@angular/common/http',
-  };
-};
-
 export const getQueryErrorType = (
   operationName: string,
   response: GetterResponse,
@@ -1169,8 +1149,8 @@ export const getQueryErrorType = (
   mutator?: GeneratorMutator,
   forceSuccessResponse?: boolean,
   includeHttpErrorResponse?: boolean,
-  // Set for the Angular `HttpClient`: the local name of its error class.
-  angularHttpErrorName?: AngularHttpErrorName,
+  // The adapter's own error type, see `getRequestError`.
+  requestErrorType?: string,
 ) => {
   const errorsType = dedupeUnionTypes(response.definition.errors || 'unknown');
 
@@ -1186,11 +1166,8 @@ export const getQueryErrorType = (
       : errorsType;
   }
 
-  // `HttpClient` rejects with an `HttpErrorResponse`, whose `error` holds the
-  // response body. The query header declares the type that gives it the error
-  // schema. See #4939.
-  if (angularHttpErrorName) {
-    return `${getAngularHttpErrorTypeName(angularHttpErrorName)}<${errorsType}>`;
+  if (requestErrorType) {
+    return requestErrorType;
   }
 
   if (httpClient === OutputHttpClient.AXIOS) {

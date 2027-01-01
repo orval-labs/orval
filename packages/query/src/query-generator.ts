@@ -51,14 +51,7 @@ import {
   getHeaderAcceptExpression,
   type ResponseAccept,
 } from './accept';
-import {
-  type AngularHttpErrorName,
-  getAngularHttpErrorImport,
-  getAngularHttpErrorName,
-  getHookOptions,
-  getQueryErrorType,
-  getQueryOptions,
-} from './client';
+import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
 import { generateMutationHook } from './mutation-generator';
@@ -977,7 +970,7 @@ const generateQueryImplementation = ({
   fetcherInOptions,
   forceSuccessResponse,
   includeHttpErrorResponse,
-  angularHttpErrorName,
+  requestErrorType,
   route,
   doc,
   cacheHelperDoc,
@@ -1032,7 +1025,7 @@ const generateQueryImplementation = ({
   fetcherInOptions?: boolean;
   forceSuccessResponse?: boolean;
   includeHttpErrorResponse?: boolean;
-  angularHttpErrorName?: AngularHttpErrorName;
+  requestErrorType?: string;
   route: string;
   doc?: string;
   cacheHelperDoc: string;
@@ -1201,7 +1194,7 @@ const generateQueryImplementation = ({
     mutator,
     forceSuccessResponse,
     includeHttpErrorResponse,
-    angularHttpErrorName,
+    requestErrorType,
   );
 
   const definedInitialDataQueryArguments = adapter.generateQueryArguments({
@@ -1924,9 +1917,9 @@ export const generateQueryHook = async (
 
   let implementation = '';
   let mutators: GeneratorMutator[] | undefined;
-  const angularHttpErrorName = adapter.isAngularHttp
-    ? getAngularHttpErrorName(context.reservedSchemaNames)
-    : undefined;
+  const requestError = mutator
+    ? undefined
+    : adapter.getRequestError?.(verbOptions, context);
 
   const {
     effectiveUseQuery,
@@ -2128,7 +2121,7 @@ export const generateQueryHook = async (
         mutator,
         isStreamedQuery || override.fetch.forceSuccessResponse,
         override.fetch.includeHttpErrorResponse,
-        angularHttpErrorName,
+        requestError?.type,
       );
       for (const queryOption of uniqueQueryOptionsByKeys) {
         const queryKeyFnSignature = buildKeyShapedProps({
@@ -2297,7 +2290,7 @@ ${queryKeyFns}`;
         forceSuccessResponse:
           isStreamedQuery || override.fetch.forceSuccessResponse,
         includeHttpErrorResponse: override.fetch.includeHttpErrorResponse,
-        angularHttpErrorName,
+        requestErrorType: requestError?.type,
         queryOptionsMutator,
         queryKeyMutator,
         route,
@@ -2363,14 +2356,14 @@ ${queryKeyFns}`;
     imports = mutationResult.imports;
   }
 
-  // Dropped again from a file whose code does not name it.
-  if (adapter.isAngularHttp && !mutator) {
-    imports.push(getAngularHttpErrorImport(context.reservedSchemaNames));
-  }
+  // Every hook of the operation names the error type.
+  const usedError = isQuery || isMutation ? requestError : undefined;
+  if (usedError) imports.push(usedError.import);
 
   return {
     implementation,
     mutators,
     imports,
+    ...(usedError && { fileDeclarations: [usedError.declaration] }),
   };
 };

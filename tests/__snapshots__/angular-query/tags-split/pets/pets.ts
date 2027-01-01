@@ -33,9 +33,9 @@ import type {
   Pets,
 } from '../model';
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 type AngularHttpParamValue =
   | string

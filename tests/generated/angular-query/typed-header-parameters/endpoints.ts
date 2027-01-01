@@ -22,9 +22,9 @@ import { takeUntil } from 'rxjs/operators';
 
 import type { ListItemsHeaders } from './model';
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 export const listItems = (
   http: HttpClient,

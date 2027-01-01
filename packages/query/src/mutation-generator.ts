@@ -28,7 +28,6 @@ import { isSharedRuntimeStyle } from '@orval/fetch';
 import {
   getHooksOptionImplementation,
   getMutationRequestArgs,
-  getAngularHttpErrorName,
   getQueryErrorType,
 } from './client';
 import type { FrameworkAdapter } from './framework-adapter';
@@ -695,9 +694,7 @@ export const generateMutationHook = async ({
     mutator,
     override.fetch.forceSuccessResponse,
     override.fetch.includeHttpErrorResponse,
-    adapter.isAngularHttp
-      ? getAngularHttpErrorName(context.reservedSchemaNames)
-      : undefined,
+    mutator ? undefined : adapter.getRequestError?.(verbOptions, context).type,
   );
 
   const operationReferenceName = getMutationOperationReferenceName(

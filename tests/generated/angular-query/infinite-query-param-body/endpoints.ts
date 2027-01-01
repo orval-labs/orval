@@ -38,9 +38,9 @@ import type {
   SearchTaggedElementsBody,
 } from './model';
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 export const searchElements = (
   http: HttpClient,

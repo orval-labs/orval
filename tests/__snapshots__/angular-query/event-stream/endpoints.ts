@@ -23,9 +23,9 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 
 import { takeUntil } from 'rxjs/operators';
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 export const streamEvents = (
   http: HttpClient,
@@ -61,7 +61,7 @@ export const getGetLatestEventQueryKey = () => {
 
 export const getGetLatestEventQueryOptions = <
   TData = Awaited<ReturnType<typeof getLatestEvent>>,
-  TError = $HttpErrorResponseWithBody<unknown>,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   http: HttpClient,
   options?: {
@@ -93,11 +93,11 @@ export const getGetLatestEventQueryOptions = <
 export type GetLatestEventQueryResult = NonNullable<
   Awaited<ReturnType<typeof getLatestEvent>>
 >;
-export type GetLatestEventQueryError = $HttpErrorResponseWithBody<unknown>;
+export type GetLatestEventQueryError = $HttpErrorResponseWithBody<string>;
 
 export function injectGetLatestEvent<
   TData = Awaited<ReturnType<typeof getLatestEvent>>,
-  TError = $HttpErrorResponseWithBody<unknown>,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   options?:
     | {
@@ -149,7 +149,7 @@ export const saveLatestEvent = (
 export const getSaveLatestEventMutationKey = () => ['saveLatestEvent'] as const;
 
 export const getSaveLatestEventMutationOptions = <
-  TError = $HttpErrorResponseWithBody<unknown>,
+  TError = $HttpErrorResponseWithBody<string>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -191,10 +191,10 @@ export type SaveLatestEventMutationResult = NonNullable<
   Awaited<ReturnType<typeof saveLatestEvent>>
 >;
 
-export type SaveLatestEventMutationError = $HttpErrorResponseWithBody<unknown>;
+export type SaveLatestEventMutationError = $HttpErrorResponseWithBody<string>;
 
 export const injectSaveLatestEvent = <
-  TError = $HttpErrorResponseWithBody<unknown>,
+  TError = $HttpErrorResponseWithBody<string>,
   TContext = unknown,
 >(
   options?:

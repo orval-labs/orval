@@ -22,9 +22,9 @@ import { takeUntil } from 'rxjs/operators';
 
 import type { Pet, PetFilter, QueryPetsParams } from './model';
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 type AngularHttpParamValue =
   | string
@@ -356,7 +356,7 @@ export const queryPetNames = (
 export const getQueryPetNamesMutationKey = () => ['queryPetNames'] as const;
 
 export const getQueryPetNamesMutationOptions = <
-  TError = $HttpErrorResponseWithBody<unknown>,
+  TError = $HttpErrorResponseWithBody<string>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -398,10 +398,10 @@ export type QueryPetNamesMutationResult = NonNullable<
   Awaited<ReturnType<typeof queryPetNames>>
 >;
 
-export type QueryPetNamesMutationError = $HttpErrorResponseWithBody<unknown>;
+export type QueryPetNamesMutationError = $HttpErrorResponseWithBody<string>;
 
 export const injectQueryPetNames = <
-  TError = $HttpErrorResponseWithBody<unknown>,
+  TError = $HttpErrorResponseWithBody<string>,
   TContext = unknown,
 >(
   options?:

@@ -39,9 +39,9 @@ import { bigintJsonBody } from '../mutator/bigint-json-body';
 import { paramsSerializer } from '../mutator/params-hooks';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 type AngularHttpParamValue =
   | string

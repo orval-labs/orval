@@ -41,9 +41,9 @@ import type {
   UploadFormDataBody,
 } from '../../model';
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 type AngularHttpParamValue =
   | string
@@ -1083,7 +1083,7 @@ export const getShowPetTextQueryKey = (petId: string, version: number = 1) => {
 
 export const getShowPetTextQueryOptions = <
   TData = Awaited<ReturnType<typeof showPetText>>,
-  TError = $HttpErrorResponseWithBody<Error>,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   http: HttpClient,
   petId: string,
@@ -1123,12 +1123,12 @@ export const getShowPetTextQueryOptions = <
 export type ShowPetTextQueryResult = NonNullable<
   Awaited<ReturnType<typeof showPetText>>
 >;
-export type ShowPetTextQueryError = $HttpErrorResponseWithBody<Error>;
+export type ShowPetTextQueryError = $HttpErrorResponseWithBody<string>;
 
 /** @summary Info for a specific pet */
 export function injectShowPetText<
   TData = Awaited<ReturnType<typeof showPetText>>,
-  TError = $HttpErrorResponseWithBody<Error>,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   petId: string | (() => string),
   version?: number | (() => number | undefined),
@@ -1470,7 +1470,7 @@ export const getDownloadFileQueryKey = (petId: number, version: number = 1) => {
 
 export const getDownloadFileQueryOptions = <
   TData = Awaited<ReturnType<typeof downloadFile>>,
-  TError = $HttpErrorResponseWithBody<void | Error>,
+  TError = $HttpErrorResponseWithBody<Blob>,
 >(
   http: HttpClient,
   petId: number,
@@ -1514,7 +1514,7 @@ export const getDownloadFileQueryOptions = <
 export type DownloadFileQueryResult = NonNullable<
   Awaited<ReturnType<typeof downloadFile>>
 >;
-export type DownloadFileQueryError = $HttpErrorResponseWithBody<void | Error>;
+export type DownloadFileQueryError = $HttpErrorResponseWithBody<Blob>;
 
 /**
  * Download image of the pet.
@@ -1522,7 +1522,7 @@ export type DownloadFileQueryError = $HttpErrorResponseWithBody<void | Error>;
  */
 export function injectDownloadFile<
   TData = Awaited<ReturnType<typeof downloadFile>>,
-  TError = $HttpErrorResponseWithBody<void | Error>,
+  TError = $HttpErrorResponseWithBody<Blob>,
 >(
   petId: number | (() => number),
   version?: number | (() => number | undefined),
@@ -1600,7 +1600,7 @@ export const getHealthCheckQueryKey = (version: number = 1) => {
 
 export const getHealthCheckQueryOptions = <
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = $HttpErrorResponseWithBody<Error>,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   http: HttpClient,
   version: number = 1,
@@ -1634,12 +1634,12 @@ export const getHealthCheckQueryOptions = <
 export type HealthCheckQueryResult = NonNullable<
   Awaited<ReturnType<typeof healthCheck>>
 >;
-export type HealthCheckQueryError = $HttpErrorResponseWithBody<Error>;
+export type HealthCheckQueryError = $HttpErrorResponseWithBody<string>;
 
 /** @summary Health check */
 export function injectHealthCheck<
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = $HttpErrorResponseWithBody<Error>,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   version?: number | (() => number | undefined),
   options?:

@@ -33,9 +33,9 @@ import type {
   Pets,
 } from './model';
 
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 type AngularHttpParamValue =
   | string
@@ -549,7 +549,7 @@ export const getHealthCheckQueryKey = () => {
 
 export const getHealthCheckQueryOptions = <
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = $HttpErrorResponseWithBody<Error>,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   http: HttpClient,
   options?: {
@@ -577,12 +577,12 @@ export const getHealthCheckQueryOptions = <
 export type HealthCheckQueryResult = NonNullable<
   Awaited<ReturnType<typeof healthCheck>>
 >;
-export type HealthCheckQueryError = $HttpErrorResponseWithBody<Error>;
+export type HealthCheckQueryError = $HttpErrorResponseWithBody<string>;
 
 /** @summary health check */
 export function injectHealthCheck<
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = $HttpErrorResponseWithBody<Error>,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   options?:
     | {

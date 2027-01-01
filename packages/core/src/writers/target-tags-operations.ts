@@ -215,6 +215,9 @@ export async function generateTargetForTagsOperations(
           (operation) => operation.tags.length === 0,
         ),
       clientImplementation: mergedImplementation,
+      fileDeclarations: tagOperations.flatMap(
+        (operation) => operation.fileDeclarations ?? [],
+      ),
     });
 
     const sharedTypes = header.sharedTypes;
