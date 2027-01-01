@@ -87,6 +87,8 @@ export interface ZodExportBlock {
   recursivePin?: {
     tsBody: string;
     input?: { name: string; tsBody: string; isZodV4: boolean };
+    /** Assert the type, for a schema that `loosensRequiredKeys` applies to. */
+    needsAssertion?: boolean;
   };
 }
 
@@ -129,17 +131,19 @@ const renderBrand = (block: ZodExportBlock) =>
 export const renderZodExport = (block: ZodExportBlock): string => {
   if (block.recursivePin) {
     const typeName = getZodTypeName(block.variant);
-    const { tsBody, input } = block.recursivePin;
+    const { tsBody, input, needsAssertion } = block.recursivePin;
     const typeArgs = [
       block.name,
       // Zod 3 has the definition between the output and the input.
       ...(input && !input.isZodV4 ? ['zod.ZodTypeDef'] : []),
       ...(input ? [input.name] : []),
     ].join(', ');
+    const type = `zod.${typeName}<${typeArgs}>`;
+    const assertion = needsAssertion ? ` as ${type}` : '';
     return (
       `export type ${block.name} = ${tsBody};\n\n` +
       (input ? `export type ${input.name} = ${input.tsBody};\n\n` : '') +
-      `export const ${block.name}: zod.${typeName}<${typeArgs}> = ${block.expression};\n\n` +
+      `export const ${block.name}: ${type} = ${block.expression}${assertion};\n\n` +
       `export type ${block.name}Output = zod.output<typeof ${block.name}>;`
     );
   }

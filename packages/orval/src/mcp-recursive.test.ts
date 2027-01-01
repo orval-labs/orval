@@ -46,6 +46,8 @@ const spec = {
     '/node': operation('saveNode', ref('Node')),
     '/nodes': operation('saveNodes', { type: 'array', items: ref('Node') }),
     '/mutual': operation('saveMutual', ref('A')),
+    '/untyped': operation('saveUntyped', ref('Untyped')),
+    '/endless-default': operation('saveEndlessDefault', ref('EndlessDefault')),
     '/nullable': operation('saveNullable', ref('Linked')),
     '/empty-defaults': operation('saveEmptyDefaults', ref('EmptyDefaults')),
     '/empty-list': operation('saveEmptyList', ref('EmptyList')),
@@ -1215,6 +1217,23 @@ const spec = {
               ref('RequiredItemDefault'),
               { type: 'object', required: ['name'] },
             ],
+          },
+        },
+      },
+      Untyped: {
+        type: 'object',
+        required: ['any'],
+        properties: { any: { description: 'x' }, next: ref('Untyped') },
+      },
+      EndlessDefault: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          child: { allOf: [ref('EndlessDefault')], default: {} },
+          list: {
+            type: 'array',
+            items: ref('EndlessDefault'),
+            default: [{ name: 'a' }],
           },
         },
       },

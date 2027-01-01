@@ -1424,6 +1424,92 @@ const collectUnionMembers = (
   return result;
 };
 
+// Identifies a schema node by its content, so that a node matches its copies. A
+// component read through a circular ref has the original nodes, but one that was
+// inlined has copies with circular refs in place of each `$ref`.
+const getSchemaContentKey = (node: unknown): string =>
+  JSON.stringify(node, (_, value: unknown) => {
+    if (!isObject(value)) return value;
+    const ref = getCircularRef(value);
+    const entries = Object.entries<unknown>({
+      ...value,
+      ...(ref && { $ref: ref.ref, ...ref.siblings }),
+    }).filter(([, entry]) => !(ref && entry === ref));
+    return Object.fromEntries(
+      entries.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+  });
+
+/**
+ * Whether parsing the default of a schema applies that same default again, so
+ * that a parse of it never ends. That is the case for a property that refers to
+ * its own component and has the default `{}`.
+ */
+const isEndlessDefault = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  name: string,
+  context: ContextSpec,
+): boolean => {
+  const start: unknown = resolveDefaultSchema(schema, context)?.default;
+  // Only an object or a filled array can lead to another default.
+  if (!isObject(start) && !isFilledDefault(start)) return false;
+  const startKey = getSchemaContentKey(schema);
+  const applied = new Set<string>();
+
+  const appliesDefault = (node: unknown): boolean => {
+    const value: unknown = resolveDefaultSchema(node, context)?.default;
+    if (!isObject(value) && !Array.isArray(value)) return false;
+    const key = getSchemaContentKey(node);
+    if (key === startKey) return true;
+    if (applied.has(key)) return false;
+    applied.add(key);
+    return reachesStart(value, node);
+  };
+
+  const reachesStart = (value: unknown, node: unknown): boolean => {
+    const own = resolveDefaultSchema(node, context);
+    if (!own) return false;
+    const members = own.oneOf ?? own.anyOf;
+    if (
+      members &&
+      collectUnionMembers(
+        members,
+        context,
+        new Set<unknown>(isObject(node) ? [getSchemaNodeKey(node)] : []),
+      ).some(
+        ({ raw, resolved }) =>
+          canBeUnionMember(value, resolved, name, context) &&
+          reachesStart(value, raw),
+      )
+    ) {
+      return true;
+    }
+    if (Array.isArray(value)) {
+      const layer = findArrayLayer(node, context);
+      const prefixItems = (layer?.prefixItems ?? []) as unknown[];
+      return value.some((item, index) =>
+        reachesStart(item, prefixItems[index] ?? layer?.items),
+      );
+    }
+    if (!isObject(value)) return false;
+    const { properties } = getObjectLevel(own, name, context);
+    return (
+      Object.entries(properties).some(([key, property]) =>
+        Object.hasOwn(value, key)
+          ? reachesStart(value[key], property)
+          : appliesDefault(property),
+      ) ||
+      Object.entries(value).some(
+        ([key, entry]) =>
+          !Object.hasOwn(properties, key) &&
+          reachesStart(entry, own.additionalProperties),
+      )
+    );
+  };
+
+  return reachesStart(start, schema);
+};
+
 /**
  * Finds the layer describing tuple `prefixItems` or array `items`, walking
  * through `allOf` wrappers. Tracks raw nodes and ref keys before resolving so
@@ -1625,6 +1711,17 @@ const hasEncodedValue = (
     true,
   ).isChanged;
 
+// Whether a default has to be set as it is, as parsing it never ends. A value
+// that the schema has to decode first cannot be set without parsing it.
+const skipsDefaultParsing = (
+  schema: OpenApiSchemaObject & { default?: unknown },
+  name: string,
+  context: ContextSpec,
+): boolean =>
+  isEndlessDefault(schema, name, context) &&
+  !hasEncodedValue(schema.default, schema, name, context) &&
+  !(isFilledDefault(schema.default) && findCustomFormatType(schema, context));
+
 // A schema that renders to a single `zod.object({...})` — i.e. not a union,
 // not an intersection (`allOf`), and shaped like an object.
 const isPlainObjectSchema = (
@@ -1714,6 +1811,14 @@ const objectDefaults = new WeakMap<
   [string, unknown],
   Record<string, unknown>
 >();
+
+// The `default` entries that Zod 3, which parses each default, has to set
+// without `.default()`, see `isEndlessDefault`.
+const unparsedDefaults = new WeakSet<readonly [string, unknown]>();
+
+// The parameter gives the default the type of the schema, which keeps its tuples.
+const renderZod3UnparsedDefault = (expr: string): string =>
+  `.optional().transform((value = ${expr}) => value)`;
 
 // Extracts the property names a member forbids via `not`. JSON Schema forbids a
 // key when `not` lists any subschema that `required`s it — i.e.
@@ -2282,8 +2387,10 @@ export const generateZodValidationSchemaDefinition = (
         );
       // Zod 4 defaults take output values; wire values must pass through
       // transforms and acquire the reusable component's output brand.
+      const skipsParsing = skipsDefaultParsing(siblingSchema, name, context);
       const defaultFn =
         isZodV4 &&
+        !skipsParsing &&
         (schemaRenamesKeys(siblingSchema, context) ||
           findCustomFormatType(siblingSchema, context) ||
           hasEncodedValue(
@@ -2308,7 +2415,7 @@ export const generateZodValidationSchemaDefinition = (
         siblingSchema,
         name,
         context,
-        isZodV4 && defaultFn === 'default',
+        skipsParsing || (isZodV4 && defaultFn === 'default'),
         isOpen,
       );
       const defaultLiteral =
@@ -2335,6 +2442,7 @@ export const generateZodValidationSchemaDefinition = (
           if (isObject(siblingSchema.default)) {
             objectDefaults.set(entry, siblingSchema.default);
           }
+          if (skipsParsing && !isZodV4) unparsedDefaults.add(entry);
           functions.push(entry);
         } else {
           consts.push(`export const ${defaultVarName} = ${defaultLiteral};`);
@@ -3271,8 +3379,10 @@ export const generateZodValidationSchemaDefinition = (
   // would skip the key renaming or the formats' conversion and not
   // type-check; `.prefault()` feeds the value through them as input
   // instead. Zod v3 `.default()` already behaves that way.
+  const skipsParsing = hasDefault && skipsDefaultParsing(schema, name, context);
   const isWireDefault =
     hasDefault &&
+    !skipsParsing &&
     (!isZodV4 ||
       schemaRenamesKeys(schema, context) ||
       !!findCustomFormatType(schema, context) ||
@@ -3572,6 +3682,7 @@ export const generateZodValidationSchemaDefinition = (
     if (isObject(schema.default)) {
       objectDefaults.set(entry, schema.default);
     }
+    if (skipsParsing && !isZodV4) unparsedDefaults.add(entry);
     functions.push(entry);
   };
 
@@ -4506,6 +4617,8 @@ interface MergedDefault {
   fn: 'default' | 'prefault';
   expr: string;
   consts: string[];
+  /** Whether Zod 3 has to set it without parsing, see `unparsedDefaults`. */
+  isUnparsed?: boolean;
 }
 
 interface MergedAllOfObject {
@@ -4541,6 +4654,7 @@ const getDefaultEntry = (
       fn: 'default' | 'prefault';
       expr: string;
       value?: Record<string, unknown>;
+      isUnparsed: boolean;
     }
   | undefined => {
   const entry = part.functions.find(
@@ -4551,6 +4665,7 @@ const getDefaultEntry = (
     fn: entry[0] as 'default' | 'prefault',
     expr: entry[1],
     value: objectDefaults.get(entry),
+    isUnparsed: unparsedDefaults.has(entry),
   };
 };
 
@@ -4629,6 +4744,7 @@ const mergeAllOfDefaults = (
     fn: 'default' | 'prefault';
     expr: string;
     value?: Record<string, unknown>;
+    isUnparsed: boolean;
     rhs: string;
     consts: string[];
   }[] = [];
@@ -4639,6 +4755,7 @@ const mergeAllOfDefaults = (
       fn: entry.fn,
       expr: entry.expr,
       value: entry.value,
+      isUnparsed: entry.isUnparsed,
       rhs: readDefaultRhs(entry.expr, part.consts),
       consts: part.consts,
     });
@@ -4646,6 +4763,7 @@ const mergeAllOfDefaults = (
   const fn = resolved.some((item) => item.fn === 'prefault')
     ? 'prefault'
     : 'default';
+  const isUnparsed = resolved.some((item) => item.isUnparsed);
   if (
     resolved.every(
       (item) => item.value !== undefined || item.rhs.startsWith('{'),
@@ -4665,11 +4783,17 @@ const mergeAllOfDefaults = (
       fn,
       expr: `{ ${resolved.map((item) => `...${item.expr}`).join(', ')} }`,
       consts: resolved.flatMap((item) => item.consts),
+      isUnparsed,
     };
   }
   const uniqueValues = new Set(resolved.map((item) => item.rhs));
   if (uniqueValues.size === 1) {
-    return { fn, expr: resolved[0].expr, consts: resolved[0].consts };
+    return {
+      fn,
+      expr: resolved[0].expr,
+      consts: resolved[0].consts,
+      isUnparsed,
+    };
   }
   return undefined;
 };
@@ -7225,7 +7349,9 @@ ${Object.entries(mergedProperties)
       );
     }
     if (defaultEntry) {
-      objectString += `.${defaultEntry.fn}(${defaultEntry.expr})`;
+      objectString += defaultEntry.isUnparsed
+        ? renderZod3UnparsedDefault(defaultEntry.expr)
+        : `.${defaultEntry.fn}(${defaultEntry.expr})`;
     }
     return objectString;
   }
@@ -7270,6 +7396,10 @@ ${Object.entries(mergedProperties)
     isBase = false,
   ): string => {
     const [fn, args = ''] = property;
+
+    if (unparsedDefaults.has(property)) {
+      return renderZod3UnparsedDefault(args as string);
+    }
 
     if (fn === 'componentBrand') {
       return renderZodBrand(args as string, isZodV4);
@@ -8745,6 +8875,76 @@ const getCircularModelType = (
   return `${type} & Required<Pick<${model}, (${keys.join(' | ')}) & keyof (${model})>>${orNull}`;
 };
 
+/**
+ * Whether Zod 3 types a required key of an object in the schema as optional. It
+ * does so for each value that can be `undefined`, which includes `unknown`, so
+ * the schema does not fit the type of its model without an assertion.
+ */
+export const loosensRequiredKeys = (
+  definition: ZodValidationSchemaDefinition,
+  context: ContextSpec,
+): boolean => {
+  const isUnknown = (
+    { functions }: ZodValidationSchemaDefinition,
+    refs: readonly string[] = [],
+  ): boolean => {
+    const [first, ...rest] = functions;
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    if (!first || rest.some(([fn]) => fn === 'optional' || fn === 'nullish')) {
+      return false;
+    }
+    const [fn, args] = first;
+    if (fn === 'unknown' || fn === 'any') return true;
+    if (isUnionFunction(fn)) {
+      return (args as ZodValidationSchemaDefinition[]).some((member) =>
+        isUnknown(member, refs),
+      );
+    }
+    if (fn === 'allOf') {
+      return (args as ZodValidationSchemaDefinition[]).every((member) =>
+        isUnknown(member, refs),
+      );
+    }
+    if (fn !== 'namedRef') return false;
+    const { sourceRef, circularRef } = args as NamedRefArgs;
+    const target =
+      circularRef || refs.includes(sourceRef)
+        ? undefined
+        : tryResolveRefSchema(sourceRef, context);
+    return (
+      target !== undefined &&
+      isUnknown(
+        generateZodValidationSchemaDefinition(
+          target,
+          context,
+          'schema',
+          false,
+          false,
+          { required: true, useReusableSchemas: true },
+        ),
+        [...refs, sourceRef],
+      )
+    );
+  };
+  const isDefinition = (
+    value: unknown,
+  ): value is ZodValidationSchemaDefinition =>
+    isObject(value) && Array.isArray(value.functions);
+  const loosens = ({ functions }: ZodValidationSchemaDefinition): boolean =>
+    functions.some(([fn, args]) => {
+      if (isDefinition(args)) return loosens(args);
+      const children: unknown[] =
+        Array.isArray(args) || isObject(args) ? Object.values(args) : [];
+      return children
+        .filter((child) => isDefinition(child))
+        .some(
+          (child) =>
+            (isObjectFunction(fn, args) && isUnknown(child)) || loosens(child),
+        );
+    });
+  return loosens(definition);
+};
+
 interface RenderedCircularEntry {
   key: string;
   target: CircularRefTarget;
@@ -8753,6 +8953,8 @@ interface RenderedCircularEntry {
   step?: DecodeStep;
   schema: OpenApiSchemaObject;
   component: ReturnType<typeof parseZodValidationSchemaDefinition>;
+  /** See `loosensRequiredKeys`. */
+  needsAssertion: boolean;
   outputType: string;
   baseModelType?: string;
 }
@@ -9932,25 +10134,21 @@ const generateZodRoute = async (
           componentContext,
           constName,
         );
-        const component = parse(
-          generateZodValidationSchemaDefinition(
-            componentSchema,
-            componentContext,
-            camel(constName),
-            strict,
-            isZodV4,
-            {
-              required: true,
-              additionalRequired: [...required],
-              constNameRegistry,
-              schemaExtension,
-              urlEncoded: circular.urlEncoded,
-            },
-          ),
-          renderContext,
-          undefined,
-          step,
+        const definition = generateZodValidationSchemaDefinition(
+          componentSchema,
+          componentContext,
+          camel(constName),
+          strict,
+          isZodV4,
+          {
+            required: true,
+            additionalRequired: [...required],
+            constNameRegistry,
+            schemaExtension,
+            urlEncoded: circular.urlEncoded,
+          },
         );
+        const component = parse(definition, renderContext, undefined, step);
         imports.push(...component.imports);
         if (circular.getModelType) {
           recursiveModels.add(getRefInfo(target.ref, context).name);
@@ -9963,6 +10161,10 @@ const generateZodRoute = async (
           step,
           schema: componentSchema,
           component,
+          needsAssertion:
+            !isZodV4 &&
+            !!circular.getModelType &&
+            loosensRequiredKeys(definition, componentContext),
           outputType:
             circular.getModelType && !isWireStep(step)
               ? getCircularModelType(
@@ -10069,8 +10271,10 @@ const generateZodRoute = async (
         const typeArguments = inputTypeName
           ? `${outputType}, zod.ZodTypeDef, ${inputTypeName}`
           : outputType;
+        const type = `zod.${getZodTypeName(zodVariant)}<${typeArguments}>`;
+        const assertion = entry.needsAssertion ? ` as ${type}` : '';
         lines.push(
-          `const ${constName}: zod.${getZodTypeName(zodVariant)}<${typeArguments}> = ${component.zod};`,
+          `const ${constName}: ${type} = ${component.zod}${assertion};`,
         );
       }
       const body = [...lines, `return ${main.zod};`].join('\n');

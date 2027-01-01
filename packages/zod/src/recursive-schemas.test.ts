@@ -885,6 +885,118 @@ describe.each([
     );
   });
 
+  describe('a default that applies itself again', () => {
+    const name = { type: 'string' };
+    const object = (properties: object, others = {}) => ({
+      type: 'object',
+      properties,
+      ...others,
+    });
+
+    it.each<[string, object, unknown]>([
+      [
+        'a ref in `allOf`',
+        { Tree: object({ child: { allOf: [ref('Tree')], default: {} } }) },
+        { child: {} },
+      ],
+      [
+        'a ref',
+        { Tree: object({ child: { ...ref('Tree'), default: {} } }) },
+        { child: {} },
+      ],
+      [
+        'a filled object',
+        {
+          Tree: object({
+            name,
+            child: { allOf: [ref('Tree')], default: { name: 'a' } },
+          }),
+        },
+        { child: { name: 'a' } },
+      ],
+      [
+        'a list',
+        {
+          Tree: object({
+            list: { type: 'array', items: ref('Tree'), default: [{}] },
+          }),
+        },
+        { list: [{}] },
+      ],
+      [
+        'a union',
+        {
+          Tree: object({
+            child: { anyOf: [ref('Tree'), { type: 'null' }], default: {} },
+          }),
+        },
+        { child: {} },
+      ],
+      [
+        'an inline object',
+        {
+          Tree: object({
+            config: object({ next: ref('Tree') }, { default: { next: {} } }),
+          }),
+        },
+        { config: { next: {} } },
+      ],
+      [
+        'another component',
+        {
+          Tree: object({ other: { allOf: [ref('Other')], default: {} } }),
+          Other: object({ tree: { allOf: [ref('Tree')], default: {} } }),
+        },
+        { other: {} },
+      ],
+      [
+        'additional properties',
+        {
+          Tree: object({
+            map: {
+              type: 'object',
+              additionalProperties: ref('Tree'),
+              default: { a: {} },
+            },
+          }),
+        },
+        { map: { a: {} } },
+      ],
+    ])('ends with %s', async (_, components, expected) => {
+      const loaded = await load(
+        'Tree',
+        true,
+        components as unknown as typeof schemas,
+      );
+      for (const schema of loaded) {
+        expect(schema.safeParse({}).data).toEqual(expected);
+        expect(schema.safeParse(expected).data).toMatchObject(
+          expected as object,
+        );
+        expect(
+          schema.safeParse({ child: 1, list: 1, config: 1, other: 1, map: 1 })
+            .success,
+        ).toBe(false);
+      }
+    });
+
+    it('still fills in the nested defaults of one that ends', async () => {
+      const components = {
+        Tree: object({
+          next: ref('Tree'),
+          config: object(
+            { size: { type: 'number', default: 1 } },
+            { default: {} },
+          ),
+        }),
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Tree', true, components)) {
+        expect(schema.safeParse({}).data).toEqual({ config: { size: 1 } });
+      }
+    });
+  });
+
   it('keeps the empty default of an object with a circular property in a constant', async () => {
     const components = {
       Tree: {
