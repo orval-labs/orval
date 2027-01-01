@@ -19,6 +19,8 @@ const RESERVED_NAMES: ReadonlySet<string> = new Set([
   'Date',
   'RegExp',
   'File',
+  // The check of an integer reads it.
+  'Number',
   'S',
   'Effect',
   'ReadonlyArray',
@@ -36,8 +38,6 @@ export const getReservedNames = (context: ContextSpec): ReadonlySet<string> => {
   if (known) return known;
   const reserved = new Set([
     ...RESERVED_NAMES,
-    // The check of an integer in the schemas module reads it.
-    ...(isSchemasOutput(context) ? ['Number'] : []),
     ...Object.values(override.formatType ?? {}).flatMap((config) =>
       [
         config?.effect?.schemaImport?.name,

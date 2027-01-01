@@ -20,7 +20,9 @@ export const GetGizmoResponse = S.Struct({
   number: S.Number.pipe(
     S.withDecodingDefaultType(Effect.succeed(getGizmoResponseNumberDefault)),
   ),
-  integer: S.Number.pipe(
+  integer: S.Number.check(
+    S.makeFilter(Number.isInteger, { expected: 'an integer' }),
+  ).pipe(
     S.withDecodingDefaultType(Effect.succeed(getGizmoResponseIntegerDefault)),
   ),
   nullableString: S.NullOr(S.String).pipe(

@@ -104,6 +104,19 @@ describe('component constants', () => {
     );
   });
 
+  it('checks an integer next to a component named Number', () => {
+    const code = generateEffectComponents(
+      contextOf({
+        Number: { type: 'object', properties: { value: { type: 'integer' } } },
+      }),
+      new Set(['NumberSchema']),
+    );
+    const decode = S4.decodeUnknownSync(evaluate(code, 'NumberSchema'));
+
+    expect(decode({ value: 1 })).toEqual({ value: 1 });
+    expect(() => decode({ value: 1.5 })).toThrow();
+  });
+
   it('numbers an encoded type that a component already uses', () => {
     const text = components({
       Node: { type: 'object', properties: { next: ref('Node') } },

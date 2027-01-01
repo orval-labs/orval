@@ -42,4 +42,8 @@ describe.each([
   it('rejects a value of the wrong type', () => {
     expect(() => parse({ booleanFlag: 'x' })).toThrow();
   });
+
+  it('rejects a fraction for an integer', () => {
+    expect(() => parse({ integer: 1.5 })).toThrow();
+  });
 });
