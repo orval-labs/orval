@@ -31,6 +31,15 @@ export const getBaseMediaType = (contentType: string): string =>
 const mediaTypeSegments = /(?:[^;"]|"(?:\\.|[^"\\])*"?)+/g;
 
 /**
+ * A parameter value without its quotes and backslash escapes, which are only
+ * syntax: `"Foo"` and `Foo` are the same value (RFC 9110 §5.6.6).
+ */
+const decodeParameterValue = (value: string): string => {
+  const quoted = /^"((?:\\.|[^"\\])*)"$/.exec(value);
+  return quoted ? quoted[1].replaceAll(/\\(.)/g, '$1') : value;
+};
+
+/**
  * Whether two media types are the same: the type/subtype name is
  * case-insensitive (RFC 9110 §8.3.1), so `Application/JSON` matches
  * `application/json`, but parameter values keep their case.
@@ -48,12 +57,13 @@ export const isSameMediaType = (a: string, b: string): boolean => {
         const eq = parameter.indexOf('=');
         return eq < 0
           ? parameter.toLowerCase()
-          : `${parameter.slice(0, eq).trim().toLowerCase()}=${parameter
-              .slice(eq + 1)
-              .trim()}`;
+          : `${parameter.slice(0, eq).trim().toLowerCase()}=${decodeParameterValue(
+              parameter.slice(eq + 1).trim(),
+            )}`;
       })
       .sort();
-    return [base.trim().toLowerCase(), ...normalized].join(';');
+    // Not joined with `;`, which a decoded value can contain.
+    return JSON.stringify([base.trim().toLowerCase(), ...normalized]);
   };
   return normalize(a) === normalize(b);
 };

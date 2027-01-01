@@ -117,6 +117,36 @@ describe('isSameMediaType', () => {
       ),
     ).toBe(true);
   });
+
+  it('compares parameter values without their quotes and escapes', () => {
+    expect(
+      isSameMediaType(
+        'application/json; profile=Foo',
+        'application/json; profile="Foo"',
+      ),
+    ).toBe(true);
+    expect(
+      isSameMediaType(
+        'application/json; profile="Foo"',
+        String.raw`application/json; profile="F\oo"`,
+      ),
+    ).toBe(true);
+    expect(
+      isSameMediaType(
+        'application/json; profile=Foo',
+        'application/json; profile="foo"',
+      ),
+    ).toBe(false);
+  });
+
+  it('does not read a quoted value as further parameters', () => {
+    expect(
+      isSameMediaType(
+        'application/json; a="x;b=y"',
+        'application/json; a=x; b=y',
+      ),
+    ).toBe(false);
+  });
 });
 
 describe('isBinaryContentType', () => {
