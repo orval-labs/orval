@@ -159,7 +159,11 @@ const omitUnusedSuccessImports = (
   response: GeneratorVerbOptions['response'],
   implementation: string,
 ) => {
-  const names = new Set(implementation.match(/[\p{ID_Continue}$]+/gu));
+  const code = stripComments(implementation).replaceAll(
+    /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g,
+    '',
+  );
+  const names = new Set(code.match(/[\p{ID_Continue}$]+/gu));
   const getNames = (types: ResReqTypesValue[]) =>
     types.flatMap((type) =>
       [type, ...(type.representations ?? [])].flatMap(({ imports }) =>

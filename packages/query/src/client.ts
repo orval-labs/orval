@@ -635,9 +635,7 @@ export const generateAngularHttpRequestFunction = (
     }
   }
 
-  // A server can ignore `Accept`, so the conversion takes it for the received
-  // media type only when it also chose the schema.
-  const passesAccept = !!accept && !!validation;
+  const passesAccept = !!accept;
   // Dates are converted before the validation runs, since `zod.date()` rejects
   // the wire string. A validated call is typed as the schema output, which need
   // not overlap the type the deserializer takes.

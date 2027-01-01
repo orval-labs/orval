@@ -351,13 +351,16 @@ export const getSchemaCondition = (
   const isRange = (status: string) => !/^\d+$/.test(status);
 
   const statuses = getSuccessStatuses(response);
-  const excluded = statuses.filter((status) => hasNoSchema(status));
+  const excluded = statuses.filter(hasNoSchema);
   if (excluded.length === 0) return true;
   if (excluded.length === statuses.length) return false;
-  if (!excluded.some((status) => isRange(status))) {
+  const hasUnvalidatedFallback =
+    excluded.some(isRange) ||
+    (!statuses.some(isRange) && 'default' in (response.originalSchema ?? {}));
+  if (!hasUnvalidatedFallback) {
     return excluded.map((status) => `status !== ${status}`).join(' && ');
   }
-  // `2XX` stands for every status that the spec does not list by its code.
+  // A range (`2XX`) or `default` covers every status the spec does not list.
   const conditions = statuses
     .filter((status) => !isRange(status) && !hasNoSchema(status))
     .map((status) => `status === ${status}`);

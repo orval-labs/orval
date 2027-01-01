@@ -467,9 +467,12 @@ async function buildVerbOption({
   );
 
   const { success } = response.definition;
-  const transformed = transformer ? transformer(verbOption) : verbOption;
+  let transformed = transformer ? transformer(verbOption) : verbOption;
   if (transformed.response.definition.success !== success) {
-    transformed.response.hasCustomDefinition = true;
+    transformed = {
+      ...transformed,
+      response: { ...transformed.response, hasCustomDefinition: true },
+    };
   }
   if (
     reservedMethodNamesByTag &&

@@ -1236,6 +1236,86 @@ describe('angular-query output for what the spec declares (#5069)', () => {
     expect(implementation).toContain('Other.parse(deserializeReportResponse(');
   });
 
+  it('passes $accept to the date deserializer when validation is disabled', async () => {
+    const { implementation } = await generateReport(
+      { '200': { $ref: '#/components/responses/Report' } },
+      {
+        useDatesTransform: true,
+        components: {
+          Report: ok({
+            'text/plain': text,
+            'application/json': item,
+            'application/vnd.x+json': {
+              schema: { $ref: '#/components/schemas/Other' },
+            },
+          }),
+        },
+      },
+    );
+
+    expect(implementation).toContain(
+      'deserializeReportResponse(data as Report, $accept)',
+    );
+  });
+
+  it('uses a positive status guard when a default response is present', async () => {
+    const { implementation } = await generateReport(
+      {
+        '200': ok({ 'application/json': item }),
+        '204': { description: 'empty' },
+        default: { description: 'fallback' },
+      },
+      { schemas: zod },
+    );
+
+    expect(implementation).toContain('status === 200 ? Item.parse(data)');
+    expect(implementation).not.toContain('status !== 204');
+  });
+
+  it('omits an unused $ref 204 import even when the operation doc mentions its name', async () => {
+    const { implementation, imports } = await generateQuery(
+      makeVerbOptions({
+        doc: '/** Returns EmptyResponse on 204 */\n',
+        response: getResponse({
+          responses: {
+            '200': ok({ 'application/json': item }),
+            '204': { $ref: '#/components/responses/Empty' },
+          },
+          operationName: 'report',
+          context: createTestContextSpec({
+            spec: {
+              components: {
+                schemas: {
+                  Item: {
+                    type: 'object',
+                    properties: { id: { type: 'string' } },
+                  },
+                },
+                responses: { Empty: { description: 'empty' } },
+              },
+            },
+          }),
+        }),
+        override: { query: { useQuery: true, signal: true } },
+      }),
+      createTestGeneratorOptions({
+        route: '/report',
+        pathRoute: '/report',
+        output: '/workspace/endpoints.ts',
+        context: {
+          output: {
+            client: OutputClient.ANGULAR_QUERY,
+            httpClient: OutputHttpClient.ANGULAR,
+          },
+        },
+      }),
+      OutputClient.ANGULAR_QUERY,
+    );
+
+    expect(implementation).toContain('Promise<Item | void>');
+    expect(imports.map(({ name }) => name)).not.toContain('EmptyResponse');
+  });
+
   it('returns unknown next to a 204 when the filter drops every body', async () => {
     const { implementation } = await generateReport(
       {
