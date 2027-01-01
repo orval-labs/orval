@@ -432,10 +432,10 @@ export class DemoComponent {
 `;
     await writeFile(path.join(workspace, 'consumer.ts'), consumer);
 
-    expect(files['out/index.ts']).toContain(
+    expect(files[path.join('out', 'index.ts')]).toContain(
       'export type { $HttpErrorResponseWithBody }',
     );
-    expect(files['out/items/items.ts']).toContain(
+    expect(files[path.join('out', 'items', 'items.ts')]).toContain(
       'export type GetItemsQueryError = $HttpErrorResponseWithBody<null>',
     );
     expect(check({ ...files, 'consumer.ts': consumer })).toEqual([]);
