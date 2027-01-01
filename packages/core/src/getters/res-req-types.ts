@@ -1980,25 +1980,28 @@ const formEntryValue = (
 };
 
 /**
- * Whether an array item may be `null`, including an `anyOf`/`oneOf` wrapper
- * whose null branch is a `$ref` (which `isSchemaNullable` does not resolve),
- * or an `allOf` whose members all allow `null`.
+ * Whether a form value may be `null`, also through a member of its composition
+ * or a `$ref` (which `isSchemaNullable` does not resolve). It only decides on a
+ * null guard, which does no harm where another `allOf` member rejects `null`.
  */
 function isItemNullable(
   schema: OpenApiSchemaObject,
   context: ContextSpec,
+  seen = new Set<OpenApiSchemaObject>(),
 ): boolean {
   if (isSchemaNullable(schema)) {
     return true;
   }
-  if (isBooleanJsonSchema(schema)) {
+  if (isBooleanJsonSchema(schema) || seen.has(schema)) {
     return false;
   }
-  return (
-    [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])].some((branch) =>
-      isNullSchema(resolveSchemaRef(branch, context).schema),
-    ) ||
-    (!!schema.allOf?.length && admitsTopLevelNull(schema, context))
+  seen.add(schema);
+  return [
+    ...(schema.allOf ?? []),
+    ...(schema.anyOf ?? []),
+    ...(schema.oneOf ?? []),
+  ].some((member) =>
+    isItemNullable(resolveSchemaRef(member, context).schema, context, seen),
   );
 }
 

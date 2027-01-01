@@ -2036,6 +2036,32 @@ describe('getMockScalar (inline enum cast under exactOptional)', () => {
 });
 
 describe('getMockScalar (inline enum array cast)', () => {
+  it.each([
+    ['#.days.[].[]', "NonNullable<Out['days.[]']>"],
+    ['#.days.[].[].[]', "NonNullable<NonNullable<Out['days.[]']>[number]>"],
+  ])('reads a name like a position as a name: %s', (path, type) => {
+    const result = getMockScalar({
+      item: {
+        type: 'string',
+        enum: ['2026-01-01'],
+        name: 'days.[]',
+        path,
+        parentName: 'Out',
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: ['Out'],
+      splitMockImplementations: [],
+      isArrayItems: true,
+      context: scalarContext({ enumGenerationType: EnumGeneration.ENUM }),
+    });
+
+    expect(result.value).toBe(
+      `faker.helpers.arrayElements(['2026-01-01'] as ${type})`,
+    );
+  });
+
   it('casts nested items to the inner array', () => {
     const result = getScalar({
       item: {

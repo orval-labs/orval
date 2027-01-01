@@ -1451,39 +1451,42 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       },
     );
 
-    it.each(['multipart/form-data', 'application/x-www-form-urlencoded'])(
-      'skips the null of a date enum behind allOf in %s',
-      (contentType) => {
-        const day: OpenApiSchemaObject = {
-          allOf: [
-            {
-              type: ['string', 'null'],
-              format: 'date',
-              enum: ['2026-01-01', null],
-            },
-          ],
-        };
-        const [result] = getResReqTypes(
-          requestBody(
-            {
-              type: 'object',
-              required: ['day', 'days'],
-              properties: { day, days: { type: 'array', items: day } },
-            },
-            contentType,
-          ),
-          'Event',
-          useDatesContext,
-        );
+    const nullableDay = {
+      type: ['string', 'null'],
+      format: 'date',
+      enum: ['2026-01-01', null],
+    };
+    it.each(
+      [
+        { allOf: [nullableDay] },
+        { allOf: [nullableDay, { minLength: 1 }] },
+        { anyOf: [{ allOf: [nullableDay] }, { type: 'string' }] },
+      ].flatMap((day) =>
+        ['multipart/form-data', 'application/x-www-form-urlencoded'].map(
+          (contentType) => [day as OpenApiSchemaObject, contentType] as const,
+        ),
+      ),
+    )('skips the null of a composed date enum %j in %s', (day, contentType) => {
+      const [result] = getResReqTypes(
+        requestBody(
+          {
+            type: 'object',
+            required: ['day', 'days'],
+            properties: { day, days: { type: 'array', items: day } },
+          },
+          contentType,
+        ),
+        'Event',
+        useDatesContext,
+      );
 
-        expect(
-          formEntries(result.formData ?? result.formUrlEncoded, {
-            day: null,
-            days: [null, '2026-01-01'],
-          }),
-        ).toEqual([['days', '2026-01-01']]);
-      },
-    );
+      expect(
+        formEntries(result.formData ?? result.formUrlEncoded, {
+          day: null,
+          days: [null, '2026-01-01'],
+        }),
+      ).toEqual([['days', '2026-01-01']]);
+    });
 
     it.each(['multipart/form-data', 'application/x-www-form-urlencoded'])(
       'skips a null date enum body in %s',

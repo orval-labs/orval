@@ -1118,11 +1118,20 @@ function safeTypeIdentifier(
 
 /**
  * The type of the array that holds the item at `path`, where `type` is the
- * type of the property: walks the array and tuple positions around the item.
+ * type of the property `name`: walks the array and tuple positions around the
+ * item.
  */
-function getEnclosingArrayType(type: string, path: string | undefined) {
+function getEnclosingArrayType(
+  type: string,
+  name: string,
+  path: string | undefined,
+) {
+  // A name such as `days.[]` is not a position, so look after it only.
+  const nameStart = path?.lastIndexOf(`.${name}`) ?? -1;
+  const ownPath =
+    nameStart === -1 ? path : path?.slice(nameStart + name.length + 1);
   // The last position is the item itself.
-  const suffix = path?.match(/(?:\.\[\d*\])+$/)?.[0];
+  const suffix = ownPath?.match(/(?:\.\[\d*\])+$/)?.[0];
   const positions = suffix?.split('.').slice(1, -1) ?? [];
   for (const position of positions) {
     type = `NonNullable<${type}>${position === '[]' ? '[number]' : position}`;
@@ -1132,11 +1141,12 @@ function getEnclosingArrayType(type: string, path: string | undefined) {
 
 function getTupleRestType(
   type: string,
+  name: string,
   path: string | undefined,
   index: number,
 ) {
   // The index of the rest item is known from the prefix.
-  return `${getEnclosingArrayType(type, path)}[${index}]`;
+  return `${getEnclosingArrayType(type, name, path)}[${index}]`;
 }
 
 function getEnum(
@@ -1196,7 +1206,12 @@ function getEnum(
         const enumType =
           tupleRestIndex === undefined
             ? typeIdentifier
-            : getTupleRestType(typeIdentifier, item.path, tupleRestIndex);
+            : getTupleRestType(
+                typeIdentifier,
+                item.name,
+                item.path,
+                tupleRestIndex,
+              );
         enumValue += ` as ${enumType}[]`;
         imports.push({ name: typeIdentifier });
       } else {
@@ -1224,14 +1239,14 @@ function getEnum(
           if (item.path?.endsWith('[]')) {
             // The property is the array itself, or holds it, and faker takes no
             // array that can be missing or null.
-            enumValue += ` as ${getEnclosingArrayType(indexedType, item.path)}`;
+            enumValue += ` as ${getEnclosingArrayType(indexedType, item.name, item.path)}`;
           } else {
             enumValue += exactOptional
               ? ` as Exclude<${indexedType}, undefined>[]`
               : ` as ${indexedType}[]`;
           }
         } else {
-          enumValue += ` as ${getTupleRestType(indexedType, item.path, tupleRestIndex)}[]`;
+          enumValue += ` as ${getTupleRestType(indexedType, item.name, item.path, tupleRestIndex)}[]`;
         }
         imports.push({
           name: parentIdentifier,
