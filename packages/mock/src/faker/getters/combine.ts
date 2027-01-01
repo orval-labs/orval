@@ -319,21 +319,6 @@ export function combineSchemasMock({
       containsOnlyPrimitiveValues = false;
       continue;
     }
-    const memberTaint = allOfState ? { value: false } : undefined;
-    const nextAllOfState: VisitedAllOfState | undefined = allOfState
-      ? {
-          seen: allOfState.seen,
-          baseRefs: allOfState.baseRefs,
-          taint: memberTaint,
-        }
-      : propagateTaintOnly && visitedAllOfRefs
-        ? {
-            seen: new Set<string>(),
-            baseRefs: visitedAllOfRefs.baseRefs,
-            taint: visitedAllOfRefs.taint,
-          }
-        : undefined;
-
     // Left nullable, the member resolved to a complete
     // `arrayElement([{...}, null])` expression, which was pasted into the
     // merged object literal without a spread and did not parse.
@@ -389,6 +374,24 @@ export function combineSchemasMock({
         ? nonNullVariants[0]
         : ({ ...rest, [unionKey]: nonNullVariants } as MockSchema);
     })();
+
+    const memberTaint = allOfState ? { value: false } : undefined;
+    const nextAllOfState: VisitedAllOfState | undefined = allOfState
+      ? {
+          seen:
+            member !== val && !mockOptions?.nonNullable
+              ? new Set<string>()
+              : allOfState.seen,
+          baseRefs: allOfState.baseRefs,
+          taint: memberTaint,
+        }
+      : propagateTaintOnly && visitedAllOfRefs
+        ? {
+            seen: new Set<string>(),
+            baseRefs: visitedAllOfRefs.baseRefs,
+            taint: visitedAllOfRefs.taint,
+          }
+        : undefined;
 
     // the required fields in this schema need to be considered
     // in the sub schema under the allOf key

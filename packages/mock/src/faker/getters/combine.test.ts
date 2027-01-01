@@ -2368,6 +2368,48 @@ describe('combineSchemasMock', () => {
     );
   });
 
+  it('isolates seen entries when an allOf member is narrowed from nullable', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string' } },
+        },
+        N: {
+          allOf: [
+            {
+              type: ['object', 'null'],
+              properties: { n: { type: 'string' } },
+              allOf: [{ $ref: '#/components/schemas/Base' }],
+            },
+          ],
+        },
+      },
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'Root',
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/N' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    expect(result.value).toMatch(
+      /^\{\.\.\.\{id:\s*faker\.string\.alpha\(\)\},/,
+    );
+  });
+
   it('does not record scalar references as object-merge duplicates in allOf', () => {
     const context = createMockContext();
     context.spec.components = {
