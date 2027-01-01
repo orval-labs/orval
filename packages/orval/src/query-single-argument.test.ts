@@ -278,6 +278,32 @@ describe.each(['inline', 'shared'] as const)(
       expect(headers.get('x-extra')).toBe('3');
     });
 
+    it('keeps the request of built options when the object changes', async () => {
+      await generate({
+        query: {
+          useInfinite: true,
+          useInfiniteQueryParam: 'cursor',
+          options: { initialPageParam: 'a' },
+        },
+      });
+      const { getGetPetQueryOptions, getListPetsInfiniteQueryOptions } =
+        await load();
+      const variables = { petId: '1', params: { verbose: 'yes' } };
+      const options = getGetPetQueryOptions(variables);
+      variables.petId = '2';
+      variables.params = { verbose: 'no' };
+      expect((await capture(() => createCache().fetchQuery(options))).url).toBe(
+        '/pets/1?verbose=yes',
+      );
+
+      const list = { params: { limit: '1' } };
+      const pages = getListPetsInfiniteQueryOptions(list);
+      list.params = { limit: '2' };
+      expect(
+        (await capture(() => createCache().fetchInfiniteQuery(pages))).url,
+      ).toBe('/pets?limit=1&cursor=a');
+    });
+
     it('disables a query without its path parameter', async () => {
       await generate();
       const { getGetPetQueryOptions } = await load();

@@ -73,6 +73,7 @@ import {
   getArgumentBindings,
   getArgumentDefinition,
   getArgumentParameter,
+  getCopiedArgumentParameter,
   getKeyParameter,
   getMembers,
   getSingleArgument,
@@ -1516,7 +1517,7 @@ ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''
 `;
   const queryOptionsBindings =
     singleArgument && getArgumentBindings(singleArgument, queryOptionsFnBody);
-  const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
+  const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${singleArgument ? getCopiedArgumentParameter(singleArgument) : queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
 ${queryOptionsBindings ? `\n  ${queryOptionsBindings}` : ''}
 ${queryOptionsFnBody}}`;
   const operationPrefix = adapter.hookPrefix;

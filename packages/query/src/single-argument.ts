@@ -102,6 +102,17 @@ export const getArgumentParameter = (
 };
 
 /**
+ * The parameter of the options function. The request runs later than the key is
+ * built, so a copy keeps both the same when the caller changes the object.
+ */
+export const getCopiedArgumentParameter = ({
+  name,
+  typeName,
+  members,
+}: SingleArgument) =>
+  `{ ...${name} }: ${typeName}${areOptional(members) ? ' = {}' : ''},`;
+
+/**
  * The parameter of an overload, which cannot have a default value. Before a
  * required parameter it cannot be left out either (TS1016).
  */

@@ -396,7 +396,7 @@ export const getListPetsInfiniteQueryOptions = <
   >,
   TError = Error,
 >(
-  variables: ListPetsVariables,
+  { ...variables }: ListPetsVariables,
   options?: {
     query?: Partial<
       UseInfiniteQueryOptions<
@@ -709,7 +709,7 @@ export const getListPetsQueryOptions = <
   TData = Awaited<ReturnType<typeof listPets>>,
   TError = Error,
 >(
-  variables: ListPetsVariables,
+  { ...variables }: ListPetsVariables,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listPets>>, TError, TData>
@@ -901,7 +901,7 @@ export const getListPetsSuspenseQueryOptions = <
   TData = Awaited<ReturnType<typeof listPets>>,
   TError = Error,
 >(
-  variables: ListPetsVariables,
+  { ...variables }: ListPetsVariables,
   options?: {
     query?: Partial<
       UseSuspenseQueryOptions<
@@ -1266,7 +1266,7 @@ export const getShowPetByIdQueryOptions = <
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = Error,
 >(
-  variables: ShowPetByIdVariables,
+  { ...variables }: ShowPetByIdVariables,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof showPetById>>, TError, TData>
@@ -1472,7 +1472,7 @@ export const getShowPetByIdSuspenseQueryOptions = <
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = Error,
 >(
-  variables: ShowPetByIdVariables,
+  { ...variables }: ShowPetByIdVariables,
   options?: {
     query?: Partial<
       UseSuspenseQueryOptions<
@@ -2195,7 +2195,7 @@ export const getShowPetWithOwnerQueryOptions = <
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = Error,
 >(
-  variables: ShowPetWithOwnerVariables,
+  { ...variables }: ShowPetWithOwnerVariables,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2442,7 +2442,7 @@ export const getShowPetWithOwnerSuspenseQueryOptions = <
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = Error,
 >(
-  variables: ShowPetWithOwnerVariables,
+  { ...variables }: ShowPetWithOwnerVariables,
   options?: {
     query?: Partial<
       UseSuspenseQueryOptions<
