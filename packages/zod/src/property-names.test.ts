@@ -185,8 +185,24 @@ describe.each(TARGETS)('propertyNames record key schema ($name)', (target) => {
       { properties: NamingConvention.CAMEL_CASE },
     );
 
-    expect(validator.safeParse({ foo_bar: 'a', extra: 1 }).success).toBe(true);
+    const result = validator.safeParse({ foo_bar: 'a', extra: 1 });
+    expect(result).toMatchObject({
+      success: true,
+      data: { fooBar: 'a', extra: 1 },
+    });
+    expect(result.data).not.toHaveProperty('foo_bar');
     expect(validator.safeParse({ foo_bar: 'a', EXTRA: 1 }).success).toBe(false);
+  });
+
+  it('checks declared wire keys against constrained propertyNames before renaming', () => {
+    const { validator } = render(
+      renamedAllOf({ pattern: '^[a-zA-Z]+$' }),
+      target,
+      'error',
+      { properties: NamingConvention.CAMEL_CASE },
+    );
+
+    expect(validator.safeParse({ foo_bar: 'a' }).success).toBe(false);
   });
 });
 

@@ -4516,6 +4516,8 @@ interface MergedAllOfObject {
   /** Whether a merged member explicitly set `additionalProperties: false`. */
   explicitlyClosed: boolean;
   nullable: boolean;
+  /** Key schemas of absorbed records, which every wire key has to match. */
+  keySchemas: ZodValidationSchemaDefinition[];
   defaultEntry?: MergedDefault;
 }
 
@@ -4698,15 +4700,6 @@ const hasRenamedKeys = (parts: ZodValidationSchemaDefinition[]): boolean =>
 const isUnconstrainedAdditionalValue = (
   valueDef: ZodValidationSchemaDefinition,
 ): boolean => {
-  // A bare `string` key schema accepts every key, so it does not constrain the
-  // record.
-  if (
-    valueDef.propertyNames?.functions.some(
-      ([fn]) => fn !== 'string' && !ANNOTATION_FUNCTIONS.has(fn),
-    )
-  ) {
-    return false;
-  }
   const core = valueDef.functions.filter(
     ([fn]) => !ANNOTATION_FUNCTIONS.has(fn),
   );
@@ -4715,6 +4708,28 @@ const isUnconstrainedAdditionalValue = (
     (core.length === 1 && (core[0][0] === 'unknown' || core[0][0] === 'any'))
   );
 };
+
+// The key schema of a record part, or undefined when it accepts every key, as a
+// bare `string` does.
+const getConstrainedKeySchema = ({
+  functions,
+}: ZodValidationSchemaDefinition):
+  | ZodValidationSchemaDefinition
+  | undefined => {
+  const [fn, args] = functions[0];
+  if (fn !== 'additionalProperties') return undefined;
+  const { propertyNames } = args as ZodValidationSchemaDefinition;
+  return propertyNames?.functions.some(
+    ([name]) => name !== 'string' && !ANNOTATION_FUNCTIONS.has(name),
+  )
+    ? propertyNames
+    : undefined;
+};
+
+// The refinement that checks every wire key of a merged object against the key
+// schema of an absorbed record. It has to run before the keys are renamed.
+const renderKeyCheck = (keyExpr: string): string =>
+  `(value) => Object.keys(value).every((key) => ${keyExpr}.safeParse(key).success), { message: 'Invalid key in record' }`;
 
 const isAllowedOpenPartTail = (rest: [string, unknown][]): boolean =>
   rest.every(
@@ -4761,6 +4776,7 @@ const mergeAllOfObjectParts = (
   const properties: Record<string, ZodValidationSchemaDefinition> = {};
   let allowsAny = false;
   let hasAbsorbedOpenPart = false;
+  const keySchemas: ZodValidationSchemaDefinition[] = [];
   const hasExplicitlyClosed =
     allowOpenParts &&
     allOfArgs.some((part) => explicitlyClosedDefinitions.has(part));
@@ -4774,6 +4790,8 @@ const mergeAllOfObjectParts = (
     // Open-part annotations are intentionally omitted, matching regular merged parts. (#5162)
     if (allowOpenParts && isAbsorbedOpenPart(part)) {
       hasAbsorbedOpenPart = true;
+      const keySchema = getConstrainedKeySchema(part);
+      if (keySchema) keySchemas.push(keySchema);
       continue;
     }
     // A loose object without properties is a bare `type: object`, which is
@@ -4826,6 +4844,7 @@ const mergeAllOfObjectParts = (
     closed: allOfArgs.some(({ functions: [[fn]] }) => fn !== 'openObject'),
     explicitlyClosed: hasExplicitlyClosed,
     nullable: nullableOverride ?? allOfArgs.every(isNullablePart),
+    keySchemas,
     defaultEntry,
   };
 };
@@ -6493,6 +6512,7 @@ ${Object.entries(objectArgs)
         closed,
         explicitlyClosed,
         nullable: mergedNullable,
+        keySchemas,
       } = merged;
       let rendered: MiniRendered;
       if (additional === 'any') {
@@ -6531,6 +6551,14 @@ ${Object.entries(objectArgs)
             variant,
             isZodV4 ? 4 : 3,
           ),
+        };
+      }
+      for (const keySchema of keySchemas) {
+        appendConsts(keySchema.consts);
+        const key = renderMiniDefinition(keySchema, fieldPath);
+        rendered = {
+          ...rendered,
+          expr: `${rendered.expr}.check(${zodMiniCall('refine', renderKeyCheck(key.expr))})`,
         };
       }
       rendered = renameMiniKeys(
@@ -7079,6 +7107,7 @@ ${Object.entries(objectArgs)
       closed,
       explicitlyClosed,
       nullable: mergedNullable,
+      keySchemas,
     } = merged;
     const objectType =
       additional === 'any' && isZodV4
@@ -7139,6 +7168,11 @@ ${Object.entries(mergedProperties)
         variant,
         isZodV4 ? 4 : 3,
       );
+    }
+    for (const keySchema of keySchemas) {
+      appendConsts(keySchema.consts);
+      const key = parsePropertyChain(keySchema.functions, fieldPath);
+      objectString += `.refine(${renderKeyCheck(`${key.startsWith('.') ? 'zod' : ''}${key}`)})`;
     }
     const renames = mergePropertyRenames(parts, Object.keys(mergedProperties));
     if (renames.length > 0) {
