@@ -101,14 +101,13 @@ const isArrayLikeParam = (
 };
 
 /**
- * Whether the parameter's schema is `format: date-time`, directly, as array
- * items, or through a `oneOf` / `anyOf` / `allOf` member.
+ * Whether the schema is `format: date-time`, directly, as array or tuple items,
+ * or through a `oneOf` / `anyOf` / `allOf` member.
  */
-export const isDateTimeParam = (
-  parameterObject: OpenApiParameterObject,
+export const isDateTimeSchema = (
+  root: OpenApiSchemaObject | OpenApiReferenceObject,
   context: ContextSpec,
 ) => {
-  if (!isSchemaParameter(parameterObject)) return false;
   const isDateTime = (
     schema: OpenApiSchemaObject | OpenApiReferenceObject,
     depth: number,
@@ -118,20 +117,30 @@ export const isDateTimeParam = (
     const { schema: schemaObject } = resolveSchemaRef(schema, context);
     return (
       schemaObject.format === 'date-time' ||
-      (schemaObject.items !== undefined &&
-        isDateTime(
-          schemaObject.items as OpenApiSchemaObject | OpenApiReferenceObject,
-          depth + 1,
-        )) ||
       [
+        ...((schemaObject.items === undefined
+          ? []
+          : [schemaObject.items].flat()) as (
+          | OpenApiSchemaObject
+          | OpenApiReferenceObject
+        )[]),
+        ...(schemaObject.prefixItems ?? []),
         ...(schemaObject.oneOf ?? []),
         ...(schemaObject.anyOf ?? []),
         ...(schemaObject.allOf ?? []),
       ].some((member) => isDateTime(member, depth + 1))
     );
   };
-  return isDateTime(parameterObject.schema, 0);
+  return isDateTime(root, 0);
 };
+
+/** {@link isDateTimeSchema} for the schema of a parameter. */
+export const isDateTimeParam = (
+  parameterObject: OpenApiParameterObject,
+  context: ContextSpec,
+) =>
+  isSchemaParameter(parameterObject) &&
+  isDateTimeSchema(parameterObject.schema, context);
 
 /**
  * Array query params serialized as repeated keys: `form` + `explode`, and
@@ -257,22 +266,22 @@ export const isExplodeOnly = (
 /** How a plain-object query param in `form` style reaches the URL. */
 export type FormObjectStrategy = 'flatten' | 'comma';
 
-/** Property names of an object schema, including `allOf` / `oneOf` / `anyOf` members. */
-const getObjectPropertyNames = (
+/** Properties of an object schema, including `allOf` / `oneOf` / `anyOf` members. */
+export const getObjectProperties = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
   context: ContextSpec,
   depth = 0,
-): string[] => {
+): [string, OpenApiSchemaObject | OpenApiReferenceObject][] => {
   // Bounded so a self-referencing schema can't recurse forever.
   if (depth > 4) return [];
   const { schema: schemaObject } = resolveSchemaRef(schema, context);
   return [
-    ...Object.keys(schemaObject.properties ?? {}),
+    ...Object.entries(schemaObject.properties ?? {}),
     ...[
       ...(schemaObject.allOf ?? []),
       ...(schemaObject.oneOf ?? []),
       ...(schemaObject.anyOf ?? []),
-    ].flatMap((member) => getObjectPropertyNames(member, context, depth + 1)),
+    ].flatMap((member) => getObjectProperties(member, context, depth + 1)),
   ];
 };
 
@@ -311,7 +320,7 @@ export const getFormObjectParameters = (
     );
     if (flattened) {
       for (const property of new Set(
-        getObjectPropertyNames(parameter.schema, context),
+        getObjectProperties(parameter.schema, context).map(([name]) => name),
       )) {
         addOwner(property, `\`${parameter.name}.${property}\``);
       }
@@ -356,6 +365,40 @@ export const getJsonReplacerArgument = (
 };
 
 /**
+ * The generated expression for the query value of the `Date` `name`. `isDay` is
+ * the generated condition for sending it as `YYYY-MM-DD`.
+ */
+export const getDateQueryValue = (name: string, isDay?: string) =>
+  isDay
+    ? `(${isDay} ? ${name}.toISOString().slice(0, 10) : ${name}.toISOString())`
+    : `${name}.toISOString()`;
+
+/**
+ * The generated expression that turns the query value `name` into a string.
+ * `String()` joins an array with commas, and with `hasDateArrays` the dates in
+ * it are converted first. An invalid `Date` throws from `toISOString()`.
+ */
+export const getQueryValue = (
+  name: string,
+  {
+    hasDates,
+    hasDateArrays,
+    isDay,
+  }: { hasDates: boolean; hasDateArrays?: boolean; isDay?: string },
+) =>
+  [
+    // First, because TypeScript rejects `instanceof` on what `Array.isArray`
+    // leaves of a value that is always an array.
+    hasDates || isDay
+      ? `${name} instanceof Date ? ${getDateQueryValue(name, isDay)} : `
+      : '',
+    hasDateArrays
+      ? `Array.isArray(${name}) ? ${name}.map((v: unknown) => v instanceof Date ? ${getDateQueryValue('v', isDay)} : v).join(',') : `
+      : '',
+    `String(${name})`,
+  ].join('');
+
+/**
  * The generated `forEach` branch that serializes the {@link getFormObjectParameters}
  * params, read from a `formObjectParameters` map of key to strategy. Shared by the
  * fetch and solid-start URL builders, and mirrored by the fetch shared runtime's
@@ -365,14 +408,20 @@ export const getJsonReplacerArgument = (
  * Array properties repeat the property key (`flatten`) or append their items
  * (`comma`), `Date` values use `toISOString()`, `null` is `'null'`, and nested
  * objects are JSON-encoded, see {@link getJsonReplacerArgument}.
+ *
+ * @param isDay The generated condition for sending the dates of the property
+ * `subKey` as `YYYY-MM-DD`.
  */
-export const getFormObjectQueryImplementation = (useBigInt?: boolean) =>
+export const getFormObjectQueryImplementation = (
+  useBigInt?: boolean,
+  isDay?: string,
+) =>
   `if (typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date) && formObjectParameters.has(key)) {
       const commaParts: string[] = [];
       Object.entries(value).forEach(([subKey, subValue]) => {
         const items = (Array.isArray(subValue) ? subValue : [subValue])
           .filter((v) => v !== undefined)
-          .map((v: unknown) => v === null ? 'null' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v${getJsonReplacerArgument(useBigInt)}) : String(v));
+          .map((v: unknown) => v === null ? 'null' : v instanceof Date ? ${getDateQueryValue('v', isDay)} : typeof v === 'object' ? JSON.stringify(v${getJsonReplacerArgument(useBigInt)}) : String(v));
         if (formObjectParameters.get(key) === 'flatten') {
           items.forEach((item) => normalizedParams.append(subKey, item));
         } else if (items.length > 0) {
@@ -385,6 +434,18 @@ export const getFormObjectQueryImplementation = (useBigInt?: boolean) =>
       return;
     }
       `;
+
+/**
+ * The generated `dateOnlyProperties` map declaration, from a parameter to its
+ * `format: date` properties, or `''` when there are none.
+ */
+export const getDateOnlyPropertiesDeclaration = (
+  dateOnlyProperties: [parameter: string, properties: string[]][],
+  indent: string,
+) =>
+  dateOnlyProperties.length > 0
+    ? `${indent}const dateOnlyProperties = new Map<string, string[]>(${JSON.stringify(dateOnlyProperties)});\n`
+    : '';
 
 /** The generated `formObjectParameters` map declaration, or `''` when there are none. */
 export const getFormObjectParametersDeclaration = (

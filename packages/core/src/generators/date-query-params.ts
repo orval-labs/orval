@@ -1,10 +1,17 @@
-import { getFormatTypeConfig } from '../getters';
-import { isSchemaParameter } from '../getters/query-param-serialization';
+import { getFormatTypeConfig, isDateFormatType } from '../getters';
+import {
+  getObjectProperties,
+  getQueryValue,
+  isDateTimeSchema,
+  isSchemaParameter,
+} from '../getters/query-param-serialization';
 import { resolveRef } from '../resolvers/ref';
 import type {
   ContextSpec,
   GetterParameters,
   GetterQueryParam,
+  OpenApiParameterObject,
+  OpenApiParameterWithSchemaObject,
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '../types';
@@ -26,6 +33,16 @@ export function canHoldArray(
       [schema.type].flat().includes('array'))
   );
 }
+
+/** Whether the schema can hold an array with `Date` items. */
+export const holdsDateArray = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+): boolean =>
+  !getStandardSchemaLibrary(context.output) &&
+  canHoldArray(schema, context) &&
+  getDateFormats(schema, context, { items: true }).size >
+    getDateFormats(schema, context).size;
 
 /**
  * The query parameters whose every `Date` has `format: date`. One with its own
@@ -55,6 +72,75 @@ export function getDateOnlyQueryParams(
         isArray: !isDate || canHoldArray(parameter.schema, context),
       },
     ];
+  });
+}
+
+/**
+ * Per `deepObject` and `form` object parameter, the
+ * properties whose every `Date` has `format: date`. A `date` with its own
+ * `encode` is left out.
+ */
+export function getDateOnlyQueryProperties(
+  parameters: OpenApiParameterObject[],
+  formObjectParameters: { key: string }[],
+  context: ContextSpec,
+): [parameter: string, properties: string[]][] {
+  if (
+    getStandardSchemaLibrary(context.output) ||
+    getFormatTypeConfig('date', context.output.override)?.encode
+  ) {
+    return [];
+  }
+
+  return parameters.flatMap((parameter): [string, string[]][] => {
+    if (
+      parameter.in !== 'query' ||
+      !isSchemaParameter(parameter) ||
+      (parameter.style !== 'deepObject' &&
+        !formObjectParameters.some(({ key }) => key === parameter.name))
+    ) {
+      return [];
+    }
+    // Members of a composition can declare a property with different formats.
+    const formatsByProperty = new Map<string, Set<string>>();
+    for (const [name, schema] of getObjectProperties(
+      parameter.schema,
+      context,
+    )) {
+      formatsByProperty.set(
+        name,
+        new Set([
+          ...(formatsByProperty.get(name) ?? []),
+          ...getDateFormats(schema, context, { items: true }),
+        ]),
+      );
+    }
+    const properties = [...formatsByProperty]
+      .filter(([, formats]) => formats.size === 1 && formats.has('date'))
+      .map(([name]) => name);
+    return properties.length > 0 ? [[parameter.name, properties]] : [];
+  });
+}
+
+/**
+ * The generated expression that stringifies `subValue`, a property of one of
+ * the `deepObject` parameters. `isDay` is as in {@link getQueryValue}.
+ */
+export function getDeepObjectQueryValue(
+  parameters: OpenApiParameterWithSchemaObject[],
+  isDay: string | undefined,
+  context: ContextSpec,
+): string {
+  const schemas = parameters.flatMap(({ schema }) =>
+    getObjectProperties(schema, context).map(([, property]) => property),
+  );
+  return getQueryValue('subValue', {
+    hasDates:
+      !getStandardSchemaLibrary(context.output) &&
+      isDateFormatType('date-time', context.output.override) &&
+      schemas.some((schema) => isDateTimeSchema(schema, context)),
+    hasDateArrays: schemas.some((schema) => holdsDateArray(schema, context)),
+    isDay,
   });
 }
 

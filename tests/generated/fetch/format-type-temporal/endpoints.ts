@@ -103,14 +103,7 @@ export const getListEventsUrl = (params?: ListEventsParams) => {
     }
 
     if (value !== undefined) {
-      normalizedParams.append(
-        key,
-        value === null
-          ? 'null'
-          : value instanceof Date
-            ? value.toISOString()
-            : String(value),
-      );
+      normalizedParams.append(key, value === null ? 'null' : String(value));
     }
   });
 

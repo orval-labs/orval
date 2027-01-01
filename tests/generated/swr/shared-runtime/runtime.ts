@@ -218,6 +218,10 @@ export interface QueryMeta {
   flattenObject?: string[];
   commaObject?: string[];
   json?: string[];
+  /** Parameters whose dates are sent as `YYYY-MM-DD`. */
+  dateOnly?: string[];
+  /** The same for the properties of an object parameter. */
+  dateOnlyProperties?: [parameter: string, properties: string[]][];
 }
 
 const stringifyJson = (value: unknown) =>
@@ -225,11 +229,15 @@ const stringifyJson = (value: unknown) =>
     typeof v === 'bigint' ? globalThis.Number(v) : v,
   );
 
-const stringifyValue = (value: unknown) =>
+const stringifyValue = (value: unknown, isDay?: boolean): string =>
   value instanceof Date
-    ? value.toISOString()
+    ? isDay
+      ? value.toISOString().slice(0, 10)
+      : value.toISOString()
     : Array.isArray(value)
-      ? value.join(',')
+      ? value
+          .map((v) => (v instanceof Date ? stringifyValue(v, isDay) : v))
+          .join(',')
       : typeof value === 'string' ||
           typeof value === 'number' ||
           typeof value === 'boolean' ||
@@ -243,8 +251,12 @@ export const serializeQuery = (
 ): string => {
   const normalizedParams = new URLSearchParams();
   const encodedEntries: string[] = [];
+  const dateOnlyProperties = new Map(meta.dateOnlyProperties);
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const isDay = meta.dateOnly?.includes(key);
+    const isDayProperty = (name: string) =>
+      dateOnlyProperties.get(key)?.includes(name);
     if (typeof value === 'object' && meta.json?.includes(key)) {
       normalizedParams.append(key, stringifyJson(value));
       return;
@@ -261,7 +273,7 @@ export const serializeQuery = (
           encodeURIComponent(key) +
             '=' +
             value
-              .map((v) => encodeURIComponent(stringifyValue(v)))
+              .map((v) => encodeURIComponent(stringifyValue(v, isDay)))
               .join(delimiter),
         );
         return;
@@ -270,11 +282,16 @@ export const serializeQuery = (
         meta.explode?.includes(key) || meta.repeat?.includes(key);
       if (repeated || meta.brackets?.includes(key)) {
         const name = repeated ? key : key + '[]';
-        value.forEach((v) => normalizedParams.append(name, stringifyValue(v)));
+        value.forEach((v) =>
+          normalizedParams.append(name, stringifyValue(v, isDay)),
+        );
         return;
       }
       if (meta.comma?.includes(key)) {
-        normalizedParams.append(key, value.map(stringifyValue).join(','));
+        normalizedParams.append(
+          key,
+          value.map((v) => stringifyValue(v, isDay)).join(','),
+        );
         return;
       }
     } else if (
@@ -287,7 +304,7 @@ export const serializeQuery = (
       Object.entries(value).forEach(([subKey, subValue]) => {
         const items = (Array.isArray(subValue) ? subValue : [subValue])
           .filter((v) => v !== undefined)
-          .map(stringifyValue);
+          .map((v) => stringifyValue(v, isDayProperty(subKey)));
         if (meta.flattenObject?.includes(key)) {
           items.forEach((item) => normalizedParams.append(subKey, item));
         } else if (items.length > 0) {
@@ -310,7 +327,9 @@ export const serializeQuery = (
               '[' +
               encodeURIComponent(subKey) +
               ']=' +
-              encodeURIComponent(stringifyValue(subValue)),
+              encodeURIComponent(
+                stringifyValue(subValue, isDayProperty(subKey)),
+              ),
           );
         }
       });
@@ -318,7 +337,7 @@ export const serializeQuery = (
     }
 
     if (value !== undefined) {
-      normalizedParams.append(key, stringifyValue(value));
+      normalizedParams.append(key, stringifyValue(value, isDay));
     }
   });
 

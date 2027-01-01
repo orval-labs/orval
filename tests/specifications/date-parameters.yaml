@@ -1,0 +1,129 @@
+openapi: 3.1.0
+info:
+  title: dateParameters
+  description: Every place in a query string or JSON body that can hold a date.
+  version: 1.0.0
+paths:
+  /scalar:
+    get:
+      operationId: getScalar
+      parameters:
+        - { name: day, in: query, schema: { $ref: '#/components/schemas/Day' } }
+        - { name: at, in: query, schema: { $ref: '#/components/schemas/Instant' } }
+      responses: { '204': { description: ok } }
+  /exploded:
+    get:
+      operationId: getExploded
+      parameters:
+        - name: days
+          in: query
+          schema: { type: array, items: { $ref: '#/components/schemas/Day' } }
+      responses: { '204': { description: ok } }
+  /joined-days:
+    get:
+      operationId: getJoinedDays
+      parameters:
+        - name: days
+          in: query
+          explode: false
+          schema: { type: array, items: { $ref: '#/components/schemas/Day' } }
+      responses: { '204': { description: ok } }
+  /joined-instants:
+    get:
+      operationId: getJoinedInstants
+      parameters:
+        - name: ats
+          in: query
+          explode: false
+          schema: { type: array, items: { $ref: '#/components/schemas/Instant' } }
+      responses: { '204': { description: ok } }
+  /joined-beside-scalar:
+    get:
+      operationId: getJoinedBesideScalar
+      parameters:
+        - { name: day, in: query, schema: { $ref: '#/components/schemas/Day' } }
+        - name: tags
+          in: query
+          explode: false
+          schema: { type: array, items: { type: string } }
+      responses: { '204': { description: ok } }
+  /tuple:
+    get:
+      operationId: getTuple
+      parameters:
+        - name: at
+          in: query
+          schema:
+            type: array
+            prefixItems: [{ $ref: '#/components/schemas/Instant' }]
+      responses: { '204': { description: ok } }
+  /form-object:
+    get:
+      operationId: getFormObject
+      parameters:
+        - { name: range, in: query, schema: { $ref: '#/components/schemas/Range' } }
+      responses: { '204': { description: ok } }
+  /form-object-joined:
+    get:
+      operationId: getFormObjectJoined
+      parameters:
+        - name: range
+          in: query
+          explode: false
+          schema: { $ref: '#/components/schemas/Range' }
+      responses: { '204': { description: ok } }
+  /deep-object:
+    get:
+      operationId: getDeepObject
+      parameters:
+        - name: range
+          in: query
+          style: deepObject
+          explode: true
+          schema: { $ref: '#/components/schemas/Range' }
+      responses: { '204': { description: ok } }
+  /deep-object-all-of:
+    get:
+      operationId: getDeepObjectAllOf
+      parameters:
+        - name: range
+          in: query
+          style: deepObject
+          explode: true
+          schema: { allOf: [{ $ref: '#/components/schemas/Range' }] }
+      responses: { '204': { description: ok } }
+  /deep-object-one-of:
+    get:
+      operationId: getDeepObjectOneOf
+      parameters:
+        - name: range
+          in: query
+          style: deepObject
+          explode: true
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/Range'
+              - type: object
+                required: [open]
+                properties:
+                  open: { type: boolean }
+      responses: { '204': { description: ok } }
+  /body:
+    post:
+      operationId: postRange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Range' }
+      responses: { '204': { description: ok } }
+components:
+  schemas:
+    Day: { type: string, format: date }
+    Instant: { type: string, format: date-time }
+    Range:
+      type: object
+      properties:
+        from: { $ref: '#/components/schemas/Day' }
+        at: { $ref: '#/components/schemas/Instant' }
+        days: { type: array, items: { $ref: '#/components/schemas/Day' } }

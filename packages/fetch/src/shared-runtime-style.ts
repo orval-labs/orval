@@ -23,6 +23,7 @@ import {
   getDelimitedParameters,
   getArrayResponseSchema,
   getErrorResponseSchemas,
+  getDateOnlyQueryProperties,
   getFormObjectParameters,
   getJsonParameters,
   getExplodeParameters,
@@ -65,6 +66,7 @@ import {
   getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
+  getIsRequestDatesTransformEnabled,
   getMutatorErrorResponses,
   getMutatorSecurity,
   getNoContentSuccessStatuses,
@@ -716,9 +718,15 @@ export const generateSharedRequestFunction = (
       .filter(({ strategy }) => strategy === 'comma')
       .map(({ key }) => key),
     json: getJsonParameters(parameters).map(({ name }) => name),
+    dateOnly: names(queryParams?.dateOnlyParams ?? []),
+    dateOnlyProperties: getDateOnlyQueryProperties(
+      parameters,
+      formObject,
+      context,
+    ),
   })
-    .filter(([, names]) => names.length > 0)
-    .map(([key, names]) => `${key}: ${JSON.stringify(names)}`);
+    .filter(([, entries]) => entries.length > 0)
+    .map(([key, entries]) => `${key}: ${JSON.stringify(entries)}`);
   const paramsEncoding = paramsSerializer
     ? undefined
     : getQueryParamsEncoding(queryParams, 'params');
@@ -810,7 +818,7 @@ export const generateSharedRequestFunction = (
     { operationName, response, mutator: effectiveMutator, override },
     context,
   );
-  const requestSerializer = getIsDatesTransformEnabled(override, context)
+  const requestSerializer = getIsRequestDatesTransformEnabled(override, context)
     ? generateRequestDateSerializer({ operationName, body, context })
     : undefined;
 

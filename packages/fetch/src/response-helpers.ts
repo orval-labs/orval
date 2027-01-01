@@ -1129,18 +1129,27 @@ export const getMutatorSecurity = (
   return originalOperation.security ?? context.spec.security ?? [];
 };
 
-// `useDatesTransform` converts only JSON bodies. MCP handlers forward the
-// result to the model as JSON, where a `Date` adds nothing and re-serializes
-// a `format: date` value as a full datetime, so MCP gets no transform.
-export const getIsDatesTransformEnabled = (
+/** Whether `useDatesTransform` converts the dates of JSON request bodies. */
+export const getIsRequestDatesTransformEnabled = (
   override: GeneratorVerbOptions['override'],
   context: ContextSpec,
 ) =>
   override.useDatesTransform &&
-  context.output.client !== OutputClient.MCP &&
   // A Valibot or Effect schema converts the date strings itself and rejects a
   // `Date`.
   !getStandardSchemaLibrary(context.output);
+
+/**
+ * Whether `useDatesTransform` converts the dates of JSON response bodies. MCP
+ * handlers forward the result to the model as JSON, where a `Date` adds nothing
+ * and re-serializes a `format: date` value as a full datetime.
+ */
+export const getIsDatesTransformEnabled = (
+  override: GeneratorVerbOptions['override'],
+  context: ContextSpec,
+) =>
+  getIsRequestDatesTransformEnabled(override, context) &&
+  context.output.client !== OutputClient.MCP;
 
 /**
  * Builds the `deserialize{Op}Response` function for a verb's response, or

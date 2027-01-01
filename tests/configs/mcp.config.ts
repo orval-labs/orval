@@ -219,4 +219,16 @@ export default defineConfig({
       target: '../specifications/query-method.yaml',
     },
   },
+  dateParameters: {
+    output: {
+      target: '../generated/mcp/date-parameters/handlers.ts',
+      schemas: '../generated/mcp/date-parameters/http-schemas',
+      client: 'mcp',
+      mode: 'single',
+      override: { useDatesTransform: true },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/date-parameters.yaml' },
+  },
 });
