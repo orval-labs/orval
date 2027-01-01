@@ -55,6 +55,27 @@ const SPEC = createSpec(
         responses: ok(json('Totals')),
       },
     },
+    // Imports the models of these names next to the code that uses the built-ins.
+    '/globals': {
+      get: {
+        operationId: 'listGlobals',
+        tags: ['json', 'file', 'lines', 'stream'],
+        parameters: [
+          {
+            name: 'letters',
+            in: 'query',
+            schema: { type: 'array', items: ref('Partial') },
+          },
+        ],
+        responses: ok(json('Response')),
+      },
+      put: {
+        operationId: 'globalThis',
+        tags: ['json', 'file', 'lines', 'stream'],
+        requestBody: { required: true, content: json('Totals') },
+        responses: ok(json('Array')),
+      },
+    },
     '/files': {
       get: {
         operationId: 'getFile',
@@ -178,6 +199,9 @@ const SPEC = createSpec(
     Record: letters,
     Blob: letters,
     File: letters,
+    Response: letters,
+    Array: letters,
+    Partial: letters,
     Totals: {
       type: 'object',
       required: ['id'],
@@ -359,6 +383,28 @@ describe('schemas named like the built-ins (#5001)', () => {
     expect(client).toContain(
       'TContext extends globalThis.Record<string, unknown> = globalThis.Record<string, never>',
     );
+  });
+
+  it('compiles the event stream of a custom mutator', async () => {
+    await writeFile(
+      path.join(workspace, 'mutator.ts'),
+      `export const request = async <T>(url: string, init?: RequestInit): Promise<T> =>
+  (await fetch(url, init)) as T;
+`,
+    );
+    const client = await generate(
+      'mutator',
+      SPEC,
+      {
+        client: 'fetch',
+        override: { mutator: { path: './mutator.ts', name: 'request' } },
+      },
+      ['stream'],
+    );
+
+    expect(client).toContain('request<globalThis.Response>(');
+    expect(client).toContain('onOpen?: (response: globalThis.Response) =>');
+    expect(check('mutator/client.ts')).toEqual([]);
   });
 
   it('compiles generic schemas', async () => {

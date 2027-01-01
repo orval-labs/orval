@@ -166,7 +166,8 @@ function getPropertyNamesRecordType(
     return undefined;
   }
 
-  const record = `Partial<${getGlobalTypeNames(context).record}<${keyType.value}, ${valueType}>>`;
+  const names = getGlobalTypeNames(context);
+  const record = `${names.partial}<${names.record}<${keyType.value}, ${valueType}>>`;
   return {
     ...keyType,
     value: context.output.override.useReadonly

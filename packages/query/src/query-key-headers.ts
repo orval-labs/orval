@@ -41,6 +41,7 @@ export const getQueryKeyProps = (
   headers: GetterQueryParam | undefined,
   headerNames: readonly string[],
   isPartial = false,
+  partialTypeName = 'Partial',
 ): GetterProps => {
   if (!headers || headerNames.length === 0) {
     return props.filter((prop) => prop.type !== GetterPropType.HEADER);
@@ -48,7 +49,7 @@ export const getQueryKeyProps = (
 
   const headersType = headers.schema.name;
   const exactType = `Pick<${headersType}, ${getStringLiteralTypeUnion(headerNames)}>`;
-  const pickedType = isPartial ? `Partial<${exactType}>` : exactType;
+  const pickedType = isPartial ? `${partialTypeName}<${exactType}>` : exactType;
   const narrow = (source: string) =>
     source.replace(`: ${headersType}`, () => `: ${pickedType}`);
 

@@ -484,8 +484,8 @@ export function qualifyTemplate(
   return template
     .replaceAll(/(?<![\w$.])Promise(?=<|\.\w)/g, promise)
     .replaceAll(/(?<![\w$.])Record(?=<)/g, record)
-    .replaceAll(/(?<![\w$.])Response(?=[\s{<])/g, response)
-    .replaceAll(/(?<![\w$.])Array(?=<)/g, array)
+    .replaceAll(/(?<![\w$.])Response(?![\w$])/g, response)
+    .replaceAll(/(?<![\w$.])Array(?=<|\.\w)/g, array)
     .replaceAll(/(?<![\w$.])Partial(?=<)/g, partial);
 }
 

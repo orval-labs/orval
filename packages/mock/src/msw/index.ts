@@ -434,7 +434,7 @@ function generateDefinition(
   );
   const hasStringReturnType =
     isTypeExactlyString(returnType) || isUnionContainingString(returnType);
-  const overrideResponseType = `Partial<Extract<${nonVoidMockReturnType}, object>>`;
+  const overrideResponseType = `${getGlobalTypeNames(context).partial}<Extract<${nonVoidMockReturnType}, object>>`;
   const shouldPreferJsonResponse =
     !!structuredBinaryContentType ||
     (hasJsonContentType && !hasStringReturnType);

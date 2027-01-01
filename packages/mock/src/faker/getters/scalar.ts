@@ -753,7 +753,7 @@ export function getMockScalar({
         return {
           value:
             minItems > 0
-              ? `Array.from({ length: ${minItems} }, (_, i) => i)`
+              ? `${getGlobalTypeNames(context).array}.from({ length: ${minItems} }, (_, i) => i)`
               : '[]',
           imports: [],
           name: item.name,
@@ -879,7 +879,7 @@ export function getMockScalar({
           value:
             `(<T,>(length: number, next: () => T) => { const values = new Set<T>(); ` +
             `for (let attempt = 0; values.size < length && attempt < length * 10; attempt++) { values.add(next()); } ` +
-            `return Array.from(values); })(faker.number.int(${arrLengthArg}), () => (${mapValue}))`,
+            `return ${getGlobalTypeNames(context).array}.from(values); })(faker.number.int(${arrLengthArg}), () => (${mapValue}))`,
           imports: resolvedImports,
           name: item.name,
         };
@@ -887,7 +887,7 @@ export function getMockScalar({
 
       return {
         value:
-          `Array.from({ length: faker.number.int(` +
+          `${getGlobalTypeNames(context).array}.from({ length: faker.number.int(` +
           `${arrLengthArg}) ` +
           `}, (_, i) => i + 1).map(() => (${mapValue}))`,
         imports: resolvedImports,

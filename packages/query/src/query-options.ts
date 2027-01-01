@@ -178,6 +178,7 @@ export const getQueryOptionsDefinition = ({
   initialData,
   adapter,
   options,
+  partialTypeName = 'Partial',
 }: {
   operationName: string;
   mutator?: GeneratorMutator;
@@ -202,6 +203,8 @@ export const getQueryOptionsDefinition = ({
   adapter?: FrameworkAdapter;
   /** `override.query.options` — the keys already written into the literal. */
   options?: object | boolean;
+  /** See `getGlobalTypeNames`. */
+  partialTypeName?: string;
 }) => {
   const isMutatorHook = mutator?.isHook;
   const partialOptions = !isReturnType && hasQueryV5;
@@ -266,8 +269,8 @@ export const getQueryOptionsDefinition = ({
       // half is emitted only when it has keys.
       const omitted = [...require, ...exclude];
       const accepted = omitted.length
-        ? `Omit<Partial<${plainOptionsType}>, ${quoteKeys(omitted)}>`
-        : `Partial<${plainOptionsType}>`;
+        ? `Omit<${partialTypeName}<${plainOptionsType}>, ${quoteKeys(omitted)}>`
+        : `${partialTypeName}<${plainOptionsType}>`;
       const required = require.length
         ? ` & Pick<${plainOptionsType}, ${quoteKeys(require)}>`
         : '';
@@ -292,7 +295,7 @@ export const getQueryOptionsDefinition = ({
             : ''
         }>`;
 
-    return `${partialOptions ? 'Partial<' : ''}${optionType}${
+    return `${partialOptions ? `${partialTypeName}<` : ''}${optionType}${
       partialOptions ? '>' : ''
     }${optionTypeInitialDataPostfix}`;
   }

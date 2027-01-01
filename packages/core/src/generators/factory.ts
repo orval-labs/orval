@@ -3030,7 +3030,7 @@ function buildArrayPayload(
       items === undefined || items === true
         ? UNKNOWN_PAYLOAD
         : buildPayload(items, context, parents, imports, state).toString();
-    return buildRepeatedPayload(itemPayload, minItems, parents[0]);
+    return buildRepeatedPayload(itemPayload, minItems, parents[0], context);
   }
 
   return '[]';
@@ -3040,6 +3040,7 @@ function buildRepeatedPayload(
   item: string,
   minItems: number,
   name: string,
+  context: ContextSpec,
 ): string {
   let length = minItems;
   // Only the digits of an array length may reach the code.
@@ -3054,7 +3055,7 @@ function buildRepeatedPayload(
   }
   // A bare `{` would open the body of the arrow function.
   const body = item.startsWith('{') ? `(${item})` : item;
-  return `Array.from({ length: ${length} }, () => ${body})`;
+  return `${getGlobalTypeNames(context).array}.from({ length: ${length} }, () => ${body})`;
 }
 
 function inferSchemaType(schema: OpenApiSchemaObject): string | undefined {

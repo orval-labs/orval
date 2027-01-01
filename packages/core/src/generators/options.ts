@@ -56,10 +56,11 @@ const getRequiredNullCondition = (requiredNullableKeys: string[]) =>
 export const getAngularHeadersExpression = (
   headersExpression: string,
   requiredNullableKeys: string[] = [],
+  arrayName = 'Array',
 ) =>
   `Object.fromEntries(Object.entries(${headersExpression}).flatMap(([key, value]) => {
     const values = ([value] as unknown[]).flat().filter((item) => item != null${getRequiredNullCondition(requiredNullableKeys)}).map((item) => item instanceof Date ? item.toISOString() : String(item as string | number));
-    return values.length > 0 ? [[key, Array.isArray(value) ? values : String(values[0])]] : [];
+    return values.length > 0 ? [[key, ${arrayName}.isArray(value) ? values : String(values[0])]] : [];
   }))`;
 
 /**
@@ -71,8 +72,9 @@ export const getAngularHeadersExpression = (
 const getAngularMutatorHeadersExpression = (
   headersExpression: string,
   requiredNullableKeys: string[] = [],
+  arrayName = 'Array',
 ) =>
-  `Object.fromEntries(Object.entries(${headersExpression}).filter(([${requiredNullableKeys.length > 0 ? 'key' : ''}, value]) => value != null${getRequiredNullCondition(requiredNullableKeys)}).map(([key, value]) => [key, Array.isArray(value) ? value.filter((item) => item != null) : value])) as NonNullable<typeof headers>`;
+  `Object.fromEntries(Object.entries(${headersExpression}).filter(([${requiredNullableKeys.length > 0 ? 'key' : ''}, value]) => value != null${getRequiredNullCondition(requiredNullableKeys)}).map(([key, value]) => [key, ${arrayName}.isArray(value) ? value.filter((item) => item != null) : value])) as NonNullable<typeof headers>`;
 
 /**
  * Filters query params for Angular's HttpClient.
@@ -106,6 +108,7 @@ export const getAngularFilteredParamsExpression = (
   useBigInt = false,
   recordTypeName = 'Record',
   arrayDelimiters: AngularArrayDelimiters = [],
+  arrayTypeName = 'Array',
 ): string => {
   const hasArrayDelimiters = arrayDelimiters.length > 0;
   const bigIntCheck = (name: string) =>
@@ -123,7 +126,7 @@ export const getAngularFilteredParamsExpression = (
   const hasObjectStrategies = Object.keys(objectParamStrategies).length > 0;
   const filteredParamValueType = hasPassthrough
     ? 'unknown'
-    : `string | number | boolean${preserveRequiredNullables ? ' | null' : ''} | Array<string | number | boolean>`;
+    : `string | number | boolean${preserveRequiredNullables ? ' | null' : ''} | ${arrayTypeName}<string | number | boolean>`;
   const passthroughBranch = hasPassthrough
     ? `    if (passthroughKeys.has(key)) {
       if (value !== undefined) {
@@ -138,7 +141,7 @@ export const getAngularFilteredParamsExpression = (
     ? `    if (
       value != null &&
       typeof value === 'object' &&
-      !Array.isArray(value) &&
+      !${arrayTypeName}.isArray(value) &&
       Object.prototype.hasOwnProperty.call(objectParamStrategies, key)
     ) {
       const objectStrategy = objectParamStrategies[key];
@@ -146,14 +149,14 @@ export const getAngularFilteredParamsExpression = (
       if (objectStrategy === 'comma') {
         const commaParts: string[] = [];
         for (const [prop, propValue] of entries) {
-          if (Array.isArray(propValue)) {
+          if (${arrayTypeName}.isArray(propValue)) {
             const filteredItems = propValue.filter(
               (item) =>
                 item != null &&
                 (${bigIntCheck('item')}typeof item === 'string' ||
                   typeof item === 'number' ||
                   typeof item === 'boolean'),
-            ) as Array<string | number | boolean>;
+            ) as ${arrayTypeName}<string | number | boolean>;
             if (filteredItems.length) {
               commaParts.push(prop, ...filteredItems.map(String));
             }
@@ -178,14 +181,14 @@ export const getAngularFilteredParamsExpression = (
         for (const [prop, propValue] of entries) {
           const targetKey =
             objectStrategy === 'deepObject' ? key + '[' + prop + ']' : prop;
-          if (Array.isArray(propValue)) {
+          if (${arrayTypeName}.isArray(propValue)) {
             const filteredProp = propValue.filter(
               (item) =>
                 item != null &&
                 (${bigIntCheck('item')}typeof item === 'string' ||
                   typeof item === 'number' ||
                   typeof item === 'boolean'),
-            )${bigIntItems} as Array<string | number | boolean>;
+            )${bigIntItems} as ${arrayTypeName}<string | number | boolean>;
             if (filteredProp.length) {
               filteredParams[targetKey] = filteredProp;
             }
@@ -256,7 +259,7 @@ export const getAngularFilteredParamsExpression = (
 ${arrayDelimitersDecl}${passthroughDecl}${objectStrategiesDecl}  ${requiredNullableParamKeysBranch}
   const filteredParams: ${recordTypeName}<string, ${filteredParamValueType}> = {};
   for (const [key, value] of Object.entries(${paramsExpression})) {
-${passthroughBranch}${objectStrategyBranch}    if (Array.isArray(value)) {
+${passthroughBranch}${objectStrategyBranch}    if (${arrayTypeName}.isArray(value)) {
       const filtered = value
         .filter(
           (item) =>
@@ -271,7 +274,7 @@ ${passthroughBranch}${objectStrategyBranch}    if (Array.isArray(value)) {
           (item as unknown) instanceof Date
             ? (item as unknown as Date).toISOString()
             : ${bigIntToString('item')}item,
-        ) as Array<string | number | boolean>;
+        ) as ${arrayTypeName}<string | number | boolean>;
       if (filtered.length) {
         filteredParams[key] = ${
           hasArrayDelimiters
@@ -621,6 +624,7 @@ export const buildAngularParamsFilterExpression = ({
   arrayDelimiters = [],
   useBigInt,
   recordTypeName,
+  arrayTypeName,
   filterParamsName = 'filterParams',
 }: {
   paramsExpression: string;
@@ -635,6 +639,8 @@ export const buildAngularParamsFilterExpression = ({
   useBigInt?: boolean;
   /** For the inline filter, see `getGlobalTypeNames`. */
   recordTypeName?: string;
+  /** For the inline filter, see `getGlobalTypeNames`. */
+  arrayTypeName?: string;
   /** Local name of the shared Angular `filterParams` helper. */
   filterParamsName?: string;
 }): string => {
@@ -665,6 +671,7 @@ export const buildAngularParamsFilterExpression = ({
     useBigInt,
     recordTypeName,
     arrayDelimiters,
+    arrayTypeName,
   );
 };
 
@@ -839,6 +846,7 @@ export const getAngularHttpHeadersExpression = ({
   callerHeaders = 'options?.headers',
   hasOptions = true,
   recordTypeName = 'Record',
+  arrayTypeName = 'Array',
 }: {
   jsonBody?: Omit<AngularJsonBody, 'implementation'>;
   declaredHeaders?: string;
@@ -850,6 +858,8 @@ export const getAngularHttpHeadersExpression = ({
   hasOptions?: boolean;
   /** See `getGlobalTypeNames`. */
   recordTypeName?: string;
+  /** See `getGlobalTypeNames`. */
+  arrayTypeName?: string;
 }): string => {
   const defaults = [
     declaredHeaders,
@@ -869,7 +879,7 @@ export const getAngularHttpHeadersExpression = ({
     // as `undefined`, which `Object.entries` rejects. `Array.of` checks each
     // object by itself. A cast would let a static `null` or number through.
     entries = staticHeaders
-      ? `Array.of<${recordTypeName}<string, ${valueType}>>(${defaults.join(', ')}).flatMap(Object.entries)`
+      ? `${arrayTypeName}.of<${recordTypeName}<string, ${valueType}>>(${defaults.join(', ')}).flatMap(Object.entries)`
       : `[${defaults.join(', ')}].flatMap((values) => Object.entries<${valueType}>(values))`;
   }
   return `${entries}.reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), ${base})`;
@@ -969,6 +979,8 @@ interface GenerateAxiosOptions {
   paramsFilter?: GeneratorMutator;
   /** See `getGlobalTypeNames`. */
   recordTypeName?: string;
+  /** See `getGlobalTypeNames`. */
+  arrayTypeName?: string;
   /** Local name of the shared Angular `filterParams` helper. */
   filterParamsName?: string;
 }
@@ -1057,6 +1069,7 @@ export function generateAxiosOptions({
   paramsSerializerOptions,
   paramsFilter,
   recordTypeName,
+  arrayTypeName,
   filterParamsName,
 }: GenerateAxiosOptions) {
   const isRequestOptions = requestOptions !== false;
@@ -1159,6 +1172,7 @@ export function generateAxiosOptions({
           paramsFilter,
           useSharedHelper: false,
           recordTypeName,
+          arrayTypeName,
         });
         value += paramsSerializer
           ? `\n        params: ${paramsSerializer.localAlias ?? paramsSerializer.name}(${iifeExpr}),`
@@ -1169,9 +1183,9 @@ export function generateAxiosOptions({
     }
 
     if (angularJsonBody) {
-      value += `\n        headers: {${getAngularContentTypeMember(angularJsonBody)}${headers ? `, ...${getAngularHeadersExpression('headers ?? {}', requiredNullableHeaderKeys)}` : ''}},`;
+      value += `\n        headers: {${getAngularContentTypeMember(angularJsonBody)}${headers ? `, ...${getAngularHeadersExpression('headers ?? {}', requiredNullableHeaderKeys, arrayTypeName)}` : ''}},`;
     } else if (headers && isAngular) {
-      value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}', requiredNullableHeaderKeys)},`;
+      value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}', requiredNullableHeaderKeys, arrayTypeName)},`;
     } else if (contentType) {
       value += `\n        headers: {${contentTypeHeader}${headers ? `, ${headerMembers}` : ''}},`;
     } else if (headers) {
@@ -1271,6 +1285,7 @@ export function generateAxiosOptions({
         ? getAngularHeadersExpression(
             'headers ?? {}',
             requiredNullableHeaderKeys,
+            arrayTypeName,
           )
         : undefined;
       // The caller replaces the static headers. With header parameters,
@@ -1285,11 +1300,13 @@ export function generateAxiosOptions({
         callerHeaders:
           !headers && defaults ? `options?.headers ?? ${defaults}` : undefined,
         recordTypeName,
+        arrayTypeName,
       })},`;
     } else if (headers && isAngular) {
       const headersExpression = getAngularHeadersExpression(
         'headers ?? {}',
         requiredNullableHeaderKeys,
+        arrayTypeName,
       );
       value += `\n        headers: options?.headers instanceof HttpHeaders
           ? Object.entries(${headersExpression}).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options.headers)
@@ -1376,6 +1393,8 @@ interface GenerateOptionsOptions {
   paramsFilter?: GeneratorMutator;
   /** See `getGlobalTypeNames`. */
   recordTypeName?: string;
+  /** See `getGlobalTypeNames`. */
+  arrayTypeName?: string;
   /** Local name of the shared Angular `filterParams` helper. */
   filterParamsName?: string;
 }
@@ -1404,6 +1423,7 @@ export function generateOptions({
   paramsSerializerOptions,
   paramsFilter,
   recordTypeName,
+  arrayTypeName,
   filterParamsName,
 }: GenerateOptionsOptions) {
   const bodyIdentifier = getIsBodyVerb(verb)
@@ -1482,6 +1502,7 @@ export function generateOptions({
     paramsSerializerOptions,
     paramsFilter,
     recordTypeName,
+    arrayTypeName,
     filterParamsName,
   });
 
@@ -1686,6 +1707,8 @@ interface GenerateMutatorConfigOptions {
   responseType?: string;
   /** Local name of the shared Angular `filterParams` helper. */
   filterParamsName?: string;
+  /** See `getGlobalTypeNames`. */
+  arrayTypeName?: string;
 }
 
 /**
@@ -1697,11 +1720,14 @@ export function getMutatorConfigHeaders({
   headers,
   isAngular,
   accept,
+  arrayTypeName,
 }: {
   body: GetterBody;
   headers?: GetterQueryParam;
   isAngular?: boolean;
   accept?: string;
+  /** See `getGlobalTypeNames`. */
+  arrayTypeName?: string;
 }): string {
   const shouldSetContentType =
     body.contentType && !(isAngular && isFormDataContentType(body.contentType));
@@ -1713,6 +1739,7 @@ export function getMutatorConfigHeaders({
       ? getAngularMutatorHeadersExpression(
           'headers ?? {}',
           headers.requiredNullableKeys,
+          arrayTypeName,
         )
       : 'headers';
 
@@ -1730,7 +1757,7 @@ export function getMutatorConfigHeaders({
   }
   if (headers?.isOptional && isAngular) {
     // The mutator can tell an omitted argument from an empty object.
-    return `headers && ${getAngularMutatorHeadersExpression('headers', headers.requiredNullableKeys)}`;
+    return `headers && ${getAngularMutatorHeadersExpression('headers', headers.requiredNullableKeys, arrayTypeName)}`;
   }
   if (dateMembers) {
     return `headers && {${['...headers', ...dateMembers].join(', ')}}`;
@@ -1756,6 +1783,7 @@ export function generateMutatorConfig({
   paramsExpression,
   responseType,
   filterParamsName,
+  arrayTypeName,
 }: GenerateMutatorConfigOptions) {
   const bodyOptions = getIsBodyVerb(verb)
     ? generateBodyMutatorConfig(body, isFormData, isFormUrlEncoded)
@@ -1777,6 +1805,7 @@ export function generateMutatorConfig({
     headers,
     isAngular,
     accept,
+    arrayTypeName,
   });
   const headerOptions = !configHeaders
     ? ''

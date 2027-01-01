@@ -1,6 +1,7 @@
 import {
   type ContextSpec,
   type GeneratorImport,
+  getGlobalTypeNames,
   getRefInfo,
   isInlineSchema,
   getRequiredKeys,
@@ -546,7 +547,7 @@ export function resolveMockValue({
           | undefined;
         const discriminatedProperty = discriminator?.propertyName;
 
-        let overrideType = `Partial<${newSchema.name}>`;
+        let overrideType = `${getGlobalTypeNames(context).partial}<${newSchema.name}>`;
         if (discriminatedProperty) {
           overrideType = `Omit<${overrideType}, ${getStringLiteralType(
             discriminatedProperty,

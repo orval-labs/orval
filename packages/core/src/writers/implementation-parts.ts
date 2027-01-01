@@ -260,9 +260,12 @@ export function generateOrvalHelperTypes(
   let data = '';
 
   if (implementation.includes('NonReadonly<')) {
-    data += getOrvalGeneratedTypes(
-      context.output.override.useReadonlyArrays,
-      getGlobalTypeNames(context).blob,
+    data += qualifyTemplate(
+      getOrvalGeneratedTypes(
+        context.output.override.useReadonlyArrays,
+        getGlobalTypeNames(context).blob,
+      ),
+      context,
     );
     data += '\n';
   }
