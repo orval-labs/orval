@@ -276,7 +276,9 @@ const normalizeSchema = (
     variants &&
     !schema.discriminator &&
     !schema.properties &&
-    !schema.allOf
+    !schema.allOf &&
+    // The enum types the value, so the variant must not stand in for it.
+    !hasScalarEnum(schema)
   ) {
     const nonNullVariants = variants.filter(
       (variant: SchemaOrRef) => !isNullTypeSchema(variant),

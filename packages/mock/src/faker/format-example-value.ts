@@ -240,6 +240,17 @@ function formatLiteralValue(
     return `{ ${entries.join(', ')} }`;
   }
 
+  // An example that is a literal of one variant is not a value that the format
+  // of another variant decodes.
+  const isVariantLiteral = [
+    ...(resolved?.oneOf ?? []),
+    ...(resolved?.anyOf ?? []),
+  ].some((variant) => {
+    const literal = resolveSchema(variant, context);
+    return literal?.const === example || literal?.enum?.includes(example);
+  });
+  if (isVariantLiteral) return JSON.stringify(example);
+
   const format = getEffectiveScalarFormat(resolved, context);
   if (typeof example === 'string' && resolved && format) {
     const modelFormatType = getModelFormatType(

@@ -2475,6 +2475,25 @@ describe('getMockScalar (enum and const next to a format)', () => {
     );
   });
 
+  it.each([true, false])(
+    'does not replace an array of nullable enum items with null, useDates %s',
+    (useDates) => {
+      expect(
+        getValue(
+          {
+            type: 'array',
+            items: {
+              type: ['string', 'null'],
+              format: 'date',
+              enum: ['2026-01-01', null],
+            },
+          },
+          useDates,
+        ),
+      ).toBe("faker.helpers.arrayElements(['2026-01-01'] as const)");
+    },
+  );
+
   it('keeps the format mock without an enum or const', () => {
     expect(getValue({ format: 'uri' })).toBe('faker.internet.url()');
   });

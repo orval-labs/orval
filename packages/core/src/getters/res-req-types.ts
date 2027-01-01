@@ -1496,7 +1496,12 @@ function getSchemaFormDataAndUrlEncoded({
     return `${form}${variableName}.append('data', ${propName}.toString())\n`;
   }
 
-  return `${form}${variableName}.append('data', ${propName})\n`;
+  const append = `${variableName}.append('data', ${propName})\n`;
+  // A date enum is a plain string, but can be missing or null like a date.
+  return usesFormValueHelper(context) &&
+    (isRequestBodyOptional || isItemNullable(resolvedRoot, context))
+    ? `${form}if(${propName} !== undefined && ${propName} !== null) {\n ${append} }\n`
+    : `${form}${append}`;
 }
 
 /**

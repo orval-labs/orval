@@ -598,7 +598,18 @@ function buildWrappedDefault(
         (member.type !== undefined || member.enum !== undefined),
     );
   if (base === undefined || isBooleanJsonSchema(base)) return undefined;
-  return buildDefaultPayload({ ...base, default: value }, context, imports);
+  // The owner's own literals type the value, whatever the member's format.
+  const { constValue } = getExtendedProps(schema);
+  return buildDefaultPayload(
+    {
+      ...base,
+      ...(schema.enum && { enum: schema.enum }),
+      ...(constValue !== undefined && { const: constValue }),
+      default: value,
+    },
+    context,
+    imports,
+  );
 }
 
 function markImpossible(owner: SchemaNode, state: FactoryState): void {

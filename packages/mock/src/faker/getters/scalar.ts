@@ -326,7 +326,12 @@ export function getMockScalar({
   // this getter wraps the value via `getNullable` it flags the returned
   // MockDefinition with `nullWrapped` so the object property layer does not
   // add a second `arrayElement([..., null])`.
-  const isNullable = Array.isArray(item.type) && item.type.includes('null');
+  // The values of an enum under `items` are the whole array, which the null of
+  // an item must not replace.
+  const isNullable =
+    Array.isArray(item.type) &&
+    item.type.includes('null') &&
+    !(isArrayItems && item.enum);
   const nullWrapped = isNullable && !nonNullableOption;
   // The @scalar/openapi-parser upgrader rewrites `format: binary` to
   // `contentMediaType: application/octet-stream` when upgrading OAS 3.0 → 3.1;

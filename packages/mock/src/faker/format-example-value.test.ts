@@ -48,6 +48,29 @@ describe('formatSchemaExampleValue', () => {
     ).toBe('{ day: "2026-01-01" }');
   });
 
+  it('only decodes an example that is not a literal of another variant', () => {
+    const context = createTestContextSpec({
+      override: {
+        useDates: true,
+        formatType: { money: { type: 'bigint', decode: 'BigInt' } },
+      },
+    });
+    const schema = {
+      type: 'string',
+      anyOf: [
+        { type: 'string', format: 'date', enum: ['2026-01-01'] },
+        { type: 'string', format: 'money', pattern: '^[0-9]+$' },
+      ],
+    } as OpenApiSchemaObject;
+
+    expect(formatSchemaExampleValue('2026-01-01', schema, context)).toBe(
+      '"2026-01-01"',
+    );
+    expect(formatSchemaExampleValue('12', schema, context)).toBe(
+      'BigInt("12")',
+    );
+  });
+
   it('converts date fields inside array response examples', () => {
     const value = formatSchemaExampleValue(
       [{ createdAt: '2023-12-31T06:46:39.477Z' }],

@@ -1418,6 +1418,30 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       },
     );
 
+    it.each(['multipart/form-data', 'application/x-www-form-urlencoded'])(
+      'skips a null date enum body in %s',
+      (contentType) => {
+        const [result] = getResReqTypes(
+          requestBody(
+            {
+              type: ['string', 'null'],
+              format: 'date',
+              enum: ['2026-01-01', null],
+            },
+            contentType,
+          ),
+          'Event',
+          useDatesContext,
+        );
+        const code = result.formData ?? result.formUrlEncoded;
+
+        expect(formEntries(code, null)).toEqual([]);
+        expect(formEntries(code, '2026-01-01')).toEqual([
+          ['data', '2026-01-01'],
+        ]);
+      },
+    );
+
     it('serializes Date values as ISO strings in multipart bodies', () => {
       const [result] = getResReqTypes(
         requestBody(eventSchema),

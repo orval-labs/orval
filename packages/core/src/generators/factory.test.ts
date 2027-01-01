@@ -740,6 +740,25 @@ describe('generateFactory', () => {
     expect(result?.model).toContain('day: "2026-01-02"');
   });
 
+  it.each([
+    [{ enum: ['2026-01-01'] }, 'day: "2026-01-01"'],
+    [{}, "day: new Date('2026-01-01')"],
+  ])('builds the default beside a date in allOf with %j', (own, expected) => {
+    const date = { type: 'string', format: 'date' };
+    const result = generateFactory(
+      {
+        type: 'object',
+        required: ['day'],
+        properties: {
+          day: { ...date, ...own, default: '2026-01-01', allOf: [date] },
+        },
+      } as OpenApiSchemaObject,
+      'WrappedDefault',
+      createMockContext({ override: { useDates: true } }),
+    );
+    expect(result?.model).toContain(expected);
+  });
+
   it('escapes a quote in a date default so it cannot close the literal', () => {
     // The default is document text spliced into a hand-built single-quoted
     // literal. An unescaped quote appended expressions to the `new Date(...)`
