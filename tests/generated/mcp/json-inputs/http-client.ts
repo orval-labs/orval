@@ -100,6 +100,9 @@ export const upload = async (
   if (uploadBody.files !== undefined) {
     uploadBody.files.forEach((value) => formData.append(`files`, value));
   }
+  if (uploadBody.images !== undefined) {
+    uploadBody.images.forEach((value) => formData.append(`images`, value));
+  }
   if (uploadBody.fileOrText !== undefined) {
     formData.append(`fileOrText`, uploadBody.fileOrText);
   }

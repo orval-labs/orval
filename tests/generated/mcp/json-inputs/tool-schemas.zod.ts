@@ -94,6 +94,8 @@ const __orvalDecodeAllOf = <Parts extends zod.ZodType[]>(
     ) as __OrvalAllOfOutput<Parts>;
 };
 
+export const uploadBodyImagesMin = 1;
+
 export const UploadBody = zod.object({
   file: zod
     .base64()
@@ -112,6 +114,14 @@ export const UploadBody = zod.object({
         .base64()
         .transform((value) => new Blob([zod.util.base64ToUint8Array(value)])),
     )
+    .optional(),
+  images: zod
+    .array(
+      zod
+        .base64()
+        .transform((value) => new Blob([zod.util.base64ToUint8Array(value)])),
+    )
+    .min(uploadBodyImagesMin)
     .optional(),
   fileOrText: zod
     .union([
