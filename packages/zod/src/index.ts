@@ -9267,18 +9267,13 @@ const renderZod3InputType = (
   const additionalSchema = getObjectAdditionalProperties(schema, context);
   const unionMembers = schema.oneOf ?? schema.anyOf;
   if (Array.isArray(unionMembers)) {
-    // The keys that the schema requires apply to each member.
-    const memberRequired = [
-      ...new Set([
-        ...(Array.isArray(schema.required) ? schema.required : []),
-        ...extraRequired,
-      ]),
-    ];
+    // The keys that an outer `allOf` requires apply to each member. Those of
+    // the union itself do not, as in the validator.
     const parts = unionMembers.map((member) =>
       renderZod3InputType(
         member,
         undefined,
-        memberRequired,
+        extraRequired,
         undefined,
         context,
         entries,

@@ -120,6 +120,10 @@ const spec = {
     '/optional-first': operation('saveOptionalFirst', ref('OptionalFirst')),
     '/two-unions': operation('saveTwoUnions', ref('TwoUnions')),
     '/open-extra': operation('saveOpenExtra', ref('OpenExtra')),
+    '/union-own-required': operation(
+      'saveUnionOwnRequired',
+      ref('UnionOwnRequired'),
+    ),
     '/required-in-union': operation(
       'saveRequiredInUnion',
       ref('RequiredInUnion'),
@@ -1112,6 +1116,27 @@ const spec = {
           },
         ],
       },
+      // A union that requires a key itself, which its branches do not.
+      UnionOwnRequired: {
+        required: ['code'],
+        anyOf: [
+          {
+            type: 'object',
+            properties: {
+              code: { type: 'string' },
+              list: { type: 'array', items: { default: 'x' } },
+              next: ref('UnionOwnRequired'),
+            },
+          },
+          {
+            type: 'object',
+            properties: {
+              code: { type: 'string' },
+              other: { type: 'string' },
+            },
+          },
+        ],
+      },
       // A key that the root requires and only the union branches declare.
       RequiredInUnion: {
         required: ['code'],
@@ -1404,6 +1429,7 @@ import {
   SaveRootRecordBody,
   SaveScalarAllOfBranchBody,
   SaveTwoUnionsBody,
+  SaveUnionOwnRequiredBody,
   SaveOpenExtraBody,
   SaveRequiredInUnionBody,
   SaveRequiredItemDefaultBody,
@@ -1592,6 +1618,12 @@ const requiredInUnionBad: RequiredInUnionInput = {
   next: { a: 'a' },
 };
 void [requiredInUnionValid, requiredInUnionBad];
+
+type UnionOwnRequiredInput = zod.input<typeof SaveUnionOwnRequiredBody>;
+const unionOwnRequiredValid: UnionOwnRequiredInput = { next: { other: 'o' } };
+// @ts-expect-error \`code\` is a string in \`next\`
+const unionOwnRequiredBad: UnionOwnRequiredInput = { next: { code: 1 } };
+void [unionOwnRequiredValid, unionOwnRequiredBad];
 
 type RequiredSiblingInput = zod.input<typeof SaveRequiredSiblingBody>;
 const requiredSiblingValid: RequiredSiblingInput = { next: { code: 'a' } };
