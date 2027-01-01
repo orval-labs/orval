@@ -19,13 +19,16 @@ import type { Observable } from 'rxjs';
 import type {
   CreateItemBody,
   CreateItemHeaders,
+  GetLockedHeaders,
   GetReport200One,
   GetReportParams,
   ListItemsHeaders,
   ListItemsParams,
+  ListSerializedParams,
   NamesResponse,
 } from '../model-request-options-service';
 
+import { paramsSerializer } from '../mutator/params-hooks';
 type HttpClientOptions = Omit<
   HttpClientCommonOptions,
   'observe' | 'responseType'
@@ -597,6 +600,201 @@ export class RequestOptionsService {
   getHealth<TData = NamesResponse>(): Observable<TData> {
     return this.http.get<TData>(`/health`);
   }
+
+  getLocked<TData = NamesResponse>(
+    headers?: GetLockedHeaders,
+    options?: HttpClientBodyOptions,
+  ): Observable<TData>;
+  getLocked<TData = NamesResponse>(
+    headers?: GetLockedHeaders,
+    options?: HttpClientEventOptions,
+  ): Observable<HttpEvent<TData>>;
+  getLocked<TData = NamesResponse>(
+    headers?: GetLockedHeaders,
+    options?: HttpClientResponseOptions,
+  ): Observable<AngularHttpResponse<TData>>;
+  getLocked<TData = NamesResponse>(
+    headers?: GetLockedHeaders,
+    options?: HttpClientObserveOptions,
+  ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
+    if (options?.observe === 'events') {
+      return this.http.get<TData>(`/locked`, {
+        withCredentials: true,
+        timeout: 5000,
+        params: { format: 'full' },
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'events',
+        headers: Array.of<Record<string, string | string[]>>(
+          Object.fromEntries(
+            Object.entries(headers ?? {}).flatMap(([key, value]) => {
+              const values = ([value] as unknown[])
+                .flat()
+                .filter((item) => item != null)
+                .map((item) =>
+                  item instanceof Date
+                    ? item.toISOString()
+                    : String(item as string | number),
+                );
+              return values.length > 0
+                ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                : [];
+            }),
+          ),
+          {
+            ...(options?.headers
+              ? {}
+              : { 'x-tenant': 'static', 'X-App': 'orval' }),
+          },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
+      });
+    }
+
+    if (options?.observe === 'response') {
+      return this.http.get<TData>(`/locked`, {
+        withCredentials: true,
+        timeout: 5000,
+        params: { format: 'full' },
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'response',
+        headers: Array.of<Record<string, string | string[]>>(
+          Object.fromEntries(
+            Object.entries(headers ?? {}).flatMap(([key, value]) => {
+              const values = ([value] as unknown[])
+                .flat()
+                .filter((item) => item != null)
+                .map((item) =>
+                  item instanceof Date
+                    ? item.toISOString()
+                    : String(item as string | number),
+                );
+              return values.length > 0
+                ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                : [];
+            }),
+          ),
+          {
+            ...(options?.headers
+              ? {}
+              : { 'x-tenant': 'static', 'X-App': 'orval' }),
+          },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
+      });
+    }
+
+    return this.http.get<TData>(`/locked`, {
+      withCredentials: true,
+      timeout: 5000,
+      params: { format: 'full' },
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
+      headers: Array.of<Record<string, string | string[]>>(
+        Object.fromEntries(
+          Object.entries(headers ?? {}).flatMap(([key, value]) => {
+            const values = ([value] as unknown[])
+              .flat()
+              .filter((item) => item != null)
+              .map((item) =>
+                item instanceof Date
+                  ? item.toISOString()
+                  : String(item as string | number),
+              );
+            return values.length > 0
+              ? [[key, Array.isArray(value) ? values : String(values[0])]]
+              : [];
+          }),
+        ),
+        {
+          ...(options?.headers
+            ? {}
+            : { 'x-tenant': 'static', 'X-App': 'orval' }),
+        },
+      )
+        .flatMap(Object.entries)
+        .reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
+    });
+  }
+
+  listSerialized<TData = NamesResponse>(
+    params?: ListSerializedParams,
+    options?: HttpClientBodyOptions,
+  ): Observable<TData>;
+  listSerialized<TData = NamesResponse>(
+    params?: ListSerializedParams,
+    options?: HttpClientEventOptions,
+  ): Observable<HttpEvent<TData>>;
+  listSerialized<TData = NamesResponse>(
+    params?: ListSerializedParams,
+    options?: HttpClientResponseOptions,
+  ): Observable<AngularHttpResponse<TData>>;
+  listSerialized<TData = NamesResponse>(
+    params?: ListSerializedParams,
+    options?: HttpClientObserveOptions,
+  ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
+    const filteredParams = params
+      ? paramsSerializer(
+          Object.fromEntries(
+            Object.entries({
+              ...{ format: 'full' },
+              ...params,
+              ...paramsToObject(options?.params),
+            }).filter(([, value]) => value != null),
+          ) as any,
+        )
+      : undefined;
+
+    if (options?.observe === 'events') {
+      return this.http.get<TData>(`/serialized`, {
+        withCredentials: true,
+        timeout: 5000,
+        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'events',
+        params: filteredParams,
+      });
+    }
+
+    if (options?.observe === 'response') {
+      return this.http.get<TData>(`/serialized`, {
+        withCredentials: true,
+        timeout: 5000,
+        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'response',
+        params: filteredParams,
+      });
+    }
+
+    return this.http.get<TData>(`/serialized`, {
+      withCredentials: true,
+      timeout: 5000,
+      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
+      params: filteredParams,
+    });
+  }
 }
 
 export type ListItemsClientResult = NonNullable<NamesResponse>;
@@ -605,3 +803,5 @@ export type DeleteItemClientResult = NonNullable<void>;
 export type GetReportClientResult = NonNullable<GetReport200One | string>;
 export type GetNotesClientResult = NonNullable<string>;
 export type GetHealthClientResult = NonNullable<NamesResponse>;
+export type GetLockedClientResult = NonNullable<NamesResponse>;
+export type ListSerializedClientResult = NonNullable<NamesResponse>;

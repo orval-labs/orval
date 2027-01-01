@@ -48,12 +48,13 @@ export const searchElements = (
   elementFilter: ElementFilter,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ElementPage> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/elements/search`;
   const request$ = http.post<ElementPage>(url, elementFilter, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -260,12 +261,13 @@ export const searchGroupElements = (
   elementFilter: ElementFilter,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ElementPage> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/groups/${groupId}/elements/search`;
   const request$ = http.post<ElementPage>(url, elementFilter, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -405,6 +407,10 @@ export const searchTaggedElements = (
   searchTaggedElementsBody: SearchTaggedElementsBody,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ElementPage> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/elements/search-tagged`;
   const request$ = http.post<ElementPage>(
     url,
@@ -412,9 +418,6 @@ export const searchTaggedElements = (
     options,
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -550,12 +553,13 @@ export const exportElements = (
   exportRequest: ExportRequest,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ElementPage> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/elements/export`;
   const request$ = http.post<ElementPage>(url, exportRequest, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

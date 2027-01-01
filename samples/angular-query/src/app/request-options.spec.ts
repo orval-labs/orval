@@ -22,14 +22,23 @@ import {
   getDeleteItemMutationOptions,
   getGetHealthQueryOptions,
   getGetLockedQueryOptions,
+  getGetLockedReportQueryOptions,
+  getGetLockedTextReportQueryOptions,
   getGetNotesQueryOptions,
+  getGetOnlyJsonReportQueryOptions,
+  getGetOtherReportQueryOptions,
   getGetReportQueryOptions,
+  getGetStaticReportQueryOptions,
+  getGetTextReportQueryOptions,
+  getGetWithHttpHeadersQueryOptions,
   getGetWithThreeArgumentsQueryOptions,
   getGetWithTwoArgumentsQueryOptions,
   getHealth,
   getListItemsQueryKey,
   getListItemsQueryOptions,
+  getListSerializedQueryOptions,
   getPostWithThreeArgumentsMutationOptions,
+  listFiltered,
   listItems,
 } from '../api/endpoints-request-options/items';
 import { RequestOptionsService } from '../api/endpoints-request-options-service/items';
@@ -252,6 +261,76 @@ describe('request options of angular-query', () => {
     }
   });
 
+  it.each(callerOptions)(
+    'sends what the service sends for locked options and %s',
+    async (_name, options) => {
+      // The service has no locked options, so it gets the resulting ones.
+      const headers = new HttpHeaders(
+        options?.headers instanceof HttpHeaders
+          ? Object.fromEntries(
+              options.headers
+                .keys()
+                .map((key) => [
+                  key,
+                  options.headers instanceof HttpHeaders
+                    ? (options.headers.getAll(key) ?? [])
+                    : [],
+                ]),
+            )
+          : (options?.headers ?? { 'X-App': 'orval' }),
+      ).set('X-Tenant', 'locked');
+
+      expect(
+        await sentBy(
+          query(getGetLockedQueryOptions(http, tenant, { http: options })),
+        ),
+      ).toEqual(
+        sentByService(
+          service.getLocked(tenant, {
+            ...options,
+            headers,
+            withCredentials: false,
+          }),
+        ),
+      );
+    },
+  );
+
+  it('sends params without operation params to a paramsSerializer, unlike the service', async () => {
+    const options = { params: { extra: 'caller' } };
+
+    const sent = await sentBy(
+      query(getListSerializedQueryOptions(http, undefined, { http: options })),
+    );
+    expect(
+      new URL(sent.url, 'http://localhost').searchParams.get('serialized'),
+    ).toBe(JSON.stringify({ format: 'full', extra: 'caller' }));
+
+    expect(sentByService(service.listSerialized(undefined, options)).url).toBe(
+      '/serialized',
+    );
+  });
+
+  it.each([
+    ['none', undefined, 'none'],
+    ['HttpHeaders', new HttpHeaders({ 'X-Extra': 'caller' }), 'caller'],
+  ])(
+    'gives a mutator that reads HttpHeaders the locked headers next to %s',
+    async (_name, headers, extra) => {
+      const sent = await sentBy(
+        query(
+          getGetWithHttpHeadersQueryOptions(http, {
+            request: headers && { headers },
+          }),
+        ),
+      );
+      expect(sent.headers).toEqual({
+        'x-seen-tenant': ['locked'],
+        'x-seen-extra': [extra],
+      });
+    },
+  );
+
   it('keeps an HttpHeaders instance next to the locked headers of a mutator', async () => {
     const { headers } = await sentBy(() =>
       new MutationObserver(
@@ -307,6 +386,143 @@ describe('request options of angular-query', () => {
     getGetLockedQueryOptions(http, tenant, { http: { withCredentials: true } });
   });
 
+  describe('a configured Accept header', () => {
+    const json = { total: 1 };
+    const text = JSON.stringify(json);
+    const callerHeaders = { http: { headers: { accept: 'text/caller' } } };
+
+    /** What a query sends and returns, when the server answers with `text`. */
+    const fetched = async (
+      options: { queryKey: readonly unknown[] } & Record<string, unknown>,
+    ) => {
+      const data = queryClient.fetchQuery({ ...options, retry: false });
+      const { request } = await vi.waitFor(() => {
+        const testRequest = httpMock.expectOne(() => true);
+        testRequest.flush(
+          testRequest.request.responseType === 'json' ? json : text,
+        );
+        return testRequest;
+      });
+      return {
+        accept: request.headers.getAll('Accept'),
+        data: await data,
+        queryKey: options.queryKey,
+      };
+    };
+
+    it.each([
+      ['nothing else', undefined, undefined],
+      ['a header parameter', { Accept: 'application/json' }, undefined],
+      ['headers of the call', undefined, callerHeaders],
+    ])(
+      'asks for the locked media type with %s',
+      async (_name, headers, options) => {
+        expect(
+          await fetched(getGetLockedReportQueryOptions(http, headers, options)),
+        ).toEqual({
+          accept: ['text/plain'],
+          data: text,
+          queryKey: ['/accept/locked'],
+        });
+        getGetLockedReportQueryOptions(http, undefined, {
+          // @ts-expect-error The configuration picks the media type.
+          accept: 'application/json',
+        });
+      },
+    );
+
+    it.each<
+      [
+        name: string,
+        headers: { Accept?: string } | undefined,
+        options: Parameters<typeof getGetStaticReportQueryOptions>[2],
+        accept: string,
+      ]
+    >([
+      ['nothing else', undefined, undefined, 'text/plain'],
+      ['headers of the call', undefined, callerHeaders, 'text/plain'],
+      ['another header value', { Accept: 'a/b' }, undefined, 'text/plain'],
+      [
+        'a header parameter',
+        { Accept: 'application/json' },
+        undefined,
+        'application/json',
+      ],
+      [
+        '`accept`',
+        { Accept: 'text/plain' },
+        { accept: 'application/json' },
+        'application/json',
+      ],
+    ])(
+      'asks for the static media type unless the call picks one: %s',
+      async (_name, headers, options, accept) => {
+        const isDefault = accept === 'text/plain';
+        expect(
+          await fetched(getGetStaticReportQueryOptions(http, headers, options)),
+        ).toEqual({
+          accept: [accept],
+          data: isDefault ? text : json,
+          queryKey: [
+            '/accept/static',
+            ...(isDefault ? [] : [[{ $accept: accept }]]),
+          ],
+        });
+      },
+    );
+
+    it('ignores a media type that the operation does not offer', async () => {
+      expect(await fetched(getGetOtherReportQueryOptions(http))).toEqual({
+        accept: ['application/json'],
+        data: json,
+        queryKey: ['/accept/other'],
+      });
+      expect(
+        await fetched(
+          getGetOtherReportQueryOptions(http, undefined, {
+            accept: 'text/plain',
+          }),
+        ),
+      ).toEqual({
+        accept: ['text/plain'],
+        data: text,
+        queryKey: ['/accept/other', [{ $accept: 'text/plain' }]],
+      });
+      expect(
+        await fetched(
+          getGetOnlyJsonReportQueryOptions(
+            http,
+            { Accept: 'text/plain' },
+            callerHeaders,
+          ),
+        ),
+      ).toEqual({
+        accept: ['application/json'],
+        data: json,
+        queryKey: ['/accept/only-json'],
+      });
+    });
+
+    it('is sent as given by an operation with one media type', async () => {
+      const acceptOf = async (options: { queryKey: readonly unknown[] }) =>
+        (await fetched(options)).accept;
+
+      expect(await acceptOf(getGetTextReportQueryOptions(http))).toEqual([
+        'text/static',
+      ]);
+      expect(
+        await acceptOf(getGetTextReportQueryOptions(http, callerHeaders)),
+      ).toEqual(['text/caller']);
+      expect(
+        await fetched(getGetLockedTextReportQueryOptions(http, callerHeaders)),
+      ).toEqual({
+        accept: ['text/html'],
+        data: text,
+        queryKey: ['/accept/locked-text'],
+      });
+    });
+  });
+
   describe('cancellation', () => {
     it.each<[name: string, smuggled: object]>([
       ['no signal', {}],
@@ -337,6 +553,17 @@ describe('request options of angular-query', () => {
         listItems(http, undefined, undefined, { signal }),
       ).rejects.toThrow('stopped');
       await expect(getHealth(http, { signal })).rejects.toThrow('stopped');
+      // Before it runs the `paramsFilter` or the mutator.
+      await expect(listFiltered(http, undefined, { signal })).rejects.toThrow(
+        'stopped',
+      );
+      await expect(
+        (
+          getGetWithThreeArgumentsQueryOptions(http).queryFn as (context: {
+            signal: AbortSignal;
+          }) => Promise<unknown>
+        )({ signal }),
+      ).rejects.toThrow('stopped');
       httpMock.expectNone(() => true);
     });
   });

@@ -135,6 +135,10 @@ export const searchPets = (
   params: SearchPetsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pets> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -144,9 +148,6 @@ export const searchPets = (
   const url = `/search`;
   const request$ = http.get<Pets>(url, { ...options, params: httpParams });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -237,6 +238,10 @@ export const listPets = (
   params?: ListPetsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pets> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -253,9 +258,6 @@ export const listPets = (
     ).set('Accept', 'application/json'),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -346,12 +348,13 @@ export const createPets = (
   createPetsBody: CreatePetsBody,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets`;
   const request$ = http.post<void>(url, createPetsBody, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -449,6 +452,10 @@ export const showPetById = (
   petId: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/${petId}`;
   const request$ = http.get<Pet>(url, {
     ...options,
@@ -458,9 +465,6 @@ export const showPetById = (
     ).set('Accept', 'application/json'),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -556,12 +560,13 @@ export const deletePet = (
   petId: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/${petId}`;
   const request$ = http.delete<void>(url, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -657,12 +662,13 @@ export const updatePet = (
   pet: Pet,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/${petId}`;
   const request$ = http.put<Pet>(url, pet, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -758,12 +764,13 @@ export const patchPet = (
   patchPetBody: PatchPetBody,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/${petId}`;
   const request$ = http.patch<Pet>(url, patchPetBody, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -858,12 +865,13 @@ export const showPetText = (
   petId: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/${petId}/text`;
   const request$ = http.get(url, { ...options, responseType: 'text' });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -960,12 +968,13 @@ export const uploadFile = (
   uploadFileBody?: Blob,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pet/${petId}/uploadImage`;
   const request$ = http.post<void>(url, uploadFileBody, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1067,6 +1076,9 @@ export const uploadFormData = (
   uploadFormDataBody: UploadFormDataBody,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
   const formData = new FormData();
   if (uploadFormDataBody.file !== undefined) {
     formData.append(`file`, uploadFormDataBody.file);
@@ -1078,9 +1090,6 @@ export const uploadFormData = (
   const url = `/pet/${petId}/uploadFormData`;
   const request$ = http.post<void>(url, formData, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1189,12 +1198,13 @@ export const downloadFile = (
   petId: number,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pet/${petId}/downloadImage`;
   const request$ = http.get(url, { ...options, responseType: 'blob' });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1296,12 +1306,13 @@ export const healthCheck = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/health`;
   const request$ = http.get(url, { ...options, responseType: 'text' });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

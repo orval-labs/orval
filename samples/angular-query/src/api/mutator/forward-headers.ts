@@ -40,6 +40,9 @@ export const forwardHeaders = <Result>(
     throw new Error('HttpClient is required.');
   }
   return lastValueFrom(
-    http.request<Result>(method, url, { body: data, headers: toHttpHeaders(headers) }),
+    http.request<Result>(method, url, {
+      body: data,
+      headers: toHttpHeaders(headers),
+    }),
   );
 };

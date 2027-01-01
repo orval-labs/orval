@@ -78,6 +78,7 @@ import {
   getOperationMetaLiteral,
   getPrefetchCall,
   shouldUseOptionsHook,
+  widenOptionalPropsToUndefined,
 } from './utils';
 
 /**
@@ -705,34 +706,6 @@ const renderSetQueryDataHelper = ({
 };
 
 /**
- * Rewrites `name?: T` to `name: undefined | T` so a required parameter can follow
- * it (TS1016).
- *
- * Keep `undefined` first. `wrapPropsBodyWithMutatorBodyType` matches an optional
- * `undefined\s*\|\s*` prefix when it swaps in a mutator body type, and misses the
- * `T | undefined` form that `allowUndefinedParam` emits.
- */
-export const widenOptionalPropsToUndefined = (
-  props: GetterProps,
-  field: 'definition' | 'implementation',
-): GetterProps =>
-  props.map((prop) => {
-    const regex = new RegExp(
-      String.raw`^${escapeRegExpMetaChars(prop.name)}\s*\?:`,
-    );
-
-    if (!regex.test(prop[field])) {
-      return prop;
-    }
-
-    const widened = prop[field].replace(regex, `${prop.name}: undefined | `);
-
-    return field === 'definition'
-      ? { ...prop, definition: widened }
-      : { ...prop, implementation: widened };
-  });
-
-/**
  * Renders the prop list shared by `getXxxQueryKey`, `setXxxQueryData` and
  * `getXxxQueryData` helpers: path params stay required,
  * non-path params (query params, body) are passed through `widenNonPath`
@@ -967,6 +940,7 @@ const generateQueryImplementation = ({
   hasSignal,
   useRuntimeFetcher,
   lockedRequestOptions,
+  reservedSchemaNames,
   fetcherInOptions,
   forceSuccessResponse,
   includeHttpErrorResponse,
@@ -1021,6 +995,7 @@ const generateQueryImplementation = ({
   hasSignal: boolean;
   useRuntimeFetcher?: boolean;
   lockedRequestOptions?: Record<string, unknown>;
+  reservedSchemaNames?: ReadonlySet<string>;
   fetcherInOptions?: boolean;
   forceSuccessResponse?: boolean;
   includeHttpErrorResponse?: boolean;
@@ -1090,15 +1065,25 @@ const generateQueryImplementation = ({
     type,
     options,
   );
-  const signatureProps = requiresUserQueryOptions
+  const requiresRequestOptions = !!adapter.requiresRequestOptions?.({
+    isRequestOptions,
+    httpClient,
+    mutator,
+  });
+  const requiresOptions = requiresUserQueryOptions || requiresRequestOptions;
+  const implementationProps = requiresOptions
     ? widenOptionalPropsToUndefined(props, 'implementation')
     : props;
+  // The Angular adapter builds its hook signature from `definition`.
+  const signatureProps = requiresRequestOptions
+    ? widenOptionalPropsToUndefined(implementationProps, 'definition')
+    : implementationProps;
 
   // The override-type overloads end in the same mandatory `options` parameter as
   // the hook, so their props need the same widening (TS1016).
   const queryPropDefinitions = wrapPropsBodyWithMutatorBodyType({
     propsString: adapter.getHookPropsDefinitions(
-      requiresUserQueryOptions
+      requiresOptions
         ? widenOptionalPropsToUndefined(props, 'definition')
         : props,
       'definition',
@@ -1126,7 +1111,7 @@ const generateQueryImplementation = ({
   // widened props; a required parameter cannot follow an optional one (TS1016).
   // The invalidate helper's trailing `options?` is optional, so widening its
   // props would add a required argument for no reason.
-  const queryPropsBeforeRequiredOptions = requiresUserQueryOptions
+  const queryPropsBeforeRequiredOptions = requiresOptions
     ? wrapPropsBodyWithMutatorBodyType({
         propsString: toObjectString(signatureProps, 'implementation'),
         body,
@@ -1206,6 +1191,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    reservedSchemaNames,
     acceptType,
     streamedQueryType,
   });
@@ -1221,6 +1207,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    reservedSchemaNames,
     acceptType,
     streamedQueryType,
   });
@@ -1235,6 +1222,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    reservedSchemaNames,
     acceptType,
     streamedQueryType,
   });
@@ -1252,12 +1240,15 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    reservedSchemaNames,
     acceptType,
     streamedQueryType,
   });
 
+  const propNames = props.map(({ name }) => name);
   const queryOptions = adapter.getQueryRequestArguments({
     isRequestOptions,
+    propNames,
     isExactOptionalPropertyTypes,
     mutator,
     hasSignal,
@@ -1270,6 +1261,7 @@ const generateQueryImplementation = ({
 
   const hookOptions = adapter.getHookOptions({
     isRequestOptions,
+    propNames,
     httpClient,
     mutator,
     useRuntimeFetcher,
@@ -2278,6 +2270,7 @@ ${queryKeyFns}`;
         }),
         useRuntimeFetcher: override.fetch.useRuntimeFetcher,
         lockedRequestOptions: override.lockedRequestOptions,
+        reservedSchemaNames: context.reservedSchemaNames,
         fetcherInOptions: isSharedRuntimeStyle(context.output),
         // A streamed query always throws on an error response.
         forceSuccessResponse:

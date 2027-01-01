@@ -117,6 +117,10 @@ export const searchPets = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pets>(
     {
       url: `/search`,
@@ -214,6 +218,10 @@ export const listPets = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pets>(
     {
       url: `/pets`,
@@ -305,6 +313,10 @@ export const createPets = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<void>(
     {
       url: `/pets`,
@@ -404,6 +416,10 @@ export const showPetById = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pet>(
     { url: `/pets/${petId}`, method: 'GET', signal },
     http,
@@ -495,6 +511,10 @@ export const deletePet = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<void>(
     { url: `/pets/${petId}`, method: 'DELETE', signal },
     http,
@@ -589,6 +609,10 @@ export const updatePet = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pet>(
     {
       url: `/pets/${petId}`,
@@ -689,6 +713,10 @@ export const patchPet = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pet>(
     {
       url: `/pets/${petId}`,
@@ -788,6 +816,10 @@ export const showPetText = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<string>(
     { url: `/pets/${petId}/text`, method: 'GET', responseType: 'text', signal },
     http,
@@ -880,6 +912,10 @@ export const uploadFile = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<void>(
     {
       url: `/pet/${petId}/uploadImage`,
@@ -986,6 +1022,9 @@ export const uploadFormData = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
   const formData = new FormData();
   if (uploadFormDataBody.file !== undefined) {
     formData.append(`file`, uploadFormDataBody.file);
@@ -1106,6 +1145,10 @@ export const downloadFile = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Blob>(
     {
       url: `/pet/${petId}/downloadImage`,
@@ -1208,6 +1251,10 @@ export const healthCheck = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<string>(
     { url: `/health`, method: 'GET', responseType: 'text', signal },
     http,

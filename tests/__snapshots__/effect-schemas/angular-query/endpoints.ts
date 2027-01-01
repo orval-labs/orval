@@ -222,6 +222,10 @@ export const listPets = (
   params: ListPetsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<PetOutput[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -242,9 +246,6 @@ export const listPets = (
       ),
     );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -334,14 +335,15 @@ export const createPet = (
   createPetBody: CreatePetBody,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<PetOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets`;
   const request$ = http
     .post<PetOutput>(url, createPetBody, options)
     .pipe(map((data) => orvalParseStandardSchema(Pet, data)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -439,14 +441,15 @@ export const getPetStatus = (
   petId: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<PetStatusOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/${petId}/status`;
   const request$ = http
     .get<PetStatusOutput>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(PetStatus, data)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -544,14 +547,15 @@ export const getHealth = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<GetHealth200Output> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/health`;
   const request$ = http
     .get<GetHealth200Output>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(GetHealth200, data)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -636,14 +640,15 @@ export const getLastError = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ErrorOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/errors`;
   const request$ = http
     .get<ErrorOutput>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(ErrorSchema, data)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -732,14 +737,15 @@ export const getTree = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<TreeOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/trees`;
   const request$ = http
     .get<TreeOutput>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(Tree, data)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

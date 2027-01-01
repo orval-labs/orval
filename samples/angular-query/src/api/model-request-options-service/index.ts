@@ -7,9 +7,12 @@
 
 export * from './createItemBody';
 export * from './createItemHeaders';
+export * from './getLockedHeaders';
 export * from './getReport200One';
 export * from './getReportParams';
 export * from './listItemsHeaders';
 export * from './listItemsParams';
+export * from './listSerializedParams';
 export * from './namesResponse';
+export * from './pageParameter';
 export * from './tenantParameter';

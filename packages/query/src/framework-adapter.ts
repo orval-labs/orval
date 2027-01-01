@@ -93,11 +93,13 @@ export interface MutationHookBodyContext {
   optionalQueryClientArgument: string;
 }
 
-interface RequestOptionsContext {
+export interface RequestOptionsContext {
   isRequestOptions: boolean;
   httpClient: OutputHttpClient;
   mutator?: GeneratorMutator;
   useRuntimeFetcher?: boolean;
+  /** The names of the operation's parameters, which share the hook's scope. */
+  propNames?: readonly string[];
 }
 
 export interface QueryHookOptionsContext extends RequestOptionsContext {
@@ -221,6 +223,9 @@ export interface FrameworkAdapter {
   ): GetterResponse[];
 
   // --- Request Options ---
+  /** Whether the `options` of a hook hold a required request option. */
+  requiresRequestOptions?(context: RequestOptionsContext): boolean;
+
   /** The statement at the top of a query options factory that splits `options`. */
   getHookOptions(context: QueryHookOptionsContext): string;
 
@@ -382,6 +387,8 @@ export interface FrameworkAdapter {
     useRuntimeFetcher?: boolean;
     /** `override.lockedRequestOptions`: keys omitted from the caller-facing request type. */
     lockedRequestOptions?: Record<string, unknown>;
+    /** See `ContextSpec.reservedSchemaNames`. */
+    reservedSchemaNames?: ReadonlySet<string>;
     /** The type of the `accept` option, when the operation takes one. */
     acceptType?: string;
     /** The type of the `streamedQuery` option, for a streamed query. */

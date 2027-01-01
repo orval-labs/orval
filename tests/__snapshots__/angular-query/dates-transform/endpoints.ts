@@ -168,6 +168,10 @@ export const listEvents = (
   params?: ListEventsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Event[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const encodedParams = { ...params };
   if (encodedParams.after != null) {
     encodedParams.after =
@@ -188,9 +192,6 @@ export const listEvents = (
     .get<Event[]>(url, { ...options, params: httpParams })
     .pipe(map((data) => deserializeListEventsResponse(data as Event[])));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -301,14 +302,15 @@ export const createEvent = (
   event: Event,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Event> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/events`;
   const request$ = http
     .post<Event>(url, serializeCreateEventRequest(event), options)
     .pipe(map((data) => deserializeCreateEventResponse(data as Event)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -437,14 +439,15 @@ export const getReminder = (
   reminderId: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Reminder> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/reminders/${reminderId}`;
   const request$ = http
     .get<Reminder>(url, options)
     .pipe(map((data) => deserializeGetReminderResponse(data as Reminder)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -563,6 +566,10 @@ export const updateReminder = (
   reminder: Reminder,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/reminders/${reminderId}`;
   const request$ = http.put<void>(
     url,
@@ -570,9 +577,6 @@ export const updateReminder = (
     options,
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

@@ -123,6 +123,10 @@ export const listPets = (
   params?: ListPetsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       {
@@ -142,9 +146,6 @@ export const listPets = (
   const url = `/pets`;
   const request$ = http.get<string[]>(url, { ...options, params: httpParams });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

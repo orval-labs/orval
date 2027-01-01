@@ -14,6 +14,10 @@ const withOptions = {
   path: 'src/api/mutator/with-options.ts',
   name: 'withOptions',
 };
+const otherAccept = {
+  requestOptions: { headers: { Accept: 'text/csv' } },
+  lockedRequestOptions: { headers: { Accept: 'text/html' } },
+};
 // The service and the hooks get the same static options, see
 // `src/app/request-options.spec.ts`.
 const requestOptions = {
@@ -320,6 +324,32 @@ export default defineConfig({
               headers: { 'X-Tenant': 'locked' },
             },
           },
+          getLockedReport: {
+            lockedRequestOptions: { headers: { accept: 'text/plain' } },
+          },
+          getStaticReport: {
+            requestOptions: { headers: { ACCEPT: 'text/plain' } },
+          },
+          getOtherReport: otherAccept,
+          getOnlyJsonReport: otherAccept,
+          getTextReport: {
+            requestOptions: { headers: { Accept: 'text/static' } },
+          },
+          getLockedTextReport: otherAccept,
+          listSerialized: { paramsSerializer },
+          listFiltered: {
+            paramsFilter: {
+              path: 'src/api/mutator/throwing-filter.ts',
+              name: 'throwingFilter',
+            },
+          },
+          getWithHttpHeaders: {
+            mutator: {
+              path: 'src/api/mutator/with-http-headers.ts',
+              name: 'withHttpHeaders',
+            },
+            lockedRequestOptions: { headers: { 'X-Tenant': 'locked' } },
+          },
           getWithTwoArguments: {
             mutator: {
               path: 'src/api/mutator/custom-client-with-error.ts',
@@ -353,12 +383,15 @@ export default defineConfig({
       override: {
         requestOptions,
         tags: requestOptionsTags,
-        operations: { getHealth: { requestOptions: false } },
+        operations: {
+          getHealth: { requestOptions: false },
+          listSerialized: { paramsSerializer },
+        },
       },
     },
     input: {
       target: './request-options.yaml',
-      filters: { tags: ['items', 'reports', 'health'] },
+      filters: { tags: ['items', 'reports', 'health', 'locked'] },
     },
   },
 });

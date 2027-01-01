@@ -29,12 +29,13 @@ export const readText = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string | void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/text`;
   const request$ = http.get(url, { ...options, responseType: 'text' });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -119,12 +120,13 @@ export const readImage = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Blob | void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/image`;
   const request$ = http.get(url, { ...options, responseType: 'blob' });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -212,6 +214,10 @@ export const readTexts = (
     accept?: ReadTextsAccept;
   },
 ): Promise<string | void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/texts`;
   const $accept = options?.accept ?? 'text/plain';
   const request$ = http.get(url, {
@@ -223,9 +229,6 @@ export const readTexts = (
     responseType: 'text',
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

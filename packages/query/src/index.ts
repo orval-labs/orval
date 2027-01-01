@@ -2,6 +2,8 @@ import {
   type ClientBuilder,
   type ClientDependenciesBuilder,
   type ClientHeaderBuilder,
+  type ContextSpec,
+  type GeneratorVerbOptions,
   generateVerbImports,
   getArrayResponseSchema,
   getSchemaLibrary,
@@ -30,8 +32,11 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import { getAngularRequestOptionsHeader } from './angular-request-options';
-import { getQueryHeader, getRawResponseType } from './client';
+import {
+  getAngularRequestOptionsHeader,
+  resolveAngularRequestOptions,
+} from './angular-request-options';
+import { getAngularResponseType, getQueryHeader } from './client';
 import {
   getAngularQueryDependencies,
   getReactQueryDependencies,
@@ -210,17 +215,15 @@ const generateQueryWithMutators = async (
       : undefined;
 
   const isZodOutput = getSchemaLibrary(options.context.output) !== undefined;
-  const responseType = verbOptions.response.definition.success;
   // A custom mutator and a text or blob body skip the generated parse, so their
   // schema imports stay type-only and need no rewrite.
   const usesAngularHttp = adapter.isAngularHttp && !verbOptions.mutator;
-  const rawResponseType = usesAngularHttp
-    ? getRawResponseType(
-        verbOptions.response,
-        adapter.getResponseAccept?.(verbOptions, options.context),
-        options.context.output.override.useBrandedTypes,
-      )
-    : undefined;
+  const { responseType, rawResponseType } = usesAngularHttp
+    ? getAngularResponseType(verbOptions, options.context)
+    : {
+        responseType: verbOptions.response.definition.success,
+        rawResponseType: undefined,
+      };
   const validatesAngularResponse =
     usesAngularHttp &&
     !!verbOptions.override.query.runtimeValidation?.enabled &&
@@ -393,7 +396,20 @@ export const builder =
       header: generateQueryHeader,
       dependencies: dependenciesBuilder[type],
       extraFiles: generateFetchExtraFiles,
-      resolveVerbOptions: queryMutatorResolver.resolveVerbOptions,
+      resolveVerbOptions: async (
+        verbOptions: GeneratorVerbOptions[],
+        output: NormalizedOutputOptions,
+        context: ContextSpec,
+      ) => {
+        if (output.client === OutputClient.ANGULAR_QUERY) {
+          resolveAngularRequestOptions(verbOptions, output, context);
+        }
+        await queryMutatorResolver.resolveVerbOptions(
+          verbOptions,
+          output,
+          context,
+        );
+      },
     };
   };
 

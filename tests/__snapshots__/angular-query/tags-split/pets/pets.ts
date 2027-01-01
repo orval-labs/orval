@@ -134,6 +134,10 @@ export const listPets = (
   params: ListPetsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pets> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -143,9 +147,6 @@ export const listPets = (
   const url = `/pets`;
   const request$ = http.get<Pets>(url, { ...options, params: httpParams });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -237,6 +238,10 @@ export const createPets = (
   params: CreatePetsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -249,9 +254,6 @@ export const createPets = (
     params: httpParams,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -352,12 +354,13 @@ export const showPetById = (
   petId: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/${petId}`;
   const request$ = http.get<Pet>(url, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -453,12 +456,13 @@ export const deletePetById = (
   petId: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/${petId}`;
   const request$ = http.delete<void>(url, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -561,12 +565,13 @@ export const showPetWithOwner = (
   petId: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<PetWithTag> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/${petId}/owner`;
   const request$ = http.get<PetWithTag>(url, options);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

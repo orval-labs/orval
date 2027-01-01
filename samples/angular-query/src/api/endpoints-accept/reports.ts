@@ -187,6 +187,10 @@ export const report = (
     accept?: ReportAccept2;
   },
 ): Promise<string | Item | Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -215,9 +219,6 @@ export const report = (
       ? $response.pipe(map((data) => deserializeReportResponse(data as Item)))
       : $response;
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -374,6 +375,10 @@ export const createReport = (
     accept?: CreateReportAccept;
   },
 ): Promise<Item | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/report`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
@@ -393,9 +398,6 @@ export const createReport = (
         )
       : $response;
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -521,6 +523,10 @@ export const getExport = (
     accept?: GetExportAccept;
   },
 ): Promise<Item | Csv> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/exports/${accept}`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
@@ -560,9 +566,6 @@ export const getExport = (
         )
       : $response;
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -736,6 +739,10 @@ export const getDeclared = (
     accept?: GetDeclaredAccept;
   },
 ): Promise<Item | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/declared`;
   const $accept =
     options?.accept ??
@@ -780,9 +787,6 @@ export const getDeclared = (
         )
       : $response;
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -949,6 +953,10 @@ export const getDeclaredItem = (
     accept?: GetDeclaredItemAccept;
   },
 ): Promise<Item | (string & unknown)> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/declared-item`;
   const $accept =
     options?.accept ??
@@ -993,9 +1001,6 @@ export const getDeclaredItem = (
         )
       : $response;
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1190,6 +1195,10 @@ export const getXml = (
   headers?: GetXmlHeaders,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ReportResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/xml`;
   const request$ = http
     .get<ReportResponse>(url, {
@@ -1222,9 +1231,6 @@ export const getXml = (
     })
     .pipe(map((data) => deserializeGetXmlResponse(data as ReportResponse)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1356,6 +1362,10 @@ export const getCsvFile = (
     accept?: GetCsvFileAccept;
   },
 ): Promise<CsvReportResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/csv-file`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'blob' : 'json';
@@ -1368,9 +1378,6 @@ export const getCsvFile = (
     responseType: $responseType,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1508,14 +1515,15 @@ export const getNamedCsvFile = (
   name: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Item> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/csv-file/${name}`;
   const request$ = http
     .get<Item>(url, options)
     .pipe(map((data) => deserializeGetNamedCsvFileResponse(data as Item)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1670,6 +1678,10 @@ export const getVersions = (
     accept?: GetVersionsAccept;
   },
 ): Promise<Item | Version> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -1690,9 +1702,6 @@ export const getVersions = (
       ),
     );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1871,6 +1880,10 @@ export const getVendor = (
     accept?: GetVendorAccept;
   },
 ): Promise<Item> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/vendor`;
   const $accept = options?.accept ?? 'application/vnd.item+json';
   const request$ = http
@@ -1883,9 +1896,6 @@ export const getVendor = (
     })
     .pipe(map((data) => deserializeGetVendorResponse(data as Item)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -2037,6 +2047,10 @@ export const getNotes = (
     accept?: GetNotesAccept;
   },
 ): Promise<string | Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/notes`;
   const $accept = options?.accept ?? 'text/plain';
   const $responseType = $accept === 'image/png' ? 'blob' : 'text';
@@ -2049,9 +2063,6 @@ export const getNotes = (
     responseType: $responseType,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -2215,14 +2226,15 @@ export const listItems = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Item[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
   const request$ = http
     .get<Item[]>(url, options)
     .pipe(map((data) => deserializeListItemsResponse(data as Item[])));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

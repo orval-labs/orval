@@ -749,6 +749,7 @@ export const generateMutationHook = async ({
     hasInvalidation,
     useRuntimeFetcher,
     lockedRequestOptions: override.lockedRequestOptions,
+    reservedSchemaNames: context.reservedSchemaNames,
     acceptType: accept?.typeName,
   });
 
@@ -764,6 +765,7 @@ export const generateMutationHook = async ({
     hasInvalidation,
     useRuntimeFetcher,
     lockedRequestOptions: override.lockedRequestOptions,
+    reservedSchemaNames: context.reservedSchemaNames,
     acceptType: accept?.typeName,
   });
 
@@ -786,8 +788,10 @@ export const generateMutationHook = async ({
       ? `${query.shouldExportKeys ? 'export ' : ''}const ${mutationKeyFnName} = () => ['${camel(operationName)}'] as const;`
       : '';
 
+  const propNames = props.map(({ name }) => name);
   const hooksOptionImplementation = adapter.getMutationOptionsStatement({
     isRequestOptions,
+    propNames,
     httpClient,
     mutationKeyFnName,
     mutator,
@@ -795,6 +799,7 @@ export const generateMutationHook = async ({
   });
   const requestArguments = adapter.getMutationRequestArguments({
     isRequestOptions,
+    propNames,
     httpClient,
     mutator,
     useRuntimeFetcher,

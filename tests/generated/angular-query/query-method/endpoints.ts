@@ -124,6 +124,10 @@ export const queryPets = (
   params?: QueryPetsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -137,9 +141,6 @@ export const queryPets = (
     body: petFilter,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -243,6 +244,10 @@ export const queryPetReport = (
     accept?: QueryPetReportAccept;
   },
 ): Promise<Pet | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/report`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
@@ -256,9 +261,6 @@ export const queryPetReport = (
     body: petFilter,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -368,15 +370,16 @@ export const queryPetNames = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/pets/names`;
   const request$ = http.request('QUERY', url, {
     ...options,
     responseType: 'text',
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

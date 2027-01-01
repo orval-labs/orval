@@ -224,6 +224,10 @@ export const listItems = (
   params?: ListItemsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       {
@@ -254,9 +258,6 @@ export const listItems = (
   const url = `/items`;
   const request$ = http.get<string[]>(url, { ...options, params: httpParams });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -346,6 +347,10 @@ export const createItem = (
   item: Item,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
   const request$ = http.post<void>(
     url,
@@ -370,9 +375,6 @@ export const createItem = (
     },
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -470,6 +472,10 @@ export const queryItems = (
   item: Item,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
   const request$ = http.request<string[]>('QUERY', url, {
     ...options,
@@ -491,9 +497,6 @@ export const queryItems = (
     ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -591,6 +594,10 @@ export const deleteItems = (
   item: Item,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
   const request$ = http.delete<void>(url, {
     ...options,
@@ -612,9 +619,6 @@ export const deleteItems = (
     ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -718,6 +722,10 @@ export const replaceItem = (
   headers?: ReplaceItemHeaders,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/${key}/${v}`;
   const request$ = http.put<void>(
     url,
@@ -759,9 +767,6 @@ export const replaceItem = (
     },
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -867,6 +872,10 @@ export const patchLatestItem = (
   item?: Item,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/latest`;
   const request$ = http.patch<void>(
     url,
@@ -893,9 +902,6 @@ export const patchLatestItem = (
     },
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -999,6 +1005,10 @@ export const searchItems = (
   headers?: SearchItemsHeaders,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/search`;
   const request$ = http.post<string[]>(
     url,
@@ -1040,9 +1050,6 @@ export const searchItems = (
     },
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1149,6 +1156,10 @@ export const exportItems = (
     accept?: ExportItemsAccept;
   },
 ): Promise<string[] | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/export`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
@@ -1175,9 +1186,6 @@ export const exportItems = (
     ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1286,6 +1294,10 @@ export const importItems = (
     accept?: ImportItemsAccept;
   },
 ): Promise<string[] | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/import`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
@@ -1310,9 +1322,6 @@ export const importItems = (
     ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1419,6 +1428,10 @@ export const searchTypedItems = (
   headers?: SearchTypedItemsHeaders,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/search/typed`;
   const request$ = http.post<string[]>(
     url,
@@ -1460,9 +1473,6 @@ export const searchTypedItems = (
     },
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1573,6 +1583,10 @@ export const exportTypedItems = (
     accept?: ExportTypedItemsAccept;
   },
 ): Promise<string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/search/typed/export`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
@@ -1615,9 +1629,6 @@ export const exportTypedItems = (
     ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1732,6 +1743,10 @@ export const searchItemsByDay = (
   date: Date,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/search/day`;
   const request$ = http.post<string[]>(
     url,
@@ -1758,9 +1773,6 @@ export const searchItemsByDay = (
     },
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1874,6 +1886,10 @@ export const searchItemsByInstant = (
   date: Date,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/search/instant`;
   const request$ = http.post<string[]>(
     url,
@@ -1898,9 +1914,6 @@ export const searchItemsByInstant = (
     },
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -2005,6 +2018,10 @@ export const searchScheduledItems = (
   scheduledItem: ScheduledItem,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/search/scheduled`;
   const request$ = http.post<string[]>(
     url,
@@ -2031,9 +2048,6 @@ export const searchScheduledItems = (
     },
   );
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -2150,6 +2164,10 @@ export const listItemsSerialized = (
   params?: ListItemsSerializedParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = paramsSerializer(
     Object.fromEntries(
       Object.entries({ ...params, ...paramsToObject(options?.params) }).filter(
@@ -2160,9 +2178,6 @@ export const listItemsSerialized = (
   const url = `/items/serialized`;
   const request$ = http.get<string[]>(url, { ...options, params: httpParams });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -2263,6 +2278,10 @@ export const createItemWithMutator = (
   http?: SecondParameter<typeof bigintJsonBody>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return bigintJsonBody<void>(
     {
       url: `/items/mutator`,

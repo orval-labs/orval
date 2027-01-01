@@ -18,6 +18,7 @@ import {
   getAngularMutationRequestArguments,
   getAngularQueryRequestArguments,
   getAngularRequestType,
+  requiresAngularRequestOptions,
 } from '../angular-request-options';
 import {
   generateAngularHttpRequestFunction,
@@ -166,6 +167,10 @@ export const createAngularAdapter = ({
         ({ response }) => response,
       ) ?? [verbOptions.response],
 
+    requiresRequestOptions: (context) =>
+      usesHttpClient(context) &&
+      requiresAngularRequestOptions(context.mutator, context.isRequestOptions),
+
     getHookOptions: (context) =>
       usesHttpClient(context)
         ? getAngularHookOptions(context)
@@ -278,6 +283,7 @@ export const createAngularAdapter = ({
       initialData,
       httpClient,
       lockedRequestOptions,
+      reservedSchemaNames,
       forQueryOptions = false,
       hasInvalidation,
       useRuntimeFetcher,
@@ -311,7 +317,11 @@ export const createAngularAdapter = ({
       }
 
       const requestType = usesHttpClient({ httpClient })
-        ? getAngularRequestType(mutator, lockedRequestOptions)
+        ? getAngularRequestType(
+            mutator,
+            lockedRequestOptions,
+            reservedSchemaNames,
+          )
         : getQueryArgumentsRequestType(httpClient, mutator, useRuntimeFetcher);
       const isQueryRequired = initialData === 'defined';
       const skipInvalidationProp =
@@ -320,7 +330,11 @@ export const createAngularAdapter = ({
         type ? 'query' : 'mutation'
       }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}${acceptType ? `, accept?: ${acceptType}` : ''}}`;
 
-      return `options${isQueryRequired ? '' : '?'}: ${withGetter(optionsType)}\n`;
+      const isOptionsRequired =
+        isQueryRequired ||
+        (usesHttpClient({ httpClient }) &&
+          requiresAngularRequestOptions(mutator, isRequestOptions));
+      return `options${isOptionsRequired ? '' : '?'}: ${withGetter(optionsType)}\n`;
     },
 
     generateMutationImplementation({

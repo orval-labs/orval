@@ -140,6 +140,10 @@ export const getSummary = (
     signal?: AbortSignal | null;
   },
 ): Promise<Report> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/summary`;
   const request$ = http.get<Report>(url, {
     timeout: 5000,
@@ -174,9 +178,6 @@ export const getSummary = (
       .set('X-Tenant', 'locked'),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -298,6 +299,10 @@ export const getReport = (
     accept?: GetReportAccept;
   },
 ): Promise<Report | string | Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -348,9 +353,6 @@ export const getReport = (
     responseType: $responseType,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -550,6 +552,10 @@ export const putReport = (
     accept?: PutReportAccept;
   },
 ): Promise<Report | string | Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -601,9 +607,6 @@ export const putReport = (
     body: report,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -733,6 +736,10 @@ export const deleteReport = (
     accept?: DeleteReportAccept;
   },
 ): Promise<Report | string | Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -783,9 +790,6 @@ export const deleteReport = (
     responseType: $responseType,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -914,6 +918,10 @@ export const getExport = (
     accept?: GetExportAccept;
   },
 ): Promise<Report | string | Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/exports`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
@@ -957,9 +965,6 @@ export const getExport = (
     responseType: $responseType,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1092,6 +1097,10 @@ export const getArchive = (
     accept?: GetArchiveAccept;
   },
 ): Promise<Report | string | Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/archive`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
@@ -1113,9 +1122,6 @@ export const getArchive = (
     responseType: $responseType,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -1241,6 +1247,10 @@ export const getPublicReport = (
   headers: GetPublicReportHeaders,
   options?: { signal?: AbortSignal | null; accept?: GetPublicReportAccept },
 ): Promise<Report | string | Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/public`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
@@ -1270,9 +1280,6 @@ export const getPublicReport = (
     responseType: $responseType,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

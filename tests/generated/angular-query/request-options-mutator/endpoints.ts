@@ -38,12 +38,45 @@ type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 type ThirdParameter<T extends (...args: never[]) => unknown> =
   globalThis.Parameters<T>[2];
 
-function headersToObject<T>(headers: T): T {
-  return headers instanceof HttpHeaders
-    ? (Object.fromEntries(
-        headers.keys().map((name) => [name, headers.getAll(name)]),
-      ) as T)
-    : headers;
+function mergeHeaders<
+  T,
+  D extends object,
+  L extends Record<string, string | string[]>,
+>(
+  headers: T,
+  defaults: D,
+  locked: L,
+): T extends HttpHeaders ? HttpHeaders : T extends object ? T & D & L : D & L;
+function mergeHeaders(
+  headers: unknown,
+  defaults: object,
+  locked: Record<string, string | string[]>,
+): unknown {
+  if (headers instanceof HttpHeaders) {
+    let merged: HttpHeaders = headers;
+    for (const [name, value] of Object.entries(defaults)) {
+      if (value != null && !merged.has(name)) {
+        merged = merged.set(
+          name,
+          Array.isArray(value) ? value.map(String) : String(value),
+        );
+      }
+    }
+    for (const [name, value] of Object.entries(locked)) {
+      merged = merged.set(name, value);
+    }
+    return merged;
+  }
+  const lockedNames = Object.keys(locked).map((name) => name.toLowerCase());
+  return {
+    ...Object.fromEntries(
+      Object.entries({
+        ...defaults,
+        ...(headers as object | undefined),
+      }).filter(([name]) => !lockedNames.includes(name.toLowerCase())),
+    ),
+    ...locked,
+  };
 }
 
 type AngularHttpParamValue =
@@ -133,6 +166,10 @@ export const getSummary = (
   >,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClientWithOptions<Report>(
     {
       url: `/summary`,
@@ -152,25 +189,23 @@ export const getSummary = (
       timeout: 5000,
       ...options,
       withCredentials: true,
-      headers: {
-        ...Object.fromEntries(
-          Object.entries({
-            ...(Object.fromEntries(
-              Object.entries(headers ?? {})
-                .filter(([, value]) => value != null)
-                .map(([key, value]) => [
-                  key,
-                  Array.isArray(value)
-                    ? value.filter((item) => item != null)
-                    : value,
-                ]),
-            ) as NonNullable<typeof headers>),
-            ...{ 'X-App': 'orval' },
-            ...headersToObject(options?.headers),
-          }).filter(([name]) => !['x-tenant'].includes(name.toLowerCase())),
-        ),
-        ...{ 'X-Tenant': 'locked' },
-      },
+      headers: mergeHeaders(
+        options?.headers,
+        {
+          ...(Object.fromEntries(
+            Object.entries(headers ?? {})
+              .filter(([, value]) => value != null)
+              .map(([key, value]) => [
+                key,
+                Array.isArray(value)
+                  ? value.filter((item) => item != null)
+                  : value,
+              ]),
+          ) as NonNullable<typeof headers>),
+          ...{ 'X-App': 'orval' },
+        },
+        { 'X-Tenant': 'locked' },
+      ),
     },
   );
 };
@@ -302,6 +337,10 @@ export const getReport = (
   >,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClientWithOptions<Report | string | Blob>(
     {
       url: `/reports/${accept}/${requestHeaders}/${filteredParams}`,
@@ -323,25 +362,23 @@ export const getReport = (
       timeout: 5000,
       ...options,
       withCredentials: true,
-      headers: {
-        ...Object.fromEntries(
-          Object.entries({
-            ...(Object.fromEntries(
-              Object.entries(headers ?? {})
-                .filter(([, value]) => value != null)
-                .map(([key, value]) => [
-                  key,
-                  Array.isArray(value)
-                    ? value.filter((item) => item != null)
-                    : value,
-                ]),
-            ) as NonNullable<typeof headers>),
-            ...{ 'X-App': 'orval' },
-            ...headersToObject(options?.headers),
-          }).filter(([name]) => !['x-tenant'].includes(name.toLowerCase())),
-        ),
-        ...{ 'X-Tenant': 'locked' },
-      },
+      headers: mergeHeaders(
+        options?.headers,
+        {
+          ...(Object.fromEntries(
+            Object.entries(headers ?? {})
+              .filter(([, value]) => value != null)
+              .map(([key, value]) => [
+                key,
+                Array.isArray(value)
+                  ? value.filter((item) => item != null)
+                  : value,
+              ]),
+          ) as NonNullable<typeof headers>),
+          ...{ 'X-App': 'orval' },
+        },
+        { 'X-Tenant': 'locked' },
+      ),
     },
   );
 };
@@ -535,6 +572,10 @@ export const putReport = (
   >,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClientWithOptions<Report | string | Blob>(
     {
       url: `/reports/${accept}/${requestHeaders}/${filteredParams}`,
@@ -562,28 +603,26 @@ export const putReport = (
       timeout: 5000,
       ...options,
       withCredentials: true,
-      headers: {
-        ...Object.fromEntries(
-          Object.entries({
-            ...{
-              'Content-Type': 'application/json',
-              ...(Object.fromEntries(
-                Object.entries(headers ?? {})
-                  .filter(([, value]) => value != null)
-                  .map(([key, value]) => [
-                    key,
-                    Array.isArray(value)
-                      ? value.filter((item) => item != null)
-                      : value,
-                  ]),
-              ) as NonNullable<typeof headers>),
-            },
-            ...{ 'X-App': 'orval' },
-            ...headersToObject(options?.headers),
-          }).filter(([name]) => !['x-tenant'].includes(name.toLowerCase())),
-        ),
-        ...{ 'X-Tenant': 'locked' },
-      },
+      headers: mergeHeaders(
+        options?.headers,
+        {
+          ...{
+            'Content-Type': 'application/json',
+            ...(Object.fromEntries(
+              Object.entries(headers ?? {})
+                .filter(([, value]) => value != null)
+                .map(([key, value]) => [
+                  key,
+                  Array.isArray(value)
+                    ? value.filter((item) => item != null)
+                    : value,
+                ]),
+            ) as NonNullable<typeof headers>),
+          },
+          ...{ 'X-App': 'orval' },
+        },
+        { 'X-Tenant': 'locked' },
+      ),
     },
   );
 };
@@ -712,6 +751,10 @@ export const deleteReport = (
   >,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClientWithOptions<Report | string | Blob>(
     {
       url: `/reports/${accept}/${requestHeaders}/${filteredParams}`,
@@ -733,25 +776,23 @@ export const deleteReport = (
       timeout: 5000,
       ...options,
       withCredentials: true,
-      headers: {
-        ...Object.fromEntries(
-          Object.entries({
-            ...(Object.fromEntries(
-              Object.entries(headers ?? {})
-                .filter(([, value]) => value != null)
-                .map(([key, value]) => [
-                  key,
-                  Array.isArray(value)
-                    ? value.filter((item) => item != null)
-                    : value,
-                ]),
-            ) as NonNullable<typeof headers>),
-            ...{ 'X-App': 'orval' },
-            ...headersToObject(options?.headers),
-          }).filter(([name]) => !['x-tenant'].includes(name.toLowerCase())),
-        ),
-        ...{ 'X-Tenant': 'locked' },
-      },
+      headers: mergeHeaders(
+        options?.headers,
+        {
+          ...(Object.fromEntries(
+            Object.entries(headers ?? {})
+              .filter(([, value]) => value != null)
+              .map(([key, value]) => [
+                key,
+                Array.isArray(value)
+                  ? value.filter((item) => item != null)
+                  : value,
+              ]),
+          ) as NonNullable<typeof headers>),
+          ...{ 'X-App': 'orval' },
+        },
+        { 'X-Tenant': 'locked' },
+      ),
     },
   );
 };
@@ -879,6 +920,10 @@ export const getExport = (
   >,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClientWithOptions<Report | string | Blob>(
     {
       url: `/exports`,
@@ -899,25 +944,23 @@ export const getExport = (
       timeout: 5000,
       ...options,
       withCredentials: true,
-      headers: {
-        ...Object.fromEntries(
-          Object.entries({
-            ...(Object.fromEntries(
-              Object.entries(headers ?? {})
-                .filter(([, value]) => value != null)
-                .map(([key, value]) => [
-                  key,
-                  Array.isArray(value)
-                    ? value.filter((item) => item != null)
-                    : value,
-                ]),
-            ) as NonNullable<typeof headers>),
-            ...{ 'X-App': 'orval' },
-            ...headersToObject(options?.headers),
-          }).filter(([name]) => !['x-tenant'].includes(name.toLowerCase())),
-        ),
-        ...{ 'X-Tenant': 'locked' },
-      },
+      headers: mergeHeaders(
+        options?.headers,
+        {
+          ...(Object.fromEntries(
+            Object.entries(headers ?? {})
+              .filter(([, value]) => value != null)
+              .map(([key, value]) => [
+                key,
+                Array.isArray(value)
+                  ? value.filter((item) => item != null)
+                  : value,
+              ]),
+          ) as NonNullable<typeof headers>),
+          ...{ 'X-App': 'orval' },
+        },
+        { 'X-Tenant': 'locked' },
+      ),
     },
   );
 };
@@ -1044,6 +1087,10 @@ export const getArchive = (
   >,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClientWithOptions<Report | string | Blob>(
     { url: `/archive`, method: 'GET', responseType: 'blob', signal },
     http,
@@ -1051,15 +1098,11 @@ export const getArchive = (
       timeout: 5000,
       ...options,
       withCredentials: true,
-      headers: {
-        ...Object.fromEntries(
-          Object.entries({
-            ...{ 'X-App': 'orval' },
-            ...headersToObject(options?.headers),
-          }).filter(([name]) => !['x-tenant'].includes(name.toLowerCase())),
-        ),
-        ...{ 'X-Tenant': 'locked' },
-      },
+      headers: mergeHeaders(
+        options?.headers,
+        { ...{ 'X-App': 'orval' } },
+        { 'X-Tenant': 'locked' },
+      ),
     },
   );
 };
@@ -1178,6 +1221,10 @@ export const getPublicReport = (
   http?: SecondParameter<typeof customClientWithOptions>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClientWithOptions<Report | string | Blob>(
     {
       url: `/public`,

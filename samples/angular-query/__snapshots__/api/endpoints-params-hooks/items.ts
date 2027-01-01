@@ -57,6 +57,10 @@ export const listItems = (
   params?: ListItemsParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = paramsFilter({
     ...params,
     ...paramsToObject(options?.params),
@@ -67,9 +71,6 @@ export const listItems = (
     params: httpParams,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -159,6 +160,10 @@ export const listItemsSerialized = (
   params?: ListItemsSerializedParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = paramsSerializer(
     Object.fromEntries(
       Object.entries({ ...params, ...paramsToObject(options?.params) }).filter(
@@ -172,9 +177,6 @@ export const listItemsSerialized = (
     params: httpParams,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -274,6 +276,10 @@ export const listItemsFilteredAndSerialized = (
   params?: ListItemsFilteredAndSerializedParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = paramsSerializer(
     paramsFilter({ ...params, ...paramsToObject(options?.params) }),
   );
@@ -283,9 +289,6 @@ export const listItemsFilteredAndSerialized = (
     params: httpParams,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -392,6 +395,10 @@ export const listItemsWithMutator = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<ItemsResponse>(
     {
       url: `/items/mutator`,

@@ -100,6 +100,113 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Names'
+  # The config sets an `Accept` header for these, see `request-options.spec.ts`.
+  /accept/locked:
+    get:
+      operationId: getLockedReport
+      tags: [accept]
+      parameters:
+        - $ref: '#/components/parameters/Accept'
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+  /accept/static:
+    get:
+      operationId: getStaticReport
+      tags: [accept]
+      parameters:
+        - $ref: '#/components/parameters/Accept'
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+  /accept/other:
+    get:
+      operationId: getOtherReport
+      tags: [accept]
+      parameters:
+        - $ref: '#/components/parameters/Accept'
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+  /accept/only-json:
+    get:
+      operationId: getOnlyJsonReport
+      tags: [accept]
+      parameters:
+        - $ref: '#/components/parameters/Accept'
+      responses:
+        '200':
+          description: A report as JSON or XML
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            # Arrives as a string, so nothing can ask for it.
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Report'
+  /accept/text:
+    get:
+      operationId: getTextReport
+      tags: [accept]
+      responses:
+        '200':
+          $ref: '#/components/responses/Text'
+  /accept/locked-text:
+    get:
+      operationId: getLockedTextReport
+      tags: [accept]
+      responses:
+        '200':
+          $ref: '#/components/responses/Text'
+  # The config sets a `paramsSerializer` and a `paramsFilter` that throws.
+  /serialized:
+    get:
+      operationId: listSerialized
+      tags: [items]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+  /filtered:
+    get:
+      operationId: listFiltered
+      tags: [hooks]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+  # Its third argument takes the headers only as `HttpHeaders`.
+  /mutator/headers:
+    get:
+      operationId: getWithHttpHeaders
+      tags: [mutators]
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
   # A mutator with two arguments and one with three.
   /mutator/two:
     get:
@@ -129,12 +236,35 @@ paths:
           $ref: '#/components/responses/Names'
 components:
   parameters:
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+    Accept:
+      name: Accept
+      in: header
+      schema:
+        type: string
     Tenant:
       name: X-Tenant
       in: header
       schema:
         type: string
+  schemas:
+    Report:
+      type: object
+      required: [total]
+      properties:
+        total:
+          type: integer
   responses:
+    Text:
+      description: A report as text
+      content:
+        text/plain:
+          schema:
+            type: string
     Names:
       description: A list of names
       content:

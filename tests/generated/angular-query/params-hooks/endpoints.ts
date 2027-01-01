@@ -47,6 +47,10 @@ export const search = (
   params?: SearchParams,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<SearchResult> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = customParamsSerializer(
     flattenParamsFilter({ ...params, ...paramsToObject(options?.params) }),
   );
@@ -56,9 +60,6 @@ export const search = (
     params: httpParams,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

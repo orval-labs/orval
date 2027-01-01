@@ -148,6 +148,10 @@ export const listEvents = (
   http?: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   const encodedParams = { ...params };
   if (encodedParams.after != null) {
     encodedParams.after =
@@ -268,6 +272,10 @@ export const createEvent = (
   http?: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClient<Event>(
     {
       url: `/events`,
@@ -398,6 +406,10 @@ export const getReminder = (
   http?: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClient<Reminder>(
     { url: `/reminders/${reminderId}`, method: 'GET', signal },
     http,
@@ -512,6 +524,10 @@ export const updateReminder = (
   http?: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClient<void>(
     {
       url: `/reminders/${reminderId}`,

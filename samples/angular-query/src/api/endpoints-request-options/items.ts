@@ -27,16 +27,26 @@ import type {
   CreateItemBody,
   CreateItemHeaders,
   GetLockedHeaders,
+  GetLockedReportHeaders,
+  GetOnlyJsonReportHeaders,
+  GetOtherReportHeaders,
   GetReport200One,
   GetReportParams,
+  GetStaticReportHeaders,
+  ListFilteredParams,
   ListItemsHeaders,
   ListItemsParams,
+  ListSerializedParams,
   NamesResponse,
+  Report,
 } from '../model-request-options';
 
+import { withHttpHeaders } from '../mutator/with-http-headers';
 import { responseType } from '../mutator/custom-client-with-error';
 import type { ErrorType } from '../mutator/custom-client-with-error';
 import { withOptions } from '../mutator/with-options';
+import { paramsSerializer } from '../mutator/params-hooks';
+import { throwingFilter } from '../mutator/throwing-filter';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 type HttpClientOptions = Omit<
@@ -60,12 +70,45 @@ function paramsToObject(params: object | undefined): object {
   );
 }
 
-function headersToObject<T>(headers: T): T {
-  return headers instanceof HttpHeaders
-    ? (Object.fromEntries(
-        headers.keys().map((name) => [name, headers.getAll(name)]),
-      ) as T)
-    : headers;
+function mergeHeaders<
+  T,
+  D extends object,
+  L extends Record<string, string | string[]>,
+>(
+  headers: T,
+  defaults: D,
+  locked: L,
+): T extends HttpHeaders ? HttpHeaders : T extends object ? T & D & L : D & L;
+function mergeHeaders(
+  headers: unknown,
+  defaults: object,
+  locked: Record<string, string | string[]>,
+): unknown {
+  if (headers instanceof HttpHeaders) {
+    let merged: HttpHeaders = headers;
+    for (const [name, value] of Object.entries(defaults)) {
+      if (value != null && !merged.has(name)) {
+        merged = merged.set(
+          name,
+          Array.isArray(value) ? value.map(String) : String(value),
+        );
+      }
+    }
+    for (const [name, value] of Object.entries(locked)) {
+      merged = merged.set(name, value);
+    }
+    return merged;
+  }
+  const lockedNames = Object.keys(locked).map((name) => name.toLowerCase());
+  return {
+    ...Object.fromEntries(
+      Object.entries({
+        ...defaults,
+        ...(headers as object | undefined),
+      }).filter(([name]) => !lockedNames.includes(name.toLowerCase())),
+    ),
+    ...locked,
+  };
 }
 
 type AngularHttpParamValue =
@@ -152,6 +195,10 @@ export const listItems = (
   headers?: ListItemsHeaders,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<NamesResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...{ format: 'full' }, ...params, ...paramsToObject(options?.params) },
@@ -194,9 +241,6 @@ export const listItems = (
       ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -290,6 +334,10 @@ export const createItem = (
   headers?: CreateItemHeaders,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<NamesResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
   const request$ = http.post<NamesResponse>(url, createItemBody, {
     withCredentials: true,
@@ -326,9 +374,6 @@ export const createItem = (
       ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -429,6 +474,10 @@ export const deleteItem = (
   id: string,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items/${id}`;
   const request$ = http.delete<void>(url, {
     withCredentials: true,
@@ -438,9 +487,6 @@ export const deleteItem = (
     ...options,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -541,6 +587,10 @@ export const getReport = (
     accept?: GetReportAccept;
   },
 ): Promise<GetReport200One | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const httpParams = new HttpParams({
     fromObject: filterParams(
       { ...params, ...paramsToObject(options?.params) },
@@ -564,9 +614,6 @@ export const getReport = (
     responseType: $responseType,
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -672,6 +719,10 @@ export const getNotes = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/notes`;
   const request$ = http.get(url, {
     withCredentials: true,
@@ -682,9 +733,6 @@ export const getNotes = (
     responseType: 'text',
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -769,12 +817,13 @@ export const getHealth = (
   http: HttpClient,
   options?: { signal?: AbortSignal | null },
 ): Promise<NamesResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/health`;
   const request$ = http.get<NamesResponse>(url);
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -844,6 +893,10 @@ export const getLocked = (
     signal?: AbortSignal | null;
   },
 ): Promise<NamesResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/locked`;
   const request$ = http.get<NamesResponse>(url, {
     timeout: 5000,
@@ -881,9 +934,6 @@ export const getLocked = (
       .set('X-Tenant', 'locked'),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -968,10 +1018,1153 @@ export function injectGetLocked<
   return query;
 }
 
+export const getLockedReport = (
+  http: HttpClient,
+  headers?: GetLockedReportHeaders,
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
+): Promise<string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const url = `/accept/locked`;
+  const request$ = http.get(url, {
+    withCredentials: true,
+    timeout: 5000,
+    params: { format: 'full' },
+    ...options,
+    headers: Array.of<Record<string, string | string[]>>(
+      Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+      {
+        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
+      },
+    )
+      .flatMap(Object.entries)
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', 'text/plain'),
+    responseType: 'text',
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetLockedReportQueryKey = () => {
+  return [`/accept/locked`] as const;
+};
+
+export const getGetLockedReportQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLockedReport>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  headers?: GetLockedReportHeaders,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getLockedReport>>,
+        TError,
+        TData
+      >
+    >;
+    http?: HttpClientOptions;
+  },
+) => {
+  const { query: queryOptions, http: httpOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetLockedReportQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getLockedReport>>> = ({
+    signal,
+  }) => getLockedReport(http, headers, { ...httpOptions, signal });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getLockedReport>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetLockedReportQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLockedReport>>
+>;
+export type GetLockedReportQueryError = unknown;
+
+export function injectGetLockedReport<
+  TData = Awaited<ReturnType<typeof getLockedReport>>,
+  TError = unknown,
+>(
+  headers?: GetLockedReportHeaders | (() => GetLockedReportHeaders | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getLockedReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getLockedReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _headers = typeof headers === 'function' ? headers() : headers;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetLockedReportQueryOptions(http, _headers, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const getStaticReport = (
+  http: HttpClient,
+  headers?: GetStaticReportHeaders,
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: GetStaticReportAccept;
+  },
+): Promise<Report | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const url = `/accept/static`;
+  const $accept =
+    options?.accept ??
+    (['application/json', 'text/plain'] as const).find(
+      (type) => type === headers?.Accept?.toString(),
+    ) ??
+    'text/plain';
+  const $responseType = $accept === 'application/json' ? 'json' : 'text';
+  const request$ = http.request('GET', url, {
+    withCredentials: true,
+    timeout: 5000,
+    params: { format: 'full' },
+    ...options,
+    headers: Array.of<Record<string, string | string[]>>(
+      Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+      {
+        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
+      },
+    )
+      .flatMap(Object.entries)
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', $accept),
+    responseType: $responseType,
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export type GetStaticReportAccept = 'application/json' | 'text/plain';
+
+export const getGetStaticReportQueryKey = ($accept?: GetStaticReportAccept) => {
+  return [
+    `/accept/static`,
+    ...($accept && $accept !== 'text/plain' ? [[{ $accept: $accept }]] : []),
+  ] as const;
+};
+
+export const getGetStaticReportQueryOptions = <
+  TData = Awaited<ReturnType<typeof getStaticReport>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  headers?: GetStaticReportHeaders,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getStaticReport>>,
+        TError,
+        TData
+      >
+    >;
+    http?: HttpClientOptions;
+    accept?: GetStaticReportAccept;
+  },
+) => {
+  const { query: queryOptions, http: httpOptions } = options ?? {};
+
+  const $accept =
+    options?.accept ??
+    (['application/json', 'text/plain'] as const).find(
+      (type) => type === headers?.Accept?.toString(),
+    ) ??
+    'text/plain';
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetStaticReportQueryKey($accept);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getStaticReport>>> = ({
+    signal,
+  }) =>
+    getStaticReport(http, headers, { ...httpOptions, signal, accept: $accept });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getStaticReport>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetStaticReportQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getStaticReport>>
+>;
+export type GetStaticReportQueryError = unknown;
+
+export function injectGetStaticReport<
+  TData = Awaited<ReturnType<typeof getStaticReport>>,
+  TError = unknown,
+>(
+  headers?: GetStaticReportHeaders | (() => GetStaticReportHeaders | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getStaticReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+        accept?: GetStaticReportAccept;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getStaticReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+        accept?: GetStaticReportAccept;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _headers = typeof headers === 'function' ? headers() : headers;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetStaticReportQueryOptions(http, _headers, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const getOtherReport = (
+  http: HttpClient,
+  headers?: GetOtherReportHeaders,
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: GetOtherReportAccept;
+  },
+): Promise<Report | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const url = `/accept/other`;
+  const $accept =
+    options?.accept ??
+    (['application/json', 'text/plain'] as const).find(
+      (type) => type === headers?.Accept?.toString(),
+    ) ??
+    'application/json';
+  const $responseType = $accept === 'text/plain' ? 'text' : 'json';
+  const request$ = http.request('GET', url, {
+    withCredentials: true,
+    timeout: 5000,
+    params: { format: 'full' },
+    ...options,
+    headers: Array.of<Record<string, string | string[]>>(
+      Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+      {
+        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
+      },
+    )
+      .flatMap(Object.entries)
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', $accept),
+    responseType: $responseType,
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export type GetOtherReportAccept = 'application/json' | 'text/plain';
+
+export const getGetOtherReportQueryKey = ($accept?: GetOtherReportAccept) => {
+  return [
+    `/accept/other`,
+    ...($accept && $accept !== 'application/json'
+      ? [[{ $accept: $accept }]]
+      : []),
+  ] as const;
+};
+
+export const getGetOtherReportQueryOptions = <
+  TData = Awaited<ReturnType<typeof getOtherReport>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  headers?: GetOtherReportHeaders,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getOtherReport>>,
+        TError,
+        TData
+      >
+    >;
+    http?: HttpClientOptions;
+    accept?: GetOtherReportAccept;
+  },
+) => {
+  const { query: queryOptions, http: httpOptions } = options ?? {};
+
+  const $accept =
+    options?.accept ??
+    (['application/json', 'text/plain'] as const).find(
+      (type) => type === headers?.Accept?.toString(),
+    ) ??
+    'application/json';
+
+  const queryKey = queryOptions?.queryKey ?? getGetOtherReportQueryKey($accept);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getOtherReport>>> = ({
+    signal,
+  }) =>
+    getOtherReport(http, headers, { ...httpOptions, signal, accept: $accept });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getOtherReport>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetOtherReportQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getOtherReport>>
+>;
+export type GetOtherReportQueryError = unknown;
+
+export function injectGetOtherReport<
+  TData = Awaited<ReturnType<typeof getOtherReport>>,
+  TError = unknown,
+>(
+  headers?: GetOtherReportHeaders | (() => GetOtherReportHeaders | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getOtherReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+        accept?: GetOtherReportAccept;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getOtherReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+        accept?: GetOtherReportAccept;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _headers = typeof headers === 'function' ? headers() : headers;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetOtherReportQueryOptions(http, _headers, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const getOnlyJsonReport = (
+  http: HttpClient,
+  headers?: GetOnlyJsonReportHeaders,
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
+): Promise<Report> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const url = `/accept/only-json`;
+  const request$ = http.get<Report>(url, {
+    withCredentials: true,
+    timeout: 5000,
+    params: { format: 'full' },
+    ...options,
+    headers: Array.of<Record<string, string | string[]>>(
+      Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+      {
+        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
+      },
+    )
+      .flatMap(Object.entries)
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', 'application/json'),
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetOnlyJsonReportQueryKey = () => {
+  return [`/accept/only-json`] as const;
+};
+
+export const getGetOnlyJsonReportQueryOptions = <
+  TData = Awaited<ReturnType<typeof getOnlyJsonReport>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  headers?: GetOnlyJsonReportHeaders,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getOnlyJsonReport>>,
+        TError,
+        TData
+      >
+    >;
+    http?: HttpClientOptions;
+  },
+) => {
+  const { query: queryOptions, http: httpOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetOnlyJsonReportQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getOnlyJsonReport>>
+  > = ({ signal }) =>
+    getOnlyJsonReport(http, headers, { ...httpOptions, signal });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getOnlyJsonReport>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetOnlyJsonReportQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getOnlyJsonReport>>
+>;
+export type GetOnlyJsonReportQueryError = unknown;
+
+export function injectGetOnlyJsonReport<
+  TData = Awaited<ReturnType<typeof getOnlyJsonReport>>,
+  TError = unknown,
+>(
+  headers?:
+    | GetOnlyJsonReportHeaders
+    | (() => GetOnlyJsonReportHeaders | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getOnlyJsonReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getOnlyJsonReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _headers = typeof headers === 'function' ? headers() : headers;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetOnlyJsonReportQueryOptions(http, _headers, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const getTextReport = (
+  http: HttpClient,
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
+): Promise<string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const url = `/accept/text`;
+  const request$ = http.get(url, {
+    withCredentials: true,
+    timeout: 5000,
+    headers: { 'x-tenant': 'static', 'X-App': 'orval', Accept: 'text/static' },
+    params: { format: 'full' },
+    ...options,
+    responseType: 'text',
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetTextReportQueryKey = () => {
+  return [`/accept/text`] as const;
+};
+
+export const getGetTextReportQueryOptions = <
+  TData = Awaited<ReturnType<typeof getTextReport>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getTextReport>>,
+        TError,
+        TData
+      >
+    >;
+    http?: HttpClientOptions;
+  },
+) => {
+  const { query: queryOptions, http: httpOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetTextReportQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getTextReport>>> = ({
+    signal,
+  }) => getTextReport(http, { ...httpOptions, signal });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getTextReport>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetTextReportQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getTextReport>>
+>;
+export type GetTextReportQueryError = unknown;
+
+export function injectGetTextReport<
+  TData = Awaited<ReturnType<typeof getTextReport>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getTextReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getTextReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetTextReportQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const getLockedTextReport = (
+  http: HttpClient,
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
+): Promise<string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const url = `/accept/locked-text`;
+  const request$ = http.get(url, {
+    withCredentials: true,
+    timeout: 5000,
+    params: { format: 'full' },
+    ...options,
+    headers: (options?.headers instanceof HttpHeaders
+      ? options.headers
+      : new HttpHeaders(
+          options?.headers ?? {
+            'x-tenant': 'static',
+            'X-App': 'orval',
+            Accept: 'text/csv',
+          },
+        )
+    ).set('Accept', 'text/html'),
+    responseType: 'text',
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetLockedTextReportQueryKey = () => {
+  return [`/accept/locked-text`] as const;
+};
+
+export const getGetLockedTextReportQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLockedTextReport>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getLockedTextReport>>,
+        TError,
+        TData
+      >
+    >;
+    http?: HttpClientOptions;
+  },
+) => {
+  const { query: queryOptions, http: httpOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetLockedTextReportQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getLockedTextReport>>
+  > = ({ signal }) => getLockedTextReport(http, { ...httpOptions, signal });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getLockedTextReport>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetLockedTextReportQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLockedTextReport>>
+>;
+export type GetLockedTextReportQueryError = unknown;
+
+export function injectGetLockedTextReport<
+  TData = Awaited<ReturnType<typeof getLockedTextReport>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getLockedTextReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getLockedTextReport>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetLockedTextReportQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const listSerialized = (
+  http: HttpClient,
+  params?: ListSerializedParams,
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
+): Promise<NamesResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const httpParams = paramsSerializer(
+    Object.fromEntries(
+      Object.entries({
+        ...{ format: 'full' },
+        ...params,
+        ...paramsToObject(options?.params),
+      }).filter(([, value]) => value != null),
+    ),
+  );
+  const url = `/serialized`;
+  const request$ = http.get<NamesResponse>(url, {
+    withCredentials: true,
+    timeout: 5000,
+    headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+    ...options,
+    params: httpParams,
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getListSerializedQueryKey = (params?: ListSerializedParams) => {
+  return [`/serialized`, ...(params ? [params] : [])] as const;
+};
+
+export const getListSerializedQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSerialized>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  params?: ListSerializedParams,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof listSerialized>>,
+        TError,
+        TData
+      >
+    >;
+    http?: HttpClientOptions;
+  },
+) => {
+  const { query: queryOptions, http: httpOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSerializedQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSerialized>>> = ({
+    signal,
+  }) => listSerialized(http, params, { ...httpOptions, signal });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof listSerialized>>,
+    TError,
+    TData
+  >;
+};
+
+export type ListSerializedQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSerialized>>
+>;
+export type ListSerializedQueryError = unknown;
+
+export function injectListSerialized<
+  TData = Awaited<ReturnType<typeof listSerialized>>,
+  TError = unknown,
+>(
+  params?: ListSerializedParams | (() => ListSerializedParams | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof listSerialized>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof listSerialized>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _params = typeof params === 'function' ? params() : params;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getListSerializedQueryOptions(http, _params, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const listFiltered = (
+  http: HttpClient,
+  params?: ListFilteredParams,
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
+): Promise<NamesResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const httpParams = throwingFilter({
+    ...{ format: 'full' },
+    ...params,
+    ...paramsToObject(options?.params),
+  });
+  const url = `/filtered`;
+  const request$ = http.get<NamesResponse>(url, {
+    withCredentials: true,
+    timeout: 5000,
+    headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+    ...options,
+    params: httpParams,
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getListFilteredQueryKey = (params?: ListFilteredParams) => {
+  return [`/filtered`, ...(params ? [params] : [])] as const;
+};
+
+export const getListFilteredQueryOptions = <
+  TData = Awaited<ReturnType<typeof listFiltered>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  params?: ListFilteredParams,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof listFiltered>>,
+        TError,
+        TData
+      >
+    >;
+    http?: HttpClientOptions;
+  },
+) => {
+  const { query: queryOptions, http: httpOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListFilteredQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listFiltered>>> = ({
+    signal,
+  }) => listFiltered(http, params, { ...httpOptions, signal });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof listFiltered>>,
+    TError,
+    TData
+  >;
+};
+
+export type ListFilteredQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listFiltered>>
+>;
+export type ListFilteredQueryError = unknown;
+
+export function injectListFiltered<
+  TData = Awaited<ReturnType<typeof listFiltered>>,
+  TError = unknown,
+>(
+  params?: ListFilteredParams | (() => ListFilteredParams | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof listFiltered>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof listFiltered>>,
+            TError,
+            TData
+          >
+        >;
+        http?: HttpClientOptions;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _params = typeof params === 'function' ? params() : params;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getListFilteredQueryOptions(http, _params, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const getWithHttpHeaders = (
+  http: SecondParameter<typeof withHttpHeaders>,
+  options?: ThirdParameter<typeof withHttpHeaders>,
+  signal?: AbortSignal,
+) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
+  return withHttpHeaders<NamesResponse>(
+    { url: `/mutator/headers`, method: 'GET', signal },
+    http,
+    {
+      withCredentials: true,
+      timeout: 5000,
+      params: { format: 'full' },
+      ...options,
+      headers: mergeHeaders(
+        options?.headers ?? new HttpHeaders(),
+        { ...{ 'x-tenant': 'static', 'X-App': 'orval' } },
+        { 'X-Tenant': 'locked' },
+      ),
+    },
+  );
+};
+
+export const getGetWithHttpHeadersQueryKey = () => {
+  return [`/mutator/headers`] as const;
+};
+
+export const getGetWithHttpHeadersQueryOptions = <
+  TData = Awaited<ReturnType<typeof getWithHttpHeaders>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getWithHttpHeaders>>,
+        TError,
+        TData
+      >
+    >;
+    request?: ThirdParameter<typeof withHttpHeaders>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetWithHttpHeadersQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getWithHttpHeaders>>
+  > = ({ signal }) => getWithHttpHeaders(http, requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getWithHttpHeaders>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetWithHttpHeadersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getWithHttpHeaders>>
+>;
+export type GetWithHttpHeadersQueryError = unknown;
+
+export function injectGetWithHttpHeaders<
+  TData = Awaited<ReturnType<typeof getWithHttpHeaders>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getWithHttpHeaders>>,
+            TError,
+            TData
+          >
+        >;
+        request?: ThirdParameter<typeof withHttpHeaders>;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getWithHttpHeaders>>,
+            TError,
+            TData
+          >
+        >;
+        request?: ThirdParameter<typeof withHttpHeaders>;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetWithHttpHeadersQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
 export const getWithTwoArguments = (
   http?: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<NamesResponse>(
     { url: `/mutator/two`, method: 'GET', signal },
     http,
@@ -1057,14 +2250,18 @@ export const getWithThreeArguments = (
   options?: ThirdParameter<typeof withOptions>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return withOptions<NamesResponse>(
     { url: `/mutator/three`, method: 'GET', signal },
     http,
     {
       withCredentials: true,
       timeout: 5000,
-      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
       params: { format: 'full' },
+      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
       ...options,
     },
   );
@@ -1156,6 +2353,10 @@ export const postWithThreeArguments = (
   >,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return withOptions<NamesResponse>(
     {
       url: `/mutator/three`,
@@ -1170,16 +2371,14 @@ export const postWithThreeArguments = (
       params: { format: 'full' },
       ...options,
       withCredentials: false,
-      headers: {
-        ...Object.fromEntries(
-          Object.entries({
-            ...{ 'Content-Type': 'application/json' },
-            ...{ 'x-tenant': 'static', 'X-App': 'orval' },
-            ...headersToObject(options?.headers),
-          }).filter(([name]) => !['x-tenant'].includes(name.toLowerCase())),
-        ),
-        ...{ 'X-Tenant': 'locked' },
-      },
+      headers: mergeHeaders(
+        options?.headers,
+        {
+          ...{ 'Content-Type': 'application/json' },
+          ...{ 'x-tenant': 'static', 'X-App': 'orval' },
+        },
+        { 'X-Tenant': 'locked' },
+      ),
     },
   );
 };

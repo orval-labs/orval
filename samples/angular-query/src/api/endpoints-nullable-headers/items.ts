@@ -45,6 +45,10 @@ export const listItems = (
   headers: ListItemsHeaders,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
   const request$ = http.get<ItemsResponse>(url, {
     ...options,
@@ -73,9 +77,6 @@ export const listItems = (
     ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -166,6 +167,10 @@ export const createItem = (
   http?: SecondParameter<typeof forwardHeaders>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return forwardHeaders<ItemsResponse>(
     {
       url: `/items`,
@@ -280,6 +285,10 @@ export const deleteItems = (
   http?: SecondParameter<typeof forwardHeaders>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return forwardHeaders<ItemsResponse>(
     {
       url: `/items`,
@@ -392,6 +401,10 @@ export const listReviews = (
   headers: ListReviewsHeaders,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemsResponse> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/reviews`;
   const request$ = http.get<ItemsResponse>(url, {
     ...options,
@@ -424,9 +437,6 @@ export const listReviews = (
     ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

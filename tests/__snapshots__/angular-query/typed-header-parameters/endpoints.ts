@@ -32,6 +32,10 @@ export const listItems = (
   headers: ListItemsHeaders,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
   const request$ = http.get<void>(url, {
     ...options,
@@ -60,9 +64,6 @@ export const listItems = (
     ),
   });
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

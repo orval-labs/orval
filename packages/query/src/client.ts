@@ -2,6 +2,7 @@ import {
   buildAngularParamsFilterExpression,
   camel,
   type ClientHeaderBuilder,
+  dedupeUnionType,
   emitResponseValidation,
   encodeDateRouteParameters,
   generateFormDataAndUrlEncodedFunction,
@@ -75,10 +76,15 @@ import {
 import {
   getAngularConfiguredOptions,
   getAngularMutatorArguments,
+  getAngularRequestOptionNames,
 } from './angular-request-options';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
-import { getHasSignal, renderMutationOptionsStatement } from './utils';
+import {
+  getHasSignal,
+  renderMutationOptionsStatement,
+  widenOptionalPropsToUndefined,
+} from './utils';
 
 export const AXIOS_DEPENDENCIES = [
   {
@@ -140,12 +146,12 @@ const getSuccessMediaTypes = (response: GetterResponse) =>
  */
 export const getRawResponseType = (
   response: GetterResponse,
-  accept?: ResponseAccept,
+  acceptedTypes?: ResponseAccept['responseTypes'],
   useBrandedTypes = false,
 ): string | undefined => {
   const { blobTypeName = 'Blob' } = response;
-  if (accept) {
-    const responseTypes = new Set(accept.responseTypes.values());
+  if (acceptedTypes) {
+    const responseTypes = new Set(acceptedTypes.values());
     if (responseTypes.has('json')) return;
     return [
       ...[...responseTypes].map((type) =>
@@ -170,6 +176,35 @@ export const getRawResponseType = (
     return;
   }
   return responseType === 'text' ? 'string' : blobTypeName;
+};
+
+/**
+ * The success type of a request with `HttpClient`, and how it differs from the
+ * schemas, see {@link getRawResponseType}. A locked `Accept` header leaves the
+ * type of one media type.
+ */
+export const getAngularResponseType = (
+  verbOptions: GeneratorVerbOptions,
+  context: GeneratorOptions['context'],
+): { responseType: string; rawResponseType?: string } => {
+  const { response } = verbOptions;
+  const accept = getResponseAccept(verbOptions, context);
+  const lockedTypes = getOnlyAccept(verbOptions, context)?.lockedTypes;
+  const lockedJson =
+    lockedTypes &&
+    getJsonResponses(verbOptions, context)?.at(0)?.response.definition.success;
+  return {
+    responseType: lockedJson
+      ? dedupeUnionType(
+          `${lockedJson}${response.types.success.some(isBodylessResponse) ? ' | void' : ''}`,
+        )
+      : response.definition.success || 'unknown',
+    rawResponseType: getRawResponseType(
+      response,
+      accept?.responseTypes ?? lockedTypes,
+      context.output.override.useBrandedTypes,
+    ),
+  };
 };
 
 const ANGULAR_HTTP_CLIENT_REQUIRED =
@@ -263,7 +298,7 @@ export const generateAngularHttpRequestFunction = (
     });
 
     // A mutator for another `httpClient` takes its options second.
-    const { parameters, callArguments } = isAngular
+    const { parameters, callArguments, hasRequiredParameter } = isAngular
       ? getAngularMutatorArguments({
           mutator,
           override,
@@ -273,6 +308,7 @@ export const generateAngularHttpRequestFunction = (
             isAngular,
           }),
           isRequired: !!context.output.optionsParamRequired,
+          reservedSchemaNames: context.reservedSchemaNames,
         })
       : {
           parameters:
@@ -285,12 +321,21 @@ export const generateAngularHttpRequestFunction = (
                 mutator.hasSecondArg,
               )
             : '',
+          hasRequiredParameter: false,
         };
 
-    const propsImplementation = toObjectString(props, 'implementation');
+    const propsImplementation = toObjectString(
+      hasRequiredParameter
+        ? widenOptionalPropsToUndefined(props, 'implementation')
+        : props,
+      'implementation',
+    );
+    const signal = hasSignalParam ? 'querySignal' : 'signal';
+    const abortCheck =
+      isAngular && hasSignal ? getAbortCheck(signal, context) : '';
 
     return `${override.query.shouldExportHttpClient ? 'export ' : ''}const ${operationName} = (\n    ${propsImplementation}\n ${parameters} ${getSignalDefinition({ hasSignal, hasSignalParam })}) => {
-      ${bodyForm}${paramsEncoding ? `\n      ${paramsEncoding}` : ''}
+      ${abortCheck}${bodyForm}${paramsEncoding ? `\n      ${paramsEncoding}` : ''}
       return ${mutator.name}<${response.definition.success || 'unknown'}>(
       ${mutatorConfig},
       ${callArguments})${deserializers[0]?.helper ? `.then(${deserializers[0].helper.name})` : ''};
@@ -308,10 +353,19 @@ export const generateAngularHttpRequestFunction = (
     /,\s*$/,
     '',
   );
+  const accept = getResponseAccept(verbOptions, context);
+  // A declared `Accept` header parameter cannot replace this value, because
+  // `responseType` reads the response as that media type.
+  const onlyAccept = accept ? undefined : getOnlyAccept(verbOptions, context);
+  // `HttpClient` returns a text or blob body unparsed, so it has no schema to
+  // go through.
+  const { responseType, rawResponseType } = getAngularResponseType(
+    verbOptions,
+    context,
+  );
   const errorAlias = resolveErrorSchemaAlias(context);
   const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   // Detect if Zod runtime validation should be applied
-  const responseType = response.definition.success || 'unknown';
   const isZodOutput = getSchemaLibrary(context.output) !== undefined;
   // An inline array response (`Item[]`) is validated through its element
   // schema, since the exact-name check never matches it (#3718, #4106).
@@ -320,14 +374,6 @@ export const generateAngularHttpRequestFunction = (
     responseType,
     toValueRef,
     context.output,
-  );
-  const accept = getResponseAccept(verbOptions, context);
-  // `HttpClient` returns a text or blob body unparsed, so it has no schema to
-  // go through.
-  const rawResponseType = getRawResponseType(
-    response,
-    accept,
-    context.output.override.useBrandedTypes,
   );
   const shouldValidateResponse =
     !rawResponseType &&
@@ -358,6 +404,8 @@ export const generateAngularHttpRequestFunction = (
     lockedRequestOptions: override.lockedRequestOptions,
     takesStaticBody:
       (verb === Verbs.DELETE || verb === Verbs.QUERY) && !body.definition,
+    // The request sets its own `Accept` after every other header.
+    takesAccept: !accept && !onlyAccept,
   });
 
   // Build URL with query params - use httpParams to avoid shadowing the 'params' variable
@@ -380,8 +428,11 @@ export const generateAngularHttpRequestFunction = (
   // operation, those over the static ones, and the filter and the serializer
   // get them all. That client ignores the static params of an operation with
   // several response media types.
+  const { httpClientOptions, paramsToObject } = getAngularRequestOptionNames(
+    context.reservedSchemaNames,
+  );
   const mergedParams = isRequestOptions
-    ? `{ ${configured.staticParams && !accept ? `...${configured.staticParams}, ` : ''}...${operationParams}, ...paramsToObject(options?.params) }`
+    ? `{ ${configured.staticParams && !accept ? `...${configured.staticParams}, ` : ''}...${operationParams}, ...${paramsToObject}(options?.params) }`
     : undefined;
   // Either hook gets the values as they are. A `paramsFilter` gets all of
   // them. A `paramsSerializer` gets what the filter returns or, without one,
@@ -439,9 +490,6 @@ export const generateAngularHttpRequestFunction = (
           : '...(httpParams ? { params: httpParams } : {})',
     );
   }
-  // A declared `Accept` header parameter cannot replace this value, because
-  // `responseType` reads the response as that media type.
-  const onlyAccept = accept ? undefined : getOnlyAccept(verbOptions, context);
   const acceptValue = accept ? '$accept' : onlyAccept?.value;
   const jsonBody = getIsBodyVerb(verb)
     ? getAngularJsonBody({
@@ -633,7 +681,7 @@ export const generateAngularHttpRequestFunction = (
     ...(isRequestOptions
       ? [
           omitLockedRequestOptions(
-            'HttpClientOptions',
+            httpClientOptions,
             override.lockedRequestOptions,
           ),
         ]
@@ -651,15 +699,12 @@ export const generateAngularHttpRequestFunction = (
   return `${override.query.shouldExportHttpClient ? 'export ' : ''}const ${operationName} = (
     http: HttpClient${additionalParams ? `,\n    ${additionalParams}` : ''}
   ): ${getGlobalTypeNames(context).promise}<${dataType}> => {
-    ${bodyForm}
+    ${hasSignal ? getAbortCheck('options?.signal', context) : ''}${bodyForm}
     ${urlConstruction}
     ${acceptDeclarations}${responseDeclaration}const request$ = ${httpCall};
 ${
   hasSignal
     ? `    if (options?.signal) {
-      if (options.signal.aborted) {
-        return ${getGlobalTypeNames(context).promise}.reject(options.signal.reason);
-      }
       return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
     }
 `
@@ -668,6 +713,16 @@ ${
   }
 ${accept ? `\n${getAcceptTypeDefinition(accept)}\n` : ''}${dateHelpersImplementation}`;
 };
+
+/**
+ * Rejects before the request function runs code of the user, such as a
+ * `paramsFilter` or a mutator, for a query that is cancelled already.
+ */
+const getAbortCheck = (signal: string, context: GeneratorOptions['context']) =>
+  `if (${signal}?.aborted) {
+      return ${getGlobalTypeNames(context).promise}.reject(${signal.replace('?', '')}.reason);
+    }
+    `;
 
 /**
  * The query params without `undefined` and `null` values. A required nullable

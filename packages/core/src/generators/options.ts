@@ -2037,8 +2037,6 @@ export function generateMutatorRequestOptions(
   lockedRequestOptions?: Record<string, unknown>,
   /** The `headers` expression of the mutator config, see `getMutatorConfigHeaders`. */
   configHeaders = '',
-  /** The caller's headers as a plain object. */
-  callerHeaders = 'options?.headers',
 ) {
   const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
   const { headers: lockedHeaders, rest: lockedRest } = lockedSplit;
@@ -2073,7 +2071,7 @@ export function generateMutatorRequestOptions(
   const headerSources = [
     ...(configHeaders ? [`...${configHeaders}`] : []),
     ...(staticHeaders === undefined ? [] : [`...${stringify(staticHeaders)}`]),
-    `...${callerHeaders}`,
+    '...options?.headers',
   ];
   const lockedMembers = `${generateLockedRequestOptions(lockedRequestOptions)}${
     lockedHeaders === undefined

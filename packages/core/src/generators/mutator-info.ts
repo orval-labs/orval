@@ -10,6 +10,7 @@ import {
   type ParamPattern,
   parseSync,
   type Program,
+  type TSType,
   Visitor,
 } from 'oxc-parser';
 
@@ -378,28 +379,133 @@ function unwrapExpression(expression: Expression): Expression {
   return current;
 }
 
-function countParams(params: ParamPattern[]): number {
+function withoutThis(params: ParamPattern[]): ParamPattern[] {
   const first = params.at(0);
-  if (first?.type === 'Identifier' && first.name === 'this') {
-    return params.length - 1;
-  }
-  return params.length;
+  return first?.type === 'Identifier' && first.name === 'this'
+    ? params.slice(1)
+    : params;
 }
 
-/** Drops the claim that a second argument is a type error. */
+function countParams(params: ParamPattern[]): number {
+  return withoutThis(params).length;
+}
+
+/** Keeps only the arity, for a function that callers see with another type. */
 function withUnknownSignature(
   info: GeneratorMutatorParsingInfo | undefined,
 ): GeneratorMutatorParsingInfo | undefined {
   if (!info) return undefined;
-  const { rejectsSecondArg: _, ...rest } = info;
+  const {
+    rejectsSecondArg: _rejectsSecondArg,
+    hasOptionalSecondArg: _hasOptionalSecondArg,
+    requiresThirdArg: _requiresThirdArg,
+    thirdArgHeadersType: _thirdArgHeadersType,
+    ...rest
+  } = info;
   return rest;
+}
+
+const getUnionMembers = (type: TSType): TSType[] =>
+  type.type === 'TSUnionType' ? type.types.flatMap(getUnionMembers) : [type];
+
+const acceptsUndefined = (type: TSType): boolean =>
+  getUnionMembers(type).some(
+    ({ type: kind }) =>
+      kind === 'TSUndefinedKeyword' ||
+      kind === 'TSVoidKeyword' ||
+      kind === 'TSAnyKeyword' ||
+      kind === 'TSUnknownKeyword',
+  );
+
+/** The name of a type reference, next to `undefined` and `null` at most. */
+function getTypeName(type: TSType | undefined): string | undefined {
+  const [only, ...others] = type
+    ? getUnionMembers(type).filter(
+        ({ type: kind }) =>
+          kind !== 'TSUndefinedKeyword' && kind !== 'TSNullKeyword',
+      )
+    : [];
+  // oxlint-disable-next-line typescript/no-unnecessary-condition
+  return only?.type === 'TSTypeReference' &&
+    others.length === 0 &&
+    only.typeName.type === 'Identifier'
+    ? only.typeName.name
+    : undefined;
+}
+
+/** The type of a member of a type literal, or of a type that the file declares. */
+function getMemberType(
+  ast: Program,
+  type: TSType,
+  member: string,
+): TSType | undefined {
+  const typeName = getTypeName(type);
+  const declarations = typeName
+    ? ast.body.flatMap((statement) => {
+        const declaration =
+          statement.type === 'ExportNamedDeclaration'
+            ? statement.declaration
+            : statement;
+        if (
+          declaration?.type === 'TSInterfaceDeclaration' &&
+          declaration.id.name === typeName
+        ) {
+          return declaration.body.body;
+        }
+        return declaration?.type === 'TSTypeAliasDeclaration' &&
+          declaration.id.name === typeName &&
+          declaration.typeAnnotation.type === 'TSTypeLiteral'
+          ? declaration.typeAnnotation.members
+          : [];
+      })
+    : getUnionMembers(type).flatMap((part) =>
+        part.type === 'TSTypeLiteral' ? part.members : [],
+      );
+  for (const declaration of declarations) {
+    if (
+      declaration.type === 'TSPropertySignature' &&
+      declaration.key.type === 'Identifier' &&
+      declaration.key.name === member
+    ) {
+      return declaration.typeAnnotation?.typeAnnotation;
+    }
+  }
+}
+
+/** What the second and the third parameter declare, see the result type. */
+function inspectOptionalArgs(
+  ast: Program,
+  params: ParamPattern[],
+): Omit<GeneratorMutatorParsingInfo, 'numberOfParams'> {
+  const [, second, third] = withoutThis(params) as (ParamPattern | undefined)[];
+  const isOptional = (param: ParamPattern) =>
+    param.type === 'AssignmentPattern' ||
+    param.type === 'RestElement' ||
+    ('optional' in param && !!param.optional);
+
+  const thirdPattern = third?.type === 'AssignmentPattern' ? third.left : third;
+  const thirdType =
+    thirdPattern &&
+    thirdPattern.type !== 'RestElement' &&
+    'typeAnnotation' in thirdPattern
+      ? thirdPattern.typeAnnotation?.typeAnnotation
+      : undefined;
+  const headersType =
+    thirdType && getTypeName(getMemberType(ast, thirdType, 'headers'));
+  return {
+    ...(second && isOptional(second) ? { hasOptionalSecondArg: true } : {}),
+    ...(third && !isOptional(third) && thirdType && !acceptsUndefined(thirdType)
+      ? { requiresThirdArg: true }
+      : {}),
+    ...(headersType ? { thirdArgHeadersType: headersType } : {}),
+  };
 }
 
 function inspectFunctionDeclaration(
   ast: Program,
   fn: FunctionNode,
 ): GeneratorMutatorParsingInfo | undefined {
-  const info = inspectFunctionLike(fn);
+  const info = inspectFunctionLike(ast, fn);
   // The overloads of a default export can have another name than `fn`, or none.
   const isDefault = ast.body.some(
     (statement) =>
@@ -423,9 +529,10 @@ function inspectFunctionDeclaration(
 }
 
 function inspectFunctionLike(
+  ast: Program,
   fn: FunctionNode | ArrowFunctionExpression,
 ): GeneratorMutatorParsingInfo {
-  const info = inspectArity(fn);
+  const info = { ...inspectArity(fn), ...inspectOptionalArgs(ast, fn.params) };
   return info.numberOfParams === 1 && fn.params.at(-1)?.type !== 'RestElement'
     ? { ...info, rejectsSecondArg: true }
     : info;
@@ -510,7 +617,7 @@ function inspectExpression(
     unwrapped.type === 'ArrowFunctionExpression' ||
     unwrapped.type === 'FunctionExpression'
   ) {
-    return inspectFunctionLike(unwrapped);
+    return inspectFunctionLike(ast, unwrapped);
   }
 
   return undefined;

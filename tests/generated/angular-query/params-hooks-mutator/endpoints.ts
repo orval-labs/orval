@@ -26,6 +26,10 @@ export const search = (
   http?: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClient<SearchResult>(
     {
       url: `/api/search`,

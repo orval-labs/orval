@@ -5,15 +5,21 @@ import {
 } from '@orval/angular';
 import {
   type ClientHeaderBuilder,
-  generateMutatorRequestOptions,
+  type ContextSpec,
   type GeneratorMutator,
   type GeneratorVerbOptions,
+  getUniqueName,
   isObject,
+  type NormalizedOutputOptions,
   omitLockedRequestOptions,
+  OutputHttpClient,
+  qualifyTemplate,
   stringify,
   stripComments,
+  warnOncePerOutput,
 } from '@orval/core';
 
+import { getIgnoredAccepts } from './accept';
 import type {
   MutationOptionsStatementContext,
   MutationRequestArgumentsContext,
@@ -22,41 +28,128 @@ import type {
 } from './framework-adapter';
 import { renderMutationOptionsStatement } from './utils';
 
-/**
- * The per-call request options of an `angular-query` hook. The hooks read them
- * from `option` into `variable` and pass that to the request function.
- */
+/** The names of the spec and the config that generated names must not repeat. */
+type ReservedNames = ReadonlySet<string> | undefined;
+
+/** The file-level names of the types and helpers that this module declares. */
+export const getAngularRequestOptionNames = (
+  reservedNames: ReservedNames = new Set(),
+) => ({
+  httpClientOptions: getUniqueName('HttpClientOptions', reservedNames),
+  thirdParameter: getUniqueName('ThirdParameter', reservedNames),
+  paramsToObject: getUniqueName('paramsToObject', reservedNames),
+  mergeHeaders: getUniqueName('mergeHeaders', reservedNames),
+});
+
+/** The per-call request options of an `angular-query` hook. */
 interface AngularRequestOption {
+  /** The member of the hook's `options`. */
   option: string;
-  variable: string;
   type: string;
+  isRequired: boolean;
 }
 
 const getAngularRequestOption = (
   mutator: GeneratorMutator | undefined,
+  reservedNames?: ReservedNames,
 ): AngularRequestOption | undefined => {
+  const names = getAngularRequestOptionNames(reservedNames);
   if (mutator) {
     // The second argument of an Angular mutator is the `HttpClient`.
     return mutator.hasThirdArg
       ? {
           option: 'request',
-          variable: 'requestOptions',
-          type: `ThirdParameter<typeof ${mutator.name}>`,
+          type: `${names.thirdParameter}<typeof ${mutator.name}>`,
+          isRequired: !!mutator.requiresThirdArg,
         }
       : undefined;
   }
-  return { option: 'http', variable: 'httpOptions', type: 'HttpClientOptions' };
+  return { option: 'http', type: names.httpClientOptions, isRequired: false };
 };
+
+/**
+ * The variable into which a hook reads the request options, next to the
+ * parameters of the operation.
+ */
+const getAngularRequestVariable = (
+  { option }: AngularRequestOption,
+  propNames: readonly string[] = [],
+) => getUniqueName(`${option}Options`, new Set(propNames));
+
+/** Whether a hook needs its `options`, because they hold a required member. */
+export const requiresAngularRequestOptions = (
+  mutator: GeneratorMutator | undefined,
+  isRequestOptions: boolean,
+): boolean =>
+  isRequestOptions && !!getAngularRequestOption(mutator)?.isRequired;
 
 /** The member that an `angular-query` hook adds to its `options` type. */
 export const getAngularRequestType = (
   mutator: GeneratorMutator | undefined,
   lockedRequestOptions: Record<string, unknown> | undefined,
+  reservedNames?: ReservedNames,
 ): string => {
-  const request = getAngularRequestOption(mutator);
+  const request = getAngularRequestOption(mutator, reservedNames);
   return request
-    ? `${request.option}?: ${omitLockedRequestOptions(request.type, lockedRequestOptions)}`
+    ? `${request.option}${request.isRequired ? '' : '?'}: ${omitLockedRequestOptions(request.type, lockedRequestOptions)}`
     : '';
+};
+
+const NO_THIRD_ARGUMENT =
+  'has no effect on an angular-query mutator without a third argument. Ignoring.';
+
+/**
+ * Checks the request options of each operation against its mutator and its
+ * responses, once the mutators are known.
+ */
+export const resolveAngularRequestOptions = (
+  verbOptions: GeneratorVerbOptions[],
+  output: NormalizedOutputOptions,
+  context: ContextSpec,
+): void => {
+  if (output.httpClient !== OutputHttpClient.ANGULAR) return;
+  const ignoredAccepts = new Map<string, string[]>();
+
+  for (const verbOption of verbOptions) {
+    const { mutator, operationName, override } = verbOption;
+    const { requestOptions, lockedRequestOptions } = override;
+
+    if (mutator?.requiresThirdArg && requestOptions === false) {
+      throw new Error(
+        `${operationName}: the mutator ${mutator.name} from '${mutator.path}' requires a third argument, but \`override.requestOptions\` is \`false\`, so the hooks have no \`request\` option to pass. Allow request options, or make the third parameter optional.`,
+      );
+    }
+    if (mutator && !mutator.hasThirdArg) {
+      if (isObject(requestOptions) && Object.keys(requestOptions).length > 0) {
+        warnOncePerOutput(
+          output,
+          `\`override.requestOptions\` ${NO_THIRD_ARGUMENT}`,
+        );
+      }
+      if (lockedRequestOptions) {
+        warnOncePerOutput(
+          output,
+          `\`override.lockedRequestOptions\` ${NO_THIRD_ARGUMENT}`,
+        );
+        delete override.lockedRequestOptions;
+      }
+    }
+
+    for (const { option, value } of getIgnoredAccepts(verbOption, context)) {
+      const source = `\`override.${option}\` sets the \`Accept\` header to '${value}'`;
+      ignoredAccepts.set(source, [
+        ...(ignoredAccepts.get(source) ?? []),
+        operationName,
+      ]);
+    }
+  }
+
+  for (const [source, operationNames] of ignoredAccepts) {
+    warnOncePerOutput(
+      output,
+      `${source}, which is not a media type that these operations can ask for: ${operationNames.join(', ')}. Ignoring it for them.`,
+    );
+  }
 };
 
 // `HttpContext` is a class instance, which a config cannot hold. The generated
@@ -84,10 +177,13 @@ export const getAngularConfiguredOptions = ({
   requestOptions,
   lockedRequestOptions,
   takesStaticBody,
+  takesAccept,
 }: {
   requestOptions: boolean | object | undefined;
   lockedRequestOptions: Record<string, unknown> | undefined;
   takesStaticBody: boolean;
+  /** Whether the configured headers can hold an `Accept` header. */
+  takesAccept: boolean;
 }) => {
   const { headers: lockedHeaders, ...locked } = lockedRequestOptions ?? {};
   const { headers, params, ...options } = Object.fromEntries(
@@ -99,17 +195,23 @@ export const getAngularConfiguredOptions = ({
     ),
   );
 
+  const withoutAccept = (value: unknown) => {
+    if (!isObject(value)) return;
+    const entries = Object.entries(value).filter(
+      ([name]) => takesAccept || name.toLowerCase() !== 'accept',
+    );
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+  };
+
   return {
     /** Members that go before the caller's options. */
     staticMembers: toMembers(options),
-    staticHeaders: stringify(headers),
+    staticHeaders: stringify(withoutAccept(headers)),
     staticParams: stringify(params),
     /** Members that go after the caller's options. */
     lockedMembers: toMembers(locked),
     /** Calls on the `HttpHeaders` that replace a header in any case. */
-    setLockedHeaders: Object.entries(
-      isObject(lockedHeaders) ? lockedHeaders : {},
-    )
+    setLockedHeaders: Object.entries(withoutAccept(lockedHeaders) ?? {})
       .filter(([, value]) => value !== undefined)
       .map(([name, value]) => `.set(${stringify(name)}, ${stringify(value)})`)
       .join(''),
@@ -120,10 +222,15 @@ export const getAngularConfiguredOptions = ({
 export const getAngularHookOptions = ({
   isRequestOptions,
   mutator,
+  propNames,
 }: QueryHookOptionsContext): string => {
   if (!isRequestOptions) return '';
   const request = getAngularRequestOption(mutator);
-  return `const {query: queryOptions${request ? `, ${request.option}: ${request.variable}` : ''}} = options ?? {};`;
+  return `const {query: queryOptions${
+    request
+      ? `, ${request.option}: ${getAngularRequestVariable(request, propNames)}`
+      : ''
+  }} = options${request?.isRequired ? '' : ' ?? {}'};`;
 };
 
 /** Reads the mutation and the request options at the top of a mutation factory. */
@@ -131,13 +238,18 @@ export const getAngularMutationOptionsStatement = ({
   isRequestOptions,
   mutationKeyFnName,
   mutator,
+  propNames,
 }: MutationOptionsStatementContext): string => {
   if (!isRequestOptions) return '';
   const request = getAngularRequestOption(mutator);
   return renderMutationOptionsStatement(
     mutationKeyFnName,
-    request ? `, ${request.option}: ${request.variable}` : '',
-    request ? `, ${request.option}: undefined` : '',
+    request
+      ? `, ${request.option}: ${getAngularRequestVariable(request, propNames)}`
+      : '',
+    // Required options always reach the first branch.
+    request && !request.isRequired ? `, ${request.option}: undefined` : '',
+    request?.isRequired,
   );
 };
 
@@ -149,16 +261,18 @@ export const getAngularQueryRequestArguments = ({
   hasSignal,
   hasSignalParam = false,
   acceptExpression,
+  propNames,
 }: QueryRequestArgumentsContext): string => {
   const signalName = hasSignalParam ? 'querySignal' : 'signal';
   const request = isRequestOptions
     ? getAngularRequestOption(mutator)
     : undefined;
+  const variable = request && getAngularRequestVariable(request, propNames);
 
   if (mutator) {
     return [
       ...(mutator.hasSecondArg ? ['http'] : []),
-      ...(request ? [request.variable] : []),
+      ...(variable ? [variable] : []),
       ...(hasSignal ? [signalName] : []),
     ].join(', ');
   }
@@ -175,8 +289,8 @@ export const getAngularQueryRequestArguments = ({
       : []),
     ...(acceptExpression ? [`accept: ${acceptExpression}`] : []),
   ];
-  if (members.length === 0) return request?.variable ?? '';
-  return `{ ${[...(request ? [`...${request.variable}`] : []), ...members].join(', ')} }`;
+  if (members.length === 0) return variable ?? '';
+  return `{ ${[...(variable ? [`...${variable}`] : []), ...members].join(', ')} }`;
 };
 
 /** The last arguments with which `mutationFn` calls the request function. */
@@ -184,32 +298,66 @@ export const getAngularMutationRequestArguments = ({
   isRequestOptions,
   mutator,
   hasAccept,
+  propNames,
 }: MutationRequestArgumentsContext): string => {
   const request = isRequestOptions
     ? getAngularRequestOption(mutator)
     : undefined;
+  const variable = request && getAngularRequestVariable(request, propNames);
   return [
     ...(mutator?.hasSecondArg ? ['http'] : []),
-    ...(request
-      ? [
-          hasAccept
-            ? `{ ...${request.variable}, accept: options?.accept }`
-            : request.variable,
-        ]
+    ...(variable
+      ? [hasAccept ? `{ ...${variable}, accept: options?.accept }` : variable]
       : []),
   ].join(', ');
 };
 
 /**
- * The parameters after those of the operation in the request function of a
- * mutator, and the arguments after the config in the call of that mutator.
+ * The third argument with which the request function calls the mutator: the
+ * static options, those of the call and the locked ones.
  */
-export const getAngularMutatorArguments = ({
+const getMutatorOptionsExpression = ({
   mutator,
   override: { requestOptions, lockedRequestOptions },
   configHeaders,
-  isRequired,
-}: {
+  reservedSchemaNames,
+}: AngularMutatorArgumentsContext): string => {
+  const { headers: lockedHeaders, ...locked } = lockedRequestOptions ?? {};
+  const { headers: staticHeaders, ...statics } = Object.fromEntries(
+    Object.entries(isObject(requestOptions) ? requestOptions : {}).filter(
+      ([key]) => !(key in locked),
+    ),
+  );
+  // A parameter typed as `HttpHeaders` takes no plain object.
+  const takesHttpHeaders = mutator.thirdArgHeadersType === 'HttpHeaders';
+  const staticHeadersObject = stringify(staticHeaders);
+
+  const members = [
+    ...toMembers(statics),
+    ...(staticHeadersObject && !isObject(lockedHeaders)
+      ? [
+          `headers: ${takesHttpHeaders ? `new HttpHeaders(${staticHeadersObject})` : staticHeadersObject}`,
+        ]
+      : []),
+    '...options',
+    ...toMembers(locked),
+  ];
+  if (isObject(lockedHeaders)) {
+    // The mutator typically spreads its third argument over the config, which
+    // would lose the headers of the config.
+    const defaults = [
+      ...(configHeaders ? [`...${configHeaders}`] : []),
+      ...(staticHeadersObject ? [`...${staticHeadersObject}`] : []),
+    ].join(', ');
+    const { mergeHeaders } = getAngularRequestOptionNames(reservedSchemaNames);
+    members.push(
+      `headers: ${mergeHeaders}(options?.headers${takesHttpHeaders ? ' ?? new HttpHeaders()' : ''}, {${defaults}}, ${stringify(lockedHeaders)})`,
+    );
+  }
+  return members.length === 1 ? 'options' : `{ ${members.join(', ')} }`;
+};
+
+interface AngularMutatorArgumentsContext {
   mutator: GeneratorMutator;
   override: Pick<
     GeneratorVerbOptions['override'],
@@ -217,47 +365,94 @@ export const getAngularMutatorArguments = ({
   >;
   /** See `getMutatorConfigHeaders`. */
   configHeaders: string;
-  /** `output.optionsParamRequired` */
-  isRequired: boolean;
-}): { parameters: string; callArguments: string } => {
-  const optional = isRequired ? '' : '?';
+  reservedSchemaNames?: ReadonlySet<string>;
+}
+
+/**
+ * The parameters after those of the operation in the request function of a
+ * mutator, and the arguments after the config in the call of that mutator.
+ */
+export const getAngularMutatorArguments = (
+  context: AngularMutatorArgumentsContext & {
+    /** `output.optionsParamRequired` */
+    isRequired: boolean;
+  },
+): {
+  parameters: string;
+  callArguments: string;
+  /** Whether one of the parameters is required. */
+  hasRequiredParameter: boolean;
+} => {
+  const {
+    mutator,
+    override: { requestOptions, lockedRequestOptions },
+    reservedSchemaNames,
+  } = context;
   const request =
-    requestOptions === false ? undefined : getAngularRequestOption(mutator);
+    requestOptions === false
+      ? undefined
+      : getAngularRequestOption(mutator, reservedSchemaNames);
+  const isRequestRequired = context.isRequired || !!request?.isRequired;
+  // A required parameter cannot follow an optional one.
+  const isHttpRequired =
+    mutator.hasSecondArg &&
+    (isRequestRequired || !mutator.hasOptionalSecondArg);
   return {
     parameters: [
       ...(mutator.hasSecondArg
-        ? [`http${optional}: SecondParameter<typeof ${mutator.name}>, `]
+        ? [
+            `http${isHttpRequired ? '' : '?'}: SecondParameter<typeof ${mutator.name}>, `,
+          ]
         : []),
       ...(request
         ? [
-            `options${optional}: ${omitLockedRequestOptions(request.type, lockedRequestOptions, isRequired)}, `,
+            `options${isRequestRequired ? '' : '?'}: ${omitLockedRequestOptions(request.type, lockedRequestOptions, isRequestRequired && !request.isRequired)}, `,
           ]
         : []),
     ].join(''),
     callArguments: [
       ...(mutator.hasSecondArg ? ['http'] : []),
-      ...(request
-        ? [
-            generateMutatorRequestOptions(
-              requestOptions,
-              true,
-              lockedRequestOptions,
-              configHeaders,
-              'headersToObject(options?.headers)',
-            ),
-          ]
-        : []),
+      ...(request ? [getMutatorOptionsExpression(context)] : []),
     ].join(', '),
+    hasRequiredParameter: isHttpRequired || (!!request && isRequestRequired),
   };
 };
 
-// A mutator can take the headers as an `HttpHeaders`, which a spread would lose.
-const HEADERS_TO_OBJECT_TEMPLATE = `function headersToObject<T>(headers: T): T {
-  return headers instanceof HttpHeaders
-    ? (Object.fromEntries(
-        headers.keys().map((name) => [name, headers.getAll(name)]),
-      ) as T)
-    : headers;
+// Merges into what the caller passes: an `HttpHeaders` stays one. `defaults` are
+// the headers of the operation and the static ones.
+const getMergeHeadersTemplate = (
+  name: string,
+) => `function ${name}<T, D extends object, L extends Record<string, string | string[]>>(
+  headers: T,
+  defaults: D,
+  locked: L,
+): T extends HttpHeaders ? HttpHeaders : T extends object ? T & D & L : D & L;
+function ${name}(
+  headers: unknown,
+  defaults: object,
+  locked: Record<string, string | string[]>,
+): unknown {
+  if (headers instanceof HttpHeaders) {
+    let merged: HttpHeaders = headers;
+    for (const [name, value] of Object.entries(defaults)) {
+      if (value != null && !merged.has(name)) {
+        merged = merged.set(name, Array.isArray(value) ? value.map(String) : String(value));
+      }
+    }
+    for (const [name, value] of Object.entries(locked)) {
+      merged = merged.set(name, value);
+    }
+    return merged;
+  }
+  const lockedNames = Object.keys(locked).map((name) => name.toLowerCase());
+  return {
+    ...Object.fromEntries(
+      Object.entries({ ...defaults, ...(headers as object | undefined) }).filter(
+        ([name]) => !lockedNames.includes(name.toLowerCase()),
+      ),
+    ),
+    ...locked,
+  };
 }`;
 
 /** The file-level types and helpers that the generated request options use. */
@@ -265,13 +460,31 @@ export const getAngularRequestOptionsHeader = (
   params: Parameters<ClientHeaderBuilder>[0],
 ): string => {
   const code = stripComments(params.clientImplementation);
+  const names = getAngularRequestOptionNames(
+    Object.values(params.verbOptions).at(0)?.reservedSchemaNames,
+  );
   return [
-    ...(/\bHttpClientOptions\b/.test(code)
-      ? [getHttpClientOptionsTemplate(params.output.packageJson, params)]
+    ...(new RegExp(String.raw`\b${names.httpClientOptions}\b`).test(code)
+      ? [
+          getHttpClientOptionsTemplate(params.output.packageJson, params, {
+            isExact: true,
+          }).replace(/\bHttpClientOptions\b/, names.httpClientOptions),
+        ]
       : []),
-    ...(code.includes('ThirdParameter<') ? [THIRD_PARAMETER_TEMPLATE] : []),
-    ...(code.includes('paramsToObject(') ? [getParamsToObjectTemplate()] : []),
-    ...(code.includes('headersToObject(') ? [HEADERS_TO_OBJECT_TEMPLATE] : []),
+    ...(code.includes(`${names.thirdParameter}<`)
+      ? [
+          THIRD_PARAMETER_TEMPLATE.replace(
+            'ThirdParameter',
+            names.thirdParameter,
+          ),
+        ]
+      : []),
+    ...(code.includes(`${names.paramsToObject}(`)
+      ? [getParamsToObjectTemplate(names.paramsToObject)]
+      : []),
+    ...(code.includes(`${names.mergeHeaders}(`)
+      ? [qualifyTemplate(getMergeHeadersTemplate(names.mergeHeaders), params)]
+      : []),
   ]
     .map((template) => `${template}\n\n`)
     .join('');

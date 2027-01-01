@@ -115,14 +115,15 @@ export const listItems = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemOutput[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
   const request$ = http
     .get<ItemOutput[]>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(zod.array(Item), data)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -208,14 +209,15 @@ export const createItem = (
   newItem: NewItem,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
   const request$ = http
     .post<ItemOutput>(url, newItem, options)
     .pipe(map((data) => orvalParseStandardSchema(Item, data)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -312,14 +314,15 @@ export const getItem = (
   http: HttpClient,
   options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/item`;
   const request$ = http
     .get<ItemOutput>(url, options)
     .pipe(map((data) => orvalParseStandardSchema(Item, data)));
   if (options?.signal) {
-    if (options.signal.aborted) {
-      return Promise.reject(options.signal.reason);
-    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );

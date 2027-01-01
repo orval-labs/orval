@@ -230,6 +230,8 @@ describe('angular-query per-call HttpClient options (#4920)', () => {
     const angular21 = await generate({}, {}, { angular: '21.2.0' });
     expect(angular21.header).toContain('interface HttpClientOptions {');
     expect(angular21.header).toContain('readonly withCredentials?: boolean;');
+    expect(angular21.header).toContain('ReadonlyArray<string | number');
+    expect(angular21.header).not.toContain('reportUploadProgress');
     expect(angular21.header).not.toContain('HttpClientCommonOptions');
     expect(angular21.header).not.toMatch(/readonly (signal|observe)/);
   });
@@ -404,7 +406,7 @@ describe('angular-query mutators (#4920)', () => {
     });
 
     expect(implementation).toContain(
-      'const listItems = (http?: SecondParameter<typeof customClient>, signal?: AbortSignal) => {',
+      'const listItems = (http: SecondParameter<typeof customClient>, signal?: AbortSignal) => {',
     );
     expect(implementation).toContain("method: 'GET', signal }, http);");
     expect(implementation).toContain('const {query: queryOptions} = options');
@@ -418,7 +420,7 @@ describe('angular-query mutators (#4920)', () => {
     const { implementation, header } = await generate(threeArguments);
 
     expect(implementation).toContain(
-      'const listItems = (http?: SecondParameter<typeof customClient>, options?: ThirdParameter<typeof customClient>, signal?: AbortSignal) => {',
+      'const listItems = (http: SecondParameter<typeof customClient>, options?: ThirdParameter<typeof customClient>, signal?: AbortSignal) => {',
     );
     expect(implementation).toContain(
       "method: 'GET', signal }, http, options);",
@@ -463,7 +465,7 @@ describe('angular-query mutators (#4920)', () => {
     expect(implementation).toContain(`options?: ${type}, signal?`);
     expect(implementation).toContain(`request?: ${type}}`);
     expect(implementation).toContain(
-      "http, { timeout: 5000, ...options, tenant: 'locked', });",
+      "http, { timeout: 5000, ...options, tenant: 'locked' });",
     );
   });
 
@@ -473,9 +475,10 @@ describe('angular-query mutators (#4920)', () => {
       { lockedRequestOptions: { headers: { 'X-Tenant': 'locked' } } },
     );
 
-    expect(implementation).toContain('...headersToObject(options?.headers)}');
-    expect(implementation).toContain("...{ 'X-Tenant': 'locked', }}");
-    expect(header).toContain('function headersToObject<');
+    expect(implementation).toContain(
+      '{ ...options, headers: mergeHeaders(options?.headers,',
+    );
+    expect(header).toContain('function mergeHeaders<');
   });
 
   it('passes the HttpClient to a mutator with requestOptions: false', async () => {
@@ -484,7 +487,7 @@ describe('angular-query mutators (#4920)', () => {
     });
 
     expect(implementation).toContain(
-      'const listItems = (http?: SecondParameter<typeof customClient>, signal?: AbortSignal) => {',
+      'const listItems = (http: SecondParameter<typeof customClient>, signal?: AbortSignal) => {',
     );
     expect(implementation).toContain("method: 'GET', signal }, http);");
     expect(implementation).toContain('listItems(http, signal);');
@@ -505,7 +508,7 @@ describe('angular-query cancellation (#4920)', () => {
     async (override) => {
       const { implementation } = await generate({}, override);
       expect(implementation).toContain(
-        'if (options?.signal) { if (options.signal.aborted) { return Promise.reject(options.signal.reason); } return lastValueFrom(',
+        '=> { if (options?.signal?.aborted) { return Promise.reject(options.signal.reason); }',
       );
     },
   );
