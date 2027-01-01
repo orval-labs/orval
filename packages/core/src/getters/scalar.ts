@@ -80,6 +80,27 @@ export const isDateFormatType = (
   isDateFormat(format) && resolveFormatType(format, override)?.type === 'Date';
 
 /**
+ * Whether the schema lists its allowed scalar values. Those are typed as their
+ * literals, so nothing in the schema's composition makes them a `Date`.
+ */
+export const hasScalarEnum = (schema: OpenApiNonBooleanSchemaObject) =>
+  !!schema.enum?.every((value) => value === null || typeof value !== 'object');
+
+/**
+ * Whether the schema itself is typed as a built-in `Date`: it has a format of
+ * {@link isDateFormatType}, and no `enum` or `const` that keeps its literal
+ * type.
+ */
+export const isDateModelSchema = (
+  schema: OpenApiSchemaObject,
+  override: NormalizedOverrideOutput,
+) =>
+  !isBooleanJsonSchema(schema) &&
+  !schema.enum &&
+  schema.const === undefined &&
+  isDateFormatType(schema.format, override);
+
+/**
  * Whether the `formatType` entry keeps the wire `string` type without a custom
  * type import (e.g. `date: { type: 'string' }` to opt out of `useDates`).
  */
@@ -293,7 +314,7 @@ export const hasNonLiteralModelFormat = (
     findSchemaFormat(schema, context, (member) =>
       ((member.type === 'string' ||
         (Array.isArray(member.type) && member.type.includes('string'))) &&
-        isDateFormatType(member.format, override)) ||
+        isDateModelSchema(member, override)) ||
       getModelFormatType(member, context) !== undefined
         ? true
         : undefined,
@@ -671,14 +692,13 @@ export function getScalar({
         schemaFormat,
         context.output.override,
       );
-      // `useDates` types a date enum as `Date` too; a custom type keeps the
-      // enum's literals.
+      // An enum keeps its literals, whatever its format maps to.
       if (
         formatResolved &&
         // A Valibot or Effect schema is what converts dates, and only when it
         // validates.
         !getStandardSchemaLibrary(context.output) &&
-        (!isEnum || isDateFormatType(schemaFormat, context.output.override))
+        !isEnum
       ) {
         value = formatResolved.type;
         if (formatResolved.import) formatImports.push(formatResolved.import);

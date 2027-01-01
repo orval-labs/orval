@@ -5,7 +5,7 @@ import {
   getGlobalTypeNames,
   getModelFormatType,
   getFormatTypeError,
-  isDateFormatType,
+  isDateModelSchema,
 } from '../getters/scalar';
 import type {
   ContextSpec,
@@ -598,7 +598,18 @@ function buildWrappedDefault(
         (member.type !== undefined || member.enum !== undefined),
     );
   if (base === undefined || isBooleanJsonSchema(base)) return undefined;
-  return buildDefaultPayload({ ...base, default: value }, context, imports);
+  // The owner's own literals type the value, whatever the member's format.
+  const { constValue } = getExtendedProps(schema);
+  return buildDefaultPayload(
+    {
+      ...base,
+      ...(schema.enum && { enum: schema.enum }),
+      ...(constValue !== undefined && { const: constValue }),
+      default: value,
+    },
+    context,
+    imports,
+  );
 }
 
 function markImpossible(owner: SchemaNode, state: FactoryState): void {
@@ -852,7 +863,7 @@ function fitsValue(
     isBigIntModel(schema, context) ||
     isBlobModel(schema) ||
     getModelFormatType(schema, context) ||
-    isDateFormatType(schema.format, context.output.override)
+    isDateModelSchema(schema, context.output.override)
   ) {
     return false;
   }
@@ -3188,7 +3199,7 @@ function buildDefaultPayload(
   }
   if (
     typeof schema.default === 'string' &&
-    isDateFormatType(schema.format, context.output.override)
+    isDateModelSchema(schema, context.output.override)
   ) {
     // The default is document text, and this builds a single-quoted literal by
     // hand: an unescaped `'` closed it and appended expressions to the
@@ -3245,7 +3256,7 @@ function buildPrimitivePayload(
         imports,
       );
     }
-    return isDateFormatType(schema.format, context.output.override)
+    return isDateModelSchema(schema, context.output.override)
       ? 'new Date(0)'
       : wireValue;
   }

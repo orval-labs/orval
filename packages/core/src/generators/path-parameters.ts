@@ -2,7 +2,8 @@ import {
   callFormatTypeFunction,
   encodeRouteParameters,
   getFormatTypeConfig,
-  isDateFormatType,
+  hasScalarEnum,
+  isDateModelSchema,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
 import type {
@@ -45,13 +46,13 @@ export function getDateFormats(
       seen.add(schema);
     }
 
+    if (hasScalarEnum(schema)) return;
+
     const { format, type } = schema;
     if (
       format &&
-      isDateFormatType(format, override) &&
-      [type].flat().includes('string') &&
-      !schema.enum?.every((value) => value === null) &&
-      schema.const === undefined
+      isDateModelSchema(schema, override) &&
+      [type].flat().includes('string')
     ) {
       formats.add(format);
     }

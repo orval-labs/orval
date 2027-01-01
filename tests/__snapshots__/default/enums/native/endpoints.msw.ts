@@ -41,7 +41,7 @@ export const getGetApiRequiredCatResponseMock = (
         'BROWN',
         'WHITE',
         'GREY',
-      ] as RequiredSiamese['colours']),
+      ] as NonNullable<RequiredSiamese['colours']>),
     })),
     undefined,
   ]),

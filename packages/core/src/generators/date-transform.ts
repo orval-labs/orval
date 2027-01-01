@@ -14,7 +14,7 @@ import {
   isPlainStringFormatType,
   isSchemaParameter,
 } from '../getters';
-import { getGlobalTypeNames } from '../getters/scalar';
+import { getGlobalTypeNames, hasScalarEnum } from '../getters/scalar';
 import { resolveRef } from '../resolvers/ref';
 import {
   getProjectedDiscriminatorMember,
@@ -59,6 +59,7 @@ interface NormalizedSchema {
 const isDateSchema = (schema: OpenApiSchemaObject): boolean =>
   !isBooleanJsonSchema(schema) &&
   schema.const === undefined &&
+  schema.enum === undefined &&
   (schema.format === 'date' || schema.format === 'date-time');
 
 /** A date typed as `Date`: unmapped, or mapped to `Date` by `formatType`. */
@@ -275,7 +276,9 @@ const normalizeSchema = (
     variants &&
     !schema.discriminator &&
     !schema.properties &&
-    !schema.allOf
+    !schema.allOf &&
+    // The enum types the value, so the variant must not stand in for it.
+    !hasScalarEnum(schema)
   ) {
     const nonNullVariants = variants.filter(
       (variant: SchemaOrRef) => !isNullTypeSchema(variant),
@@ -808,6 +811,9 @@ const buildResolvedStatements = ({
   seenStringLeaves: Set<string>;
 }): BuildResult => {
   if (isBooleanJsonSchema(schema)) return emptyResult();
+  // The enum types the value as its literals, so a date in the composition
+  // beside it must not convert the value.
+  if (hasScalarEnum(schema)) return emptyResult();
 
   const scopedSeenStringLeaves = ref
     ? new Set(seenStringLeaves)

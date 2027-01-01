@@ -1363,6 +1363,7 @@ function getSchemaFormDataAndUrlEncoded({
     let stringOnlyItems = false;
     let scalarOnlyItems = false;
     let skipBlobDateItems = false;
+    let skipNullItems = false;
     const schemaItems = getSchemaItems(schema);
     if (schemaItems) {
       const { schema: resolvedItem } = resolveSchemaRef(schemaItems, context);
@@ -1437,6 +1438,10 @@ function getSchemaFormDataAndUrlEncoded({
         itemType === 'boolean'
       ) {
         valueStr = 'value.toString()';
+      } else {
+        // A date enum is a plain string, but can be null like a date.
+        skipNullItems =
+          usesFormValueHelper(context) && isItemNullable(resolvedItem, context);
       }
     }
 
@@ -1447,7 +1452,9 @@ function getSchemaFormDataAndUrlEncoded({
         ? `{ if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') { ${append}; } }`
         : stringOnlyItems
           ? `{ if (typeof value === 'string') { ${append}; } }`
-          : append;
+          : skipNullItems
+            ? `{ if (value !== null && value !== undefined) { ${append}; } }`
+            : append;
     return withFormValueHelper(
       `${form}${propName}.forEach(value => ${body})\n`,
     );
@@ -1489,7 +1496,12 @@ function getSchemaFormDataAndUrlEncoded({
     return `${form}${variableName}.append('data', ${propName}.toString())\n`;
   }
 
-  return `${form}${variableName}.append('data', ${propName})\n`;
+  const append = `${variableName}.append('data', ${propName})\n`;
+  // A date enum is a plain string, but can be missing or null like a date.
+  return usesFormValueHelper(context) &&
+    (isRequestBodyOptional || isItemNullable(resolvedRoot, context))
+    ? `${form}if(${propName} !== undefined && ${propName} !== null) {\n ${append} }\n`
+    : `${form}${append}`;
 }
 
 /**
@@ -1811,7 +1823,9 @@ const usesFormValueHelper = (context: ContextSpec) =>
 
 /**
  * The schema's `date` / `date-time` format, directly or through an `allOf` /
- * `anyOf` / `oneOf` member (e.g. `allOf: [{ $ref: Timestamp }]`).
+ * `anyOf` / `oneOf` member (e.g. `allOf: [{ $ref: Timestamp }]`). An enum of
+ * strings is typed as its literals, so it has none. One with other members
+ * still has to go through the form value helper.
  */
 function getDateFormat(
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -1822,6 +1836,11 @@ function getDateFormat(
 ): 'date' | 'date-time' | undefined {
   const { schema: resolved } = resolveSchemaRef(schema, context);
   if (isBooleanJsonSchema(resolved) || seen.has(resolved)) return undefined;
+  if (
+    resolved.enum?.every((value) => value === null || typeof value === 'string')
+  ) {
+    return undefined;
+  }
   seen.add(resolved);
   if (resolved.format === 'date') return 'date';
   if (resolved.format === 'date-time') return 'date-time';
@@ -1961,21 +1980,28 @@ const formEntryValue = (
 };
 
 /**
- * Whether an array item may be `null`, including an `anyOf`/`oneOf` wrapper
- * whose null branch is a `$ref` (which `isSchemaNullable` does not resolve).
+ * Whether a form value may be `null`, also through a member of its composition
+ * or a `$ref` (which `isSchemaNullable` does not resolve). It only decides on a
+ * null guard, which does no harm where another `allOf` member rejects `null`.
  */
 function isItemNullable(
   schema: OpenApiSchemaObject,
   context: ContextSpec,
+  seen = new Set<OpenApiSchemaObject>(),
 ): boolean {
   if (isSchemaNullable(schema)) {
     return true;
   }
-  if (isBooleanJsonSchema(schema)) {
+  if (isBooleanJsonSchema(schema) || seen.has(schema)) {
     return false;
   }
-  return [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])].some((branch) =>
-    isNullSchema(resolveSchemaRef(branch, context).schema),
+  seen.add(schema);
+  return [
+    ...(schema.allOf ?? []),
+    ...(schema.anyOf ?? []),
+    ...(schema.oneOf ?? []),
+  ].some((member) =>
+    isItemNullable(resolveSchemaRef(member, context).schema, context, seen),
   );
 }
 
@@ -2506,6 +2532,11 @@ function resolveSchemaPropertiesToFormData({
             (Array.isArray(itemType) && itemType.includes('boolean'))
           ) {
             valueStr = 'value.toString()';
+          } else {
+            // A date enum is a plain string, but can be null like a date.
+            skipNullItems =
+              usesFormValueHelper(context) &&
+              isItemNullable(resolvedItem, context);
           }
         }
       }
@@ -2588,6 +2619,8 @@ function resolveSchemaPropertiesToFormData({
     if (
       (Array.isArray(propType) && propType.includes('null')) ||
       existSubSchemaNullable ||
+      // A date enum without a type is nullable by its `null` member only.
+      (usesFormValueHelper(context) && isItemNullable(property, context)) ||
       // `useNullForOptional` types optional properties as `T | null`.
       (!isRequired && context.output.override.useNullForOptional === true)
     ) {
