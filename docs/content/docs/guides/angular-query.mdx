@@ -232,17 +232,18 @@ export class CreatePetComponent {
 
 ## Errors
 
-`HttpClient` rejects with an `HttpErrorResponse`, where `status` is the HTTP status and `error` is the response body. `TError` and the `*QueryError` and `*MutationError` aliases are that class with `error` typed as the error schema of the operation:
+`HttpClient` rejects with an `HttpErrorResponse`, where `status` is the HTTP status and `error` is the response body. `TError` and the `*QueryError` and `*MutationError` aliases are that class with the type of the body:
 
 ```ts
-type $HttpErrorResponseWithBody<TBody> = Omit<HttpErrorResponse, 'error'> & {
+interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
   readonly error: TBody | null;
-};
+}
 
 export type ShowPetByIdQueryError = $HttpErrorResponseWithBody<Error>;
+export type ShowPetTextQueryError = $HttpErrorResponseWithBody<string>;
 ```
 
-An operation without an error schema has an `unknown` body.
+The body type follows the `responseType` of the request. `HttpClient` does not parse the error body of a `'text'` or `'blob'` request, even when it is JSON, so that body is a `string` or a `Blob`. Otherwise it is the error schema of the operation, or `unknown` without one. When the caller can choose the media type, it is the union of these. An `instanceof HttpErrorResponse` check keeps the body type.
 
 ```ts
 @Component({
@@ -257,15 +258,16 @@ export class PetComponent {
 }
 ```
 
-The type of `error` describes a JSON body that `HttpClient` parsed, and Orval does not check it at runtime. Check `status` before you read the body, because `error` can hold something else:
+Orval does not check the body at runtime, and a `status` check does not validate it either:
 
-- On a network failure `status` is `0`, and `error` is the error that `fetch` threw, or a `ProgressEvent` with the XHR backend.
-- An error body that is not JSON arrives as text.
-- An operation that returns text or a file requests `responseType: 'text'` or `'blob'`. `HttpClient` then does not parse the error body either, and `error` is a string or a `Blob`.
+- On a network failure `status` is `0`, and `error` is the `TypeError` that `fetch` threw, or a `ProgressEvent` with the XHR backend.
+- A non-2xx body that is not JSON arrives as a string.
+- A 2xx response with invalid JSON rejects with `error` set to a `SyntaxError` (fetch backend) or `{ error, text }` (XHR backend).
+- Angular turns a `false`, `0` or `''` body into `null`.
 
 With [`runtimeValidation`](#zod-runtime-validation), a response that fails validation rejects with the validation error instead.
 
-If your spec has its own schema named `HttpErrorResponse`, Orval imports the Angular class as `AngularHttpErrorResponse` and names the type `$AngularHttpErrorResponseWithBody`.
+If your spec has its own schema named `HttpErrorResponse`, Orval imports the Angular class under another name, such as `AngularHttpErrorResponse`.
 
 An operation with a custom [`mutator`](/docs/reference/configuration/output#mutator) keeps the error type of the mutator: `ErrorType<T>` if the mutator file exports it, and the error schema otherwise.
 
