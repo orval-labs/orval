@@ -33,6 +33,7 @@ import jsYaml from 'js-yaml';
 
 import { importOpenApi } from './import-open-api';
 import { logger } from './logger';
+import { fetchFollowingRedirects } from './utils/fetch';
 import { getHeadersForUrl } from './utils/options';
 
 interface ResolveSpecOptions {
@@ -2077,8 +2078,8 @@ async function loadSpec(
     return { data: structuredClone(input) };
   }
   if (isUrl(input)) {
-    const response = await fetch(input, {
-      headers: getHeadersForUrl(input, headers),
+    const response = await fetchFollowingRedirects(input, {
+      getHeaders: (url) => getHeadersForUrl(url, headers),
     });
     if (!response.ok) {
       throw new Error(
@@ -2251,9 +2252,6 @@ function createSafeFileLoader(
   };
 }
 
-/** Redirect hops to follow before giving up, matching common HTTP clients. */
-const MAX_EXTERNAL_REF_REDIRECTS = 5;
-
 /**
  * Whether a URL may be fetched: the top-level spec URL is always allowed, and
  * anything else has to match an explicit allow-list entry. Mirrors the check in
@@ -2296,20 +2294,19 @@ function headersForUrl(
 }
 
 /**
- * A `fetch` that follows redirects itself so every hop is allow-list checked.
+ * The `fetch` handed to `fetchUrls`, which follows redirects hop by hop.
  *
  * The global `fetch` follows redirects transparently, so an allowed URL could
  * answer `302` and send the request to a host the user never allowed — the
  * allow-list only ever saw the first URL (GHSA-jmpc-3jgr-j7jv). Resolving each
- * `Location` and re-checking it closes that.
- *
- * Headers are recomputed per hop rather than carried over. `fetchUrls` picks
- * them by domain for the *first* URL only, so reusing them would hand headers
- * configured for one host to whatever the redirect points at — and the global
- * `fetch` this replaces drops `Authorization` across origins by itself.
+ * `Location` and re-checking it closes that. With the wildcard every
+ * destination is permitted, but the headers still have to be recomputed:
+ * `fetchUrls` picks them by domain for the *first* URL only
+ * (GHSA-r8fh-8jv3-hq8f).
  */
-function createAllowListCheckedFetch(
+function createExternalRefFetch(
   origin: string | undefined,
+  isWildcard: boolean,
   allowedExternalRefs: string[],
   headers?: { domains: string[]; headers: Record<string, string> }[],
 ) {
@@ -2317,51 +2314,34 @@ function createAllowListCheckedFetch(
     input: string | URL | globalThis.Request,
     init?: RequestInit,
   ): Promise<Response> => {
-    let url =
+    const url =
       typeof input === 'string'
         ? input
         : input instanceof URL
           ? input.href
           : input.url;
 
-    for (let hop = 0; ; hop++) {
-      const response = await fetch(url, {
-        ...init,
-        headers: headersForUrl(url, headers),
-        redirect: 'manual',
-      });
-
-      const location = response.headers.get('location');
-      const isRedirect =
-        response.status >= 300 && response.status < 400 && location;
-      if (!isRedirect) {
-        return response;
-      }
-
-      if (hop >= MAX_EXTERNAL_REF_REDIRECTS) {
-        throw new Error(
-          `Refused to follow more than ${MAX_EXTERNAL_REF_REDIRECTS} redirects while fetching an external $ref (stopped at ${url}).`,
-        );
-      }
-
-      const next = new URL(location, url).href;
-      if (!isFetchableUrl(next, origin, allowedExternalRefs)) {
+    return fetchFollowingRedirects(url, {
+      getHeaders: (hopUrl) => headersForUrl(hopUrl, headers),
+      init,
+      assertRedirectAllowed: (next, from) => {
+        if (isWildcard || isFetchableUrl(next, origin, allowedExternalRefs)) {
+          return;
+        }
         // The loader swallows whatever this throws and reports only a generic
         // "reference may be invalid, inaccessible" error, so say plainly what
         // happened first — otherwise a blocked redirect is indistinguishable
         // from an unreachable server.
         logger.warn(
           `Refused to follow a redirect to a URL that is not allowed: ${next}\n` +
-            `Reached by redirect from ${url}.\n` +
+            `Reached by redirect from ${from}.\n` +
             `Add it to externalRefs.allow or use ['*'] to allow all.`,
         );
         throw new Error(
           `Refused to follow a redirect to a URL that is not allowed: ${next}`,
         );
-      }
-
-      url = next;
-    }
+      },
+    });
   };
 }
 
@@ -2378,17 +2358,12 @@ function createSafeUrlLoader(
 ): Plugin {
   const base = fetchUrls({
     headers,
-    // With the wildcard every destination is permitted anyway, so leave the
-    // default redirect handling in place.
-    ...(isWildcard
-      ? {}
-      : {
-          fetch: createAllowListCheckedFetch(
-            origin,
-            allowedExternalRefs,
-            headers,
-          ),
-        }),
+    fetch: createExternalRefFetch(
+      origin,
+      isWildcard,
+      allowedExternalRefs,
+      headers,
+    ),
   });
   return {
     type: 'loader' as const,

@@ -11,7 +11,7 @@ import type {
   OpenApiResponseObject,
 } from '@orval/core';
 import { noopReporter, withReporter } from '@orval/core';
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import {
   dereferenceExternalRef,
@@ -2570,6 +2570,120 @@ describe('externalRefs allow-list and redirects', () => {
       await servers.close();
       await rm(workspace, { recursive: true, force: true });
     }
+  });
+});
+
+describe('custom headers and redirects (GHSA-r8fh-8jv3-hq8f)', () => {
+  const SOURCE = 'https://source.example';
+  const OTHER = 'https://other.example';
+  const headers = [
+    {
+      domains: ['source.example'],
+      headers: { 'X-API-Key': 'SECRET' },
+    },
+  ];
+  const mainSpec = {
+    openapi: '3.0.2',
+    info: { title: 'main', version: '1.0' },
+    paths: {},
+  };
+
+  /**
+   * `source.example` redirects every path to `other.example`. Like the native
+   * `fetch`, redirects are followed with the custom headers still attached
+   * unless the caller asks for `redirect: 'manual'`.
+   */
+  function stubRedirectingFetch(documents: Record<string, unknown>) {
+    const requests: { url: string; key: string | null }[] = [];
+    const respond = (href: string, init?: RequestInit): Response => {
+      const url = new URL(href);
+      requests.push({
+        url: url.href,
+        key: new Headers(init?.headers).get('x-api-key'),
+      });
+      if (url.origin !== SOURCE) {
+        return new Response(JSON.stringify(documents[url.pathname]));
+      }
+      const location = `${OTHER}/moved${url.pathname}`;
+      if (init?.redirect === 'manual') {
+        return new Response(undefined, { status: 302, headers: { location } });
+      }
+      return respond(location, init);
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request, init?: RequestInit) =>
+        Promise.resolve(
+          respond(input instanceof Request ? input.url : String(input), init),
+        ),
+      ),
+    );
+    return requests;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { name: 'a single target', target: `${SOURCE}/spec.json`, hops: 1 },
+    { name: 'a target list', target: [`${SOURCE}/spec.json`], hops: 2 },
+  ])('keeps them from the other host for $name', async ({ target, hops }) => {
+    const requests = stubRedirectingFetch({ '/moved/spec.json': mainSpec });
+    const options = await normalizeOptions(
+      {
+        output: { target: '' },
+        input: { target, parserOptions: { headers } },
+      },
+      'test',
+      {},
+    );
+
+    await importSpecs('test', options);
+
+    const toSource = requests.filter(({ url }) => url.startsWith(SOURCE));
+    const toOther = requests.filter(({ url }) => url.startsWith(OTHER));
+    expect(toSource.map(({ key }) => key)).toEqual(
+      Array.from({ length: hops }, () => 'SECRET'),
+    );
+    expect(toOther.map(({ key }) => key)).toEqual(
+      Array.from({ length: hops }, () => null),
+    );
+  });
+
+  it('keeps them from the other host for a wildcard $ref', async () => {
+    const requests = stubRedirectingFetch({
+      '/moved/ext.json': {
+        components: {
+          schemas: { Foo: { type: 'string' } },
+        },
+      },
+    });
+    const options = await normalizeOptions(
+      {
+        output: { target: '' },
+        input: {
+          target: {
+            ...mainSpec,
+            components: {
+              schemas: {
+                Main: { $ref: `${SOURCE}/ext.json#/components/schemas/Foo` },
+              },
+            },
+          },
+          parserOptions: { headers, externalRefs: { allow: ['*'] } },
+        },
+      },
+      'test',
+      {},
+    );
+
+    await importSpecs('test', options);
+
+    expect(requests.map(({ url, key }) => [url, key])).toEqual([
+      [`${SOURCE}/ext.json`, 'SECRET'],
+      [`${OTHER}/moved/ext.json`, null],
+    ]);
   });
 });
 
