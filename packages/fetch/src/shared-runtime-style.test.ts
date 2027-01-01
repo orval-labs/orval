@@ -255,6 +255,57 @@ describe('generateFetchExtraFiles', () => {
     expect(await extraFiles({ style: 'inline' })).toEqual([]);
   });
 
+  it('emits { exportName as name } when a named mutator is aliased (#5154)', async () => {
+    const context = makeContext();
+    context.output.target = '/proj/src/api/endpoints.ts';
+    Object.assign(context.output.override.fetch, {
+      runtimeImplementationStyle: 'shared',
+      runtimeOutputPath: '/proj/src/runtime.ts',
+      clientConfigOutputPath: '/proj/src/api/config/client.ts',
+    });
+    context.output.override.mutator = {
+      path: '/proj/src/custom-fetch.ts',
+      name: 'customFetch',
+      default: false,
+    };
+    const files = await generateFetchExtraFiles(
+      {
+        listPets: makeVerbOptions({
+          mutator: {
+            name: 'customFetch2',
+            exportName: 'customFetch',
+            path: '../custom-fetch',
+            default: false,
+            hasErrorType: false,
+            errorTypeName: 'ErrorType',
+            hasSecondArg: true,
+            hasThirdArg: false,
+            isHook: false,
+          },
+        }),
+      },
+      context.output,
+      context,
+    );
+    const clientConfig = files.find(
+      (f) => f.path === '/proj/src/api/config/client.ts',
+    );
+    expect(clientConfig?.content).toContain(
+      "import { customFetch as customFetch2 } from '../../custom-fetch';",
+    );
+    expect(clientConfig?.content).toContain('mutator: customFetch2');
+
+    const plainFiles = await extraFiles({
+      mutator: { name: 'customFetch', default: false },
+    });
+    const plainConfig = plainFiles.find(
+      (f) => f.path === '/proj/src/api/config/client.ts',
+    );
+    expect(plainConfig?.content).toContain(
+      "import { customFetch } from '../../custom-fetch';",
+    );
+  });
+
   it('emits the versioned runtime at runtimeOutputPath', async () => {
     const files = await extraFiles();
 

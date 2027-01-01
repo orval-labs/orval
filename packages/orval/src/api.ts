@@ -13,11 +13,15 @@ import {
   getQueryParams,
   type GeneratorApiBuilder,
   type GeneratorApiOperations,
+  type GeneratorMutator,
   type GeneratorSchema,
   getFullRoute,
   getOperationServers,
+  getOperationTagKey,
   getRoute,
+  getUniqueName,
   GetterPropType,
+  groupBy,
   hasStreamingSuccessResponse,
   STREAMED_QUERY_HELPER_NAME,
   isObject,
@@ -65,6 +69,110 @@ import { logger } from './logger';
 let mockModuleCache: Promise<typeof import('@orval/mock')> | undefined;
 
 const loadMockModule = () => (mockModuleCache ??= import('@orval/mock'));
+
+const MUTATOR_SLOTS = [
+  'mutator',
+  'formData',
+  'formUrlEncoded',
+  'paramsSerializer',
+  'paramsFilter',
+  'fetchReviver',
+] as const;
+
+const getMutatorSource = (mutator: GeneratorMutator) =>
+  `${mutator.path} ${mutator.default ? 'default' : (mutator.exportName ?? mutator.name)}`;
+
+/**
+ * Gives distinct local names to mutators imported from different files (or
+ * different exports) when they share a binding name in the same output file.
+ * Reuses the `name`/`exportName` convention from `resolveHttpResourceMutators`
+ * so every client emits the aliased identifier and `generateMutatorImports`
+ * emits `import { orig as alias } from '...'`.
+ */
+function aliasCollidingMutators(
+  verbOptions: GeneratorVerbOptions[],
+  output: NormalizedOutputOptions,
+): void {
+  const isSingleFile =
+    output.client === OutputClient.MCP ||
+    output.mode === OutputMode.SINGLE ||
+    output.mode === OutputMode.SPLIT;
+  const files = groupBy(verbOptions, (verbOption) =>
+    isSingleFile ? '' : getOperationTagKey(verbOption),
+  );
+
+  for (const operations of files.values()) {
+    const slots: Array<{
+      verbOption: GeneratorVerbOptions;
+      slot: (typeof MUTATOR_SLOTS)[number];
+      mutator: GeneratorMutator;
+      source: string;
+      bindingName: string;
+    }> = [];
+    for (const verbOption of operations) {
+      for (const slot of MUTATOR_SLOTS) {
+        const mutator = verbOption[slot];
+        if (!mutator) continue;
+        slots.push({
+          verbOption,
+          slot,
+          mutator,
+          source: getMutatorSource(mutator),
+          bindingName: mutator.localAlias ?? mutator.name,
+        });
+      }
+    }
+
+    const ownerByBinding = new Map<string, string>();
+    const assignedByKey = new Map<string, string>();
+    const colliding = new Map<
+      string,
+      { source: string; bindingName: string }
+    >();
+
+    for (const { source, bindingName } of slots) {
+      const slotKey = `${source}\0${bindingName}`;
+      const owner = ownerByBinding.get(bindingName);
+      if (owner === undefined) {
+        ownerByBinding.set(bindingName, source);
+        assignedByKey.set(slotKey, bindingName);
+      } else if (owner === source) {
+        assignedByKey.set(slotKey, bindingName);
+      } else if (!colliding.has(slotKey)) {
+        colliding.set(slotKey, { source, bindingName });
+      }
+    }
+
+    if (colliding.size === 0) continue;
+
+    // Seed generated operation names only when selecting replacement aliases
+    // so non-colliding mutator names stay untouched.
+    const aliasTaken = new Set(ownerByBinding.keys());
+    for (const operation of operations) {
+      if (operation.operationName) aliasTaken.add(operation.operationName);
+    }
+
+    for (const [slotKey, { bindingName }] of colliding) {
+      const uniqueName = getUniqueName(bindingName, aliasTaken);
+      assignedByKey.set(slotKey, uniqueName);
+      aliasTaken.add(uniqueName);
+    }
+
+    for (const { verbOption, slot, mutator, source, bindingName } of slots) {
+      const assignedName = assignedByKey.get(`${source}\0${bindingName}`);
+      if (!assignedName || assignedName === bindingName) continue;
+      verbOption[slot] = mutator.localAlias
+        ? { ...mutator, localAlias: assignedName }
+        : mutator.default
+          ? { ...mutator, name: assignedName }
+          : {
+              ...mutator,
+              name: assignedName,
+              exportName: mutator.exportName ?? mutator.name,
+            };
+    }
+  }
+}
 
 /** Tag and operation overrides only reach the verb options, not `output.override`. */
 const collectMutationInvalidates = (
@@ -454,11 +562,11 @@ export async function getApiBuilder({
       output.client,
       output,
     );
-    await resolveVerbOptions?.(
-      resolvedPathEntries.flatMap(({ verbsOptions }) => verbsOptions),
-      output,
-      context,
+    const allVerbOptions = resolvedPathEntries.flatMap(
+      ({ verbsOptions }) => verbsOptions,
     );
+    aliasCollidingMutators(allVerbOptions, output);
+    await resolveVerbOptions?.(allVerbOptions, output, context);
   }
 
   const helperOptions = resolvedPathEntries.flatMap(({ verbsOptions }) =>

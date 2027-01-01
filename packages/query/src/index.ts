@@ -48,10 +48,14 @@ import {
   SOLID_RESOLVE_ACCESSOR,
 } from './frameworks/solid';
 import {
+  generateQueryHook,
   DATE_STRUCTURAL_SHARING_HELPER,
   DATE_STRUCTURAL_SHARING_HELPER_NAME,
-  generateQueryHook,
 } from './query-generator';
+import {
+  createQueryClientMutatorResolver,
+  type ResolvedQueryMutators,
+} from './query-mutators';
 import {
   STREAMED_QUERY_HELPER,
   STREAMED_QUERY_OPTIONS_HELPER,
@@ -146,10 +150,11 @@ ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : 
     : { ...innerHeader, implementation: ownImplementation };
 };
 
-export const generateQuery: ClientBuilder = async (
-  verbOptions,
-  options,
-  outputClient,
+const generateQueryWithMutators = async (
+  verbOptions: Parameters<ClientBuilder>[0],
+  options: Parameters<ClientBuilder>[1],
+  outputClient: Parameters<ClientBuilder>[2],
+  resolvedQueryMutators?: ResolvedQueryMutators,
 ) => {
   const adapter = createFrameworkAdapter({
     outputClient,
@@ -177,6 +182,7 @@ export const generateQuery: ClientBuilder = async (
       options,
       outputClient,
       adapter,
+      resolvedQueryMutators,
     );
     return {
       implementation: `${implementation}\n\n${hookImplementation}`,
@@ -281,6 +287,7 @@ export const generateQuery: ClientBuilder = async (
     options,
     outputClient,
     adapter,
+    resolvedQueryMutators,
   );
 
   const isFetchHttpClient =
@@ -299,6 +306,12 @@ export const generateQuery: ClientBuilder = async (
     ...(isFetchHttpClient && { docComment: '' }),
   };
 };
+
+export const generateQuery: ClientBuilder = (
+  verbOptions,
+  options,
+  outputClient,
+) => generateQueryWithMutators(verbOptions, options, outputClient);
 
 const dependenciesBuilder: Record<
   | 'react-query'
@@ -319,7 +332,7 @@ export const builder =
   ({
     type = 'react-query',
     options: queryOptions,
-    output,
+    output: _output,
   }: {
     type?:
       | 'react-query'
@@ -331,6 +344,7 @@ export const builder =
     output?: NormalizedOutputOptions;
   } = {}) =>
   () => {
+    const queryMutatorResolver = createQueryClientMutatorResolver(queryOptions);
     const client: ClientBuilder = (verbOptions, options, outputClient) => {
       if (
         options.override.useNamedParameters &&
@@ -359,7 +373,12 @@ export const builder =
           queryKeyHeaders,
         };
       }
-      return generateQuery(verbOptions, options, outputClient, output);
+      return generateQueryWithMutators(
+        verbOptions,
+        options,
+        outputClient,
+        queryMutatorResolver.getResolvedMutators(verbOptions),
+      );
     };
 
     return {
@@ -367,6 +386,7 @@ export const builder =
       header: generateQueryHeader,
       dependencies: dependenciesBuilder[type],
       extraFiles: generateFetchExtraFiles,
+      resolveVerbOptions: queryMutatorResolver.resolveVerbOptions,
     };
   };
 

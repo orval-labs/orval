@@ -624,5 +624,107 @@ export type MyError = Error;
         }),
       ).toBe('');
     });
+
+    it('keeps mutators with the same name when their paths differ (#5154)', () => {
+      const first = { ...makeMutator('./m/a'), name: 'customA' };
+      const second = { ...makeMutator('./m/b'), name: 'customA' };
+
+      expect(
+        generateMutatorImports({
+          mutators: [first, second],
+          implementation: 'customA(req);',
+        }),
+      ).toBe(
+        "import { customA } from './m/a';\nimport { customA } from './m/b';\n",
+      );
+    });
+
+    it('deduplicates identical mutators from the same path (#5154)', () => {
+      const first = { ...makeMutator('./m/a'), name: 'customA' };
+      const duplicate = { ...makeMutator('./m/a'), name: 'customA' };
+
+      expect(
+        generateMutatorImports({
+          mutators: [first, duplicate],
+          implementation: 'customA(req);',
+        }),
+      ).toBe("import { customA } from './m/a';\n");
+    });
+
+    it('emits exportName as name when a colliding mutator is renamed (#5154)', () => {
+      const first = { ...makeMutator('./m/a'), name: 'customA' };
+      const aliased = {
+        ...makeMutator('./m/b'),
+        name: 'customA2',
+        exportName: 'customA',
+      };
+
+      expect(
+        generateMutatorImports({
+          mutators: [first, aliased],
+          implementation: 'customA(req); customA2(req);',
+        }),
+      ).toBe(
+        "import { customA } from './m/a';\nimport { customA as customA2 } from './m/b';\n",
+      );
+    });
+
+    it('keeps operation-specific ErrorType and BodyType imports for shared default mutators (#5154)', () => {
+      const first = {
+        ...makeMutator('./m/default'),
+        name: 'customDefault',
+        default: true,
+        hasErrorType: true,
+        errorTypeName: 'GetPetErrorType',
+        bodyTypeName: 'GetPetBodyType',
+      };
+      const second = {
+        ...makeMutator('./m/default'),
+        name: 'customDefault',
+        default: true,
+        hasErrorType: true,
+        errorTypeName: 'CreatePetErrorType',
+        bodyTypeName: 'CreatePetBodyType',
+      };
+
+      expect(
+        generateMutatorImports({
+          mutators: [first, second],
+          implementation:
+            'customDefault<GetPetBodyType, GetPetErrorType>(); customDefault<CreatePetBodyType, CreatePetErrorType>();',
+        }),
+      ).toBe(
+        "import customDefault from './m/default';\n" +
+          "import type { ErrorType as GetPetErrorType , BodyType as GetPetBodyType } from './m/default';\n" +
+          "import type { ErrorType as CreatePetErrorType , BodyType as CreatePetBodyType } from './m/default';\n",
+      );
+    });
+
+    it('emits named ErrorType only once across colliding mutator files (#5154)', () => {
+      const first = {
+        ...makeMutator('./m/a'),
+        name: 'customA',
+        hasErrorType: true,
+        errorTypeName: 'ErrorType',
+      };
+      const second = {
+        ...makeMutator('./m/b'),
+        name: 'customA2',
+        exportName: 'customA',
+        hasErrorType: true,
+        errorTypeName: 'ErrorType',
+      };
+
+      expect(
+        generateMutatorImports({
+          mutators: [first, second],
+          implementation: 'customA<ErrorType>(); customA2<ErrorType>();',
+        }),
+      ).toBe(
+        "import { customA } from './m/a';\n" +
+          "import type { ErrorType } from './m/a';\n" +
+          "import { customA as customA2 } from './m/b';\n",
+      );
+    });
   });
 });

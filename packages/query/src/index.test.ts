@@ -1484,3 +1484,70 @@ describe('builder — queryKeyHeaders', () => {
     },
   );
 });
+
+describe('query client mutator resolver workspace normalization (#5154)', () => {
+  it('resolves relative builder queryOptions against context.workspace rather than process.cwd()', async () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), 'orval-query-ws-'));
+    try {
+      writeFileSync(
+        path.join(workspace, 'key.ts'),
+        'export const customKey = (params: unknown) => [params];',
+      );
+      const outputPath = path.join(workspace, 'endpoints.ts');
+      const queryBuilder = builder({
+        type: 'react-query',
+        options: {
+          queryKey: { path: './key.ts', name: 'customKey' },
+        },
+      })();
+      const verbOption = createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/pets',
+        pathRoute: '/pets',
+        operationId: 'listPets',
+        operationName: 'listPets',
+        override: {
+          requestOptions: true,
+          query: {
+            useQuery: true,
+            shouldExportKeys: true,
+          },
+        },
+      });
+      const options = createTestGeneratorOptions({
+        route: '/pets',
+        pathRoute: '/pets',
+        context: {
+          workspace,
+          output: {
+            target: outputPath,
+            client: OutputClient.REACT_QUERY,
+            httpClient: OutputHttpClient.FETCH,
+          },
+        },
+      });
+
+      await queryBuilder.resolveVerbOptions(
+        [verbOption],
+        options.context.output,
+        options.context,
+      );
+      const generated = await queryBuilder.client(
+        verbOption,
+        options,
+        OutputClient.REACT_QUERY,
+      );
+
+      expect(generated.mutators).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: 'customKey',
+            path: './key',
+          }),
+        ]),
+      );
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+});

@@ -1176,6 +1176,11 @@ export const generateFetchExtraFiles: ClientExtraFilesBuilder = (
       output.override.mutator,
       output.tsconfig,
     );
+    const mutatorImportSpecifier = mutator.default
+      ? mutator.name
+      : mutator.exportName
+        ? `{ ${mutator.exportName} as ${mutator.name} }`
+        : `{ ${mutator.name} }`;
     files.push({
       path: clientConfigOutputPath,
       content:
@@ -1186,7 +1191,7 @@ export const generateFetchExtraFiles: ClientExtraFilesBuilder = (
             output,
             runtimeOutputPath,
           ),
-          mutatorImport: `import ${mutator.default ? mutator.name : `{ ${mutator.name} }`} from '${mutatorPath}';\n`,
+          mutatorImport: `import ${mutatorImportSpecifier} from '${mutatorPath}';\n`,
           mutatorName: mutator.name,
           inferred: mutator.inferred,
           hasSecondArg: mutator.hasSecondArg,

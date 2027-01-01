@@ -56,6 +56,7 @@ import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
 import { generateMutationHook } from './mutation-generator';
 import { getQueryKeyHeaderNames, getQueryKeyProps } from './query-key-headers';
+import type { ResolvedQueryMutators } from './query-mutators';
 import {
   generateQueryOptions,
   getQueryOptionsDefinition,
@@ -1845,6 +1846,7 @@ export const generateQueryHook = async (
   options: GeneratorOptions,
   outputClient: OutputClient | OutputClientFunc,
   adapter?: FrameworkAdapter,
+  resolvedQueryMutators?: ResolvedQueryMutators,
 ) => {
   if (!adapter) {
     throw new Error('FrameworkAdapter is required for generateQueryHook');
@@ -1984,25 +1986,29 @@ export const generateQueryHook = async (
       ...hookDocOptions,
       params: context.output.override.useNamedParameters ? undefined : params,
     });
-    const queryKeyMutator = query.queryKey
-      ? await generateMutator({
-          output,
-          mutator: query.queryKey,
-          name: `${operationName}QueryKey`,
-          workspace: context.workspace,
-          tsconfig: context.output.tsconfig,
-        })
-      : undefined;
+    const queryKeyMutator =
+      resolvedQueryMutators?.queryKey ??
+      (query.queryKey
+        ? await generateMutator({
+            output,
+            mutator: query.queryKey,
+            name: `${operationName}QueryKey`,
+            workspace: context.workspace,
+            tsconfig: context.output.tsconfig,
+          })
+        : undefined);
 
-    const queryOptionsMutator = query.queryOptions
-      ? await generateMutator({
-          output,
-          mutator: query.queryOptions,
-          name: `${operationName}QueryOptions`,
-          workspace: context.workspace,
-          tsconfig: context.output.tsconfig,
-        })
-      : undefined;
+    const queryOptionsMutator =
+      resolvedQueryMutators?.queryOptions ??
+      (query.queryOptions
+        ? await generateMutator({
+            output,
+            mutator: query.queryOptions,
+            name: `${operationName}QueryOptions`,
+            workspace: context.workspace,
+            tsconfig: context.output.tsconfig,
+          })
+        : undefined);
 
     // Use adapter to determine how to map props to query properties
     const queryProperties = props
@@ -2332,6 +2338,7 @@ ${queryKeyFns}`;
       httpClient,
       doc: baseHookDoc,
       adapter,
+      resolvedMutationOptionsMutator: resolvedQueryMutators?.mutationOptions,
     });
 
     implementation += mutationResult.implementation;
