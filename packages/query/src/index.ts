@@ -15,7 +15,6 @@ import {
   omitSuccessImports,
   mergeDeep,
   type NormalizedOutputOptions,
-  OutputClient,
   OutputHttpClient,
   qualifyTemplate,
   type QueryOptions,
@@ -32,11 +31,7 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import {
-  getAngularRequestOptionsHeader,
-  resolveAngularRequestOptions,
-} from './angular-request-options';
-import { getAngularResponseType, getQueryHeader } from './client';
+import { getAngularSuccessType, getQueryHeader } from './client';
 import {
   getAngularQueryDependencies,
   getReactQueryDependencies,
@@ -49,7 +44,7 @@ export {
   allowsStreamedSuspense,
   isStreamedQueryOperation,
 } from './streamed-query';
-import { createFrameworkAdapter } from './frameworks';
+import { createFrameworkAdapter, getRequestOptionsAdapter } from './frameworks';
 import {
   SOLID_MAYBE_ACCESSOR,
   SOLID_RESOLVE_ACCESSOR,
@@ -126,10 +121,8 @@ export const generateQueryHeader: ClientHeaderBuilder = (params) => {
     (params.isRequestOptions && params.isMutator) ||
     code.includes('SecondParameter<');
 
-  const angularRequestOptions =
-    params.output.client === OutputClient.ANGULAR_QUERY
-      ? getAngularRequestOptionsHeader(params)
-      : '';
+  const requestOptionsHeader =
+    getRequestOptionsAdapter(params.output.client)?.header(params, code) ?? '';
 
   const innerHeader = getQueryHeader(params);
   const innerImpl =
@@ -146,7 +139,7 @@ ${
     ? `type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];\n\n`
     : ''
 }
-${angularRequestOptions}${innerImpl}
+${requestOptionsHeader}${innerImpl}
 ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
   }${
@@ -219,7 +212,7 @@ const generateQueryWithMutators = async (
   // schema imports stay type-only and need no rewrite.
   const usesAngularHttp = adapter.isAngularHttp && !verbOptions.mutator;
   const { responseType, rawResponseType } = usesAngularHttp
-    ? getAngularResponseType(verbOptions, options.context)
+    ? getAngularSuccessType(verbOptions, options.context)
     : {
         responseType: verbOptions.response.definition.success,
         rawResponseType: undefined,
@@ -401,9 +394,11 @@ export const builder =
         output: NormalizedOutputOptions,
         context: ContextSpec,
       ) => {
-        if (output.client === OutputClient.ANGULAR_QUERY) {
-          resolveAngularRequestOptions(verbOptions, output, context);
-        }
+        getRequestOptionsAdapter(output.client)?.resolve(
+          verbOptions,
+          output,
+          context,
+        );
         await queryMutatorResolver.resolveVerbOptions(
           verbOptions,
           output,

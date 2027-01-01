@@ -146,8 +146,9 @@ export const listPets = (
     ),
   });
   const url = `/pets`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<PetsOutput>(url, { ...options, params: httpParams })
+    .get<PetsOutput>(url, { ...$httpOptions, params: httpParams })
     .pipe(
       map((data) => {
         const result = Pets.safeParse(data);
@@ -264,8 +265,12 @@ export const createPets = (
     ),
   });
   const url = `/pets`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .post<PetOutput>(url, createPetsBody, { ...options, params: httpParams })
+    .post<PetOutput>(url, createPetsBody, {
+      ...$httpOptions,
+      params: httpParams,
+    })
     .pipe(
       map((data) => {
         const result = Pet.safeParse(data);
@@ -385,7 +390,8 @@ export const showPetById = (
   }
 
   const url = `/pets/${petId}`;
-  const request$ = http.get<PetOutput>(url, options).pipe(
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get<PetOutput>(url, $httpOptions).pipe(
     map((data) => {
       const result = Pet.safeParse(data);
       if (!result.success) {
@@ -499,7 +505,8 @@ export const deletePetById = (
   }
 
   const url = `/pets/${petId}`;
-  const request$ = http.delete<void>(url, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.delete<void>(url, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -608,7 +615,8 @@ export const showPetWithOwner = (
   }
 
   const url = `/pets/${petId}/owner`;
-  const request$ = http.get<PetWithTagOutput>(url, options).pipe(
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get<PetWithTagOutput>(url, $httpOptions).pipe(
     map((data) => {
       const result = PetWithTag.safeParse(data);
       if (!result.success) {

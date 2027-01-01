@@ -65,9 +65,18 @@ export class AngularRequestOptionsService {
       return this.http.get<TData>(`/items`, {
         withCredentials: true,
         timeout: 5000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
@@ -75,18 +84,36 @@ export class AngularRequestOptionsService {
       return this.http.get<TData>(`/items`, {
         withCredentials: true,
         timeout: 5000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
     return this.http.get<TData>(`/items`, {
       withCredentials: true,
       timeout: 5000,
-      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
+      headers: Object.entries<string | string[]>({
+        'x-tenant': 'static',
+        'X-App': 'orval',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
     });
   }
 
@@ -107,9 +134,18 @@ export class AngularRequestOptionsService {
       return this.http.get<string>(`/items/${request}`, {
         withCredentials: true,
         timeout: 5000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
@@ -117,18 +153,36 @@ export class AngularRequestOptionsService {
       return this.http.get<string>(`/items/${request}`, {
         withCredentials: true,
         timeout: 5000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
     return this.http.get<string>(`/items/${request}`, {
       withCredentials: true,
       timeout: 5000,
-      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
+      headers: Object.entries<string | string[]>({
+        'x-tenant': 'static',
+        'X-App': 'orval',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
     });
   }
 
@@ -153,7 +207,8 @@ export class AngularRequestOptionsService {
     options?: HttpClientOptions,
   ): Observable<GetItemReport200One | string> {
     const requestHeaders = Object.entries<string | string[]>({
-      ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
+      'x-tenant': 'static',
+      'X-App': 'orval',
     })
       .reduce(
         (merged, [key, value]) =>
@@ -210,9 +265,18 @@ export class AngularRequestOptionsService {
       return this.http.get<TData>(`/reports`, {
         withCredentials: true,
         timeout: 60000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
@@ -220,18 +284,36 @@ export class AngularRequestOptionsService {
       return this.http.get<TData>(`/reports`, {
         withCredentials: true,
         timeout: 60000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
     return this.http.get<TData>(`/reports`, {
       withCredentials: true,
       timeout: 60000,
-      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
+      headers: Object.entries<string | string[]>({
+        'x-tenant': 'static',
+        'X-App': 'orval',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
     });
   }
 

@@ -22,8 +22,8 @@ import { flattenParamsFilter } from '../../../mutators/params-filter';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 export const search = (
-  params?: SearchParams,
-  http?: SecondParameter<typeof customClient>,
+  params: undefined | SearchParams,
+  http: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {

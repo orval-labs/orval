@@ -145,9 +145,10 @@ export const getSummary = (
   }
 
   const url = `/summary`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<Report>(url, {
     timeout: 5000,
-    ...options,
+    ...$httpOptions,
     withCredentials: true,
     headers: Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
@@ -165,7 +166,7 @@ export const getSummary = (
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-App': 'orval' }) },
+      { 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -310,6 +311,7 @@ export const getReport = (
     ),
   });
   const url = `/reports/${accept}/${requestHeaders}/${filteredParams}`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
     $accept === 'text/plain'
@@ -319,7 +321,7 @@ export const getReport = (
         : 'json';
   const request$ = http.request('GET', url, {
     timeout: 5000,
-    ...options,
+    ...$httpOptions,
     withCredentials: true,
     params: httpParams,
     headers: Array.of<Record<string, string | string[]>>(
@@ -338,7 +340,7 @@ export const getReport = (
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-App': 'orval' }) },
+      { 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -563,6 +565,7 @@ export const putReport = (
     ),
   });
   const url = `/reports/${accept}/${requestHeaders}/${filteredParams}`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
     $accept === 'text/plain'
@@ -572,7 +575,7 @@ export const putReport = (
         : 'json';
   const request$ = http.request('PUT', url, {
     timeout: 5000,
-    ...options,
+    ...$httpOptions,
     withCredentials: true,
     params: httpParams,
     headers: Array.of<Record<string, string | string[]>>(
@@ -591,7 +594,7 @@ export const putReport = (
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-App': 'orval' }) },
+      { 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -747,6 +750,7 @@ export const deleteReport = (
     ),
   });
   const url = `/reports/${accept}/${requestHeaders}/${filteredParams}`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
     $accept === 'text/plain'
@@ -756,7 +760,7 @@ export const deleteReport = (
         : 'json';
   const request$ = http.request('DELETE', url, {
     timeout: 5000,
-    ...options,
+    ...$httpOptions,
     withCredentials: true,
     params: httpParams,
     headers: Array.of<Record<string, string | string[]>>(
@@ -775,7 +779,7 @@ export const deleteReport = (
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-App': 'orval' }) },
+      { 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -923,6 +927,7 @@ export const getExport = (
   }
 
   const url = `/exports`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
     $accept === 'text/plain'
@@ -932,7 +937,7 @@ export const getExport = (
         : 'json';
   const request$ = http.request('GET', url, {
     timeout: 5000,
-    ...options,
+    ...$httpOptions,
     withCredentials: true,
     headers: Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
@@ -950,7 +955,7 @@ export const getExport = (
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-App': 'orval' }) },
+      { 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -1102,6 +1107,7 @@ export const getArchive = (
   }
 
   const url = `/archive`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
     $accept === 'text/plain'
@@ -1111,12 +1117,16 @@ export const getArchive = (
         : 'json';
   const request$ = http.request('GET', url, {
     timeout: 5000,
-    ...options,
+    ...$httpOptions,
     withCredentials: true,
-    headers: (options?.headers instanceof HttpHeaders
-      ? options.headers
-      : new HttpHeaders(options?.headers ?? { 'X-App': 'orval' })
-    )
+    headers: Object.entries<string | string[]>({ 'X-App': 'orval' })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
       .set('X-Tenant', 'locked')
       .set('Accept', $accept),
     responseType: $responseType,

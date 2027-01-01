@@ -54,7 +54,7 @@ function mergeHeaders(
 ): unknown {
   if (headers instanceof HttpHeaders) {
     let merged: HttpHeaders = headers;
-    for (const [name, value] of Object.entries(defaults)) {
+    for (const [name, value] of Object.entries(defaults).reverse()) {
       if (value != null && !merged.has(name)) {
         merged = merged.set(
           name,
@@ -67,16 +67,13 @@ function mergeHeaders(
     }
     return merged;
   }
-  const lockedNames = Object.keys(locked).map((name) => name.toLowerCase());
-  return {
-    ...Object.fromEntries(
-      Object.entries({
-        ...defaults,
-        ...(headers as object | undefined),
-      }).filter(([name]) => !lockedNames.includes(name.toLowerCase())),
-    ),
-    ...locked,
-  };
+  const byName = new Map<string, [string, unknown]>();
+  for (const source of [defaults, headers as object | undefined, locked]) {
+    for (const [name, value] of Object.entries(source ?? {})) {
+      if (value != null) byName.set(name.toLowerCase(), [name, value]);
+    }
+  }
+  return Object.fromEntries(byName.values());
 }
 
 type AngularHttpParamValue =
@@ -159,7 +156,7 @@ function filterParams(
 }
 export const getSummary = (
   headers: GetSummaryHeaders,
-  http?: SecondParameter<typeof customClientWithOptions>,
+  http: SecondParameter<typeof customClientWithOptions>,
   options?: Omit<
     NonNullable<ThirdParameter<typeof customClientWithOptions>>,
     'withCredentials'
@@ -192,6 +189,7 @@ export const getSummary = (
       headers: mergeHeaders(
         options?.headers,
         {
+          ...{ 'X-App': 'orval' },
           ...(Object.fromEntries(
             Object.entries(headers ?? {})
               .filter(([, value]) => value != null)
@@ -202,7 +200,6 @@ export const getSummary = (
                   : value,
               ]),
           ) as NonNullable<typeof headers>),
-          ...{ 'X-App': 'orval' },
         },
         { 'X-Tenant': 'locked' },
       ),
@@ -329,8 +326,8 @@ export const getReport = (
   requestHeaders: string,
   filteredParams: string,
   headers: GetReportHeaders,
-  params?: GetReportParams,
-  http?: SecondParameter<typeof customClientWithOptions>,
+  params: undefined | GetReportParams,
+  http: SecondParameter<typeof customClientWithOptions>,
   options?: Omit<
     NonNullable<ThirdParameter<typeof customClientWithOptions>>,
     'withCredentials'
@@ -365,6 +362,7 @@ export const getReport = (
       headers: mergeHeaders(
         options?.headers,
         {
+          ...{ 'X-App': 'orval' },
           ...(Object.fromEntries(
             Object.entries(headers ?? {})
               .filter(([, value]) => value != null)
@@ -375,7 +373,6 @@ export const getReport = (
                   : value,
               ]),
           ) as NonNullable<typeof headers>),
-          ...{ 'X-App': 'orval' },
         },
         { 'X-Tenant': 'locked' },
       ),
@@ -563,9 +560,9 @@ export const putReport = (
   requestHeaders: string,
   filteredParams: string,
   headers: PutReportHeaders,
-  report?: Report,
-  params?: PutReportParams,
-  http?: SecondParameter<typeof customClientWithOptions>,
+  report: undefined | Report,
+  params: undefined | PutReportParams,
+  http: SecondParameter<typeof customClientWithOptions>,
   options?: Omit<
     NonNullable<ThirdParameter<typeof customClientWithOptions>>,
     'withCredentials'
@@ -606,6 +603,7 @@ export const putReport = (
       headers: mergeHeaders(
         options?.headers,
         {
+          ...{ 'X-App': 'orval' },
           ...{
             'Content-Type': 'application/json',
             ...(Object.fromEntries(
@@ -619,7 +617,6 @@ export const putReport = (
                 ]),
             ) as NonNullable<typeof headers>),
           },
-          ...{ 'X-App': 'orval' },
         },
         { 'X-Tenant': 'locked' },
       ),
@@ -743,8 +740,8 @@ export const deleteReport = (
   requestHeaders: string,
   filteredParams: string,
   headers: DeleteReportHeaders,
-  params?: DeleteReportParams,
-  http?: SecondParameter<typeof customClientWithOptions>,
+  params: undefined | DeleteReportParams,
+  http: SecondParameter<typeof customClientWithOptions>,
   options?: Omit<
     NonNullable<ThirdParameter<typeof customClientWithOptions>>,
     'withCredentials'
@@ -779,6 +776,7 @@ export const deleteReport = (
       headers: mergeHeaders(
         options?.headers,
         {
+          ...{ 'X-App': 'orval' },
           ...(Object.fromEntries(
             Object.entries(headers ?? {})
               .filter(([, value]) => value != null)
@@ -789,7 +787,6 @@ export const deleteReport = (
                   : value,
               ]),
           ) as NonNullable<typeof headers>),
-          ...{ 'X-App': 'orval' },
         },
         { 'X-Tenant': 'locked' },
       ),
@@ -913,7 +910,7 @@ export const injectDeleteReport = <TError = unknown, TContext = unknown>(
 
 export const getExport = (
   headers: GetExportHeaders,
-  http?: SecondParameter<typeof customClientWithOptions>,
+  http: SecondParameter<typeof customClientWithOptions>,
   options?: Omit<
     NonNullable<ThirdParameter<typeof customClientWithOptions>>,
     'withCredentials'
@@ -947,6 +944,7 @@ export const getExport = (
       headers: mergeHeaders(
         options?.headers,
         {
+          ...{ 'X-App': 'orval' },
           ...(Object.fromEntries(
             Object.entries(headers ?? {})
               .filter(([, value]) => value != null)
@@ -957,7 +955,6 @@ export const getExport = (
                   : value,
               ]),
           ) as NonNullable<typeof headers>),
-          ...{ 'X-App': 'orval' },
         },
         { 'X-Tenant': 'locked' },
       ),
@@ -1080,7 +1077,7 @@ export const prefetchGetExportQuery = async <
 };
 
 export const getArchive = (
-  http?: SecondParameter<typeof customClientWithOptions>,
+  http: SecondParameter<typeof customClientWithOptions>,
   options?: Omit<
     NonNullable<ThirdParameter<typeof customClientWithOptions>>,
     'withCredentials'
@@ -1218,7 +1215,7 @@ export const prefetchGetArchiveQuery = async <
 
 export const getPublicReport = (
   headers: GetPublicReportHeaders,
-  http?: SecondParameter<typeof customClientWithOptions>,
+  http: SecondParameter<typeof customClientWithOptions>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -1241,6 +1238,7 @@ export const getPublicReport = (
       signal,
     },
     http,
+    undefined,
   );
 };
 

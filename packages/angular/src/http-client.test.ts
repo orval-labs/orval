@@ -1319,7 +1319,7 @@ describe('angular HttpClient generator', () => {
         expect(impl).toContain('...(pet === undefined ? {} :');
       });
 
-      it('keeps static headers once, replaced by those of the caller', () => {
+      it('keeps static headers below the caller headers', () => {
         const impl = generate(
           {},
           {
@@ -1332,7 +1332,7 @@ describe('angular HttpClient generator', () => {
         );
 
         expect(impl.match(/X-Static/g)).toHaveLength(1);
-        expect(impl).toContain('new HttpHeaders(options?.headers ?? {');
+        expect(impl).toContain('new HttpHeaders(options?.headers)');
       });
 
       it('passes the body to a mutator as it is', () => {
@@ -1460,7 +1460,7 @@ describe('angular HttpClient generator', () => {
       const impl = generateHttpClientImplementation(verbOption, options);
 
       expect(impl).toContain(
-        'const filteredParams = params ? mySerializer(myFilter({...params, ...paramsToObject(options?.params)}) as any) : undefined',
+        'const filteredParams = mySerializer(myFilter({...params, ...paramsToObject(options?.params)}) as any)',
       );
     });
 
@@ -1489,7 +1489,7 @@ describe('angular HttpClient generator', () => {
       const impl = generateHttpClientImplementation(verbOption, options);
 
       expect(impl).toContain(
-        'const filteredParams = params ? mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)) as any) : undefined;',
+        'const filteredParams = mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)) as any);',
       );
     });
 
@@ -1518,7 +1518,7 @@ describe('angular HttpClient generator', () => {
       const impl = generateHttpClientImplementation(verbOption, options);
 
       expect(impl).toContain(
-        'const filteredParams = params ? mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([key, value]) => value != null || (value === null && ["filters"].includes(key)))) as any) : undefined',
+        'const filteredParams = mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([key, value]) => value != null || (value === null && ["filters"].includes(key)))) as any)',
       );
     });
   });
@@ -6722,7 +6722,7 @@ describe('request options with one or several response media types', () => {
           /withCredentials: true,\s*\.\.\.\(options as/,
         );
         expect(implementation).toContain(
-          "Object.entries<string | string[]>({ ...(options?.headers ? {} : { 'X-Static': 'yes', }) })",
+          "Object.entries<string | string[]>({ 'X-Static': 'yes', })",
         );
         expect(implementation).not.toContain("responseType: 'blob'");
         for (const [call] of implementation.matchAll(/this\.http\.get[^;]+/g)) {

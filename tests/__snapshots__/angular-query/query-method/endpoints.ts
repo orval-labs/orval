@@ -135,8 +135,9 @@ export const queryPets = (
     ),
   });
   const url = `/pets`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.request<Pet[]>('QUERY', url, {
-    ...options,
+    ...$httpOptions,
     params: httpParams,
     body: petFilter,
   });
@@ -249,10 +250,11 @@ export const queryPetReport = (
   }
 
   const url = `/pets/report`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const request$ = http.request('QUERY', url, {
-    ...options,
+    ...$httpOptions,
     headers: (options?.headers instanceof HttpHeaders
       ? options.headers
       : new HttpHeaders(options?.headers)
@@ -375,8 +377,9 @@ export const queryPetNames = (
   }
 
   const url = `/pets/names`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.request('QUERY', url, {
-    ...options,
+    ...$httpOptions,
     responseType: 'text',
   });
   if (options?.signal) {

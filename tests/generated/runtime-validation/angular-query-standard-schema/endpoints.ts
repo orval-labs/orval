@@ -120,8 +120,9 @@ export const listItems = (
   }
 
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<ItemOutput[]>(url, options)
+    .get<ItemOutput[]>(url, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(zod.array(Item), data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -214,8 +215,9 @@ export const createItem = (
   }
 
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .post<ItemOutput>(url, newItem, options)
+    .post<ItemOutput>(url, newItem, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(Item, data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -319,8 +321,9 @@ export const getItem = (
   }
 
   const url = `/item`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<ItemOutput>(url, options)
+    .get<ItemOutput>(url, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(Item, data)));
   if (options?.signal) {
     return lastValueFrom(

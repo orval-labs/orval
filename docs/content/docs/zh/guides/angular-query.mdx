@@ -139,9 +139,9 @@ export default defineConfig({
 
 `requestOptions` 的优先级最低，其次是 `http`，最高的是 `lockedRequestOptions`。对于相同的 `requestOptions`，`angular` client 会发送相同的请求：
 
-- `http.params` 覆盖查询参数，查询参数覆盖静态 `params`。同时带有查询参数和 `accept` 选项的 operation 会忽略静态 `params`。
-- 调用未传入查询参数时，静态 `params` 和 `http.params` 仍会传给 `paramsSerializer`。此时 `angular` client 不发送任何参数。
-- `http.headers` 覆盖请求头参数，并替换全部静态 `headers`。
+- `http.params` 覆盖查询参数，查询参数覆盖静态 `params`。选择媒体类型不会移除静态参数。
+- 调用未传入查询参数时，静态 `params` 和 `http.params` 仍会传给 `paramsSerializer`。
+- 请求头按名称合并，忽略大小写。`http.headers` 优先于请求头参数，后者优先于静态请求头。
 - 锁定的 `headers` 替换同名请求头，并保留其他请求头。
 - 配置无法包含 `HttpContext` 实例，因此请在 `http` 中传入 `context`。
 
@@ -155,7 +155,7 @@ export default defineConfig({
 
 ```ts title="custom-client.ts"
 import type { HttpClient } from '@angular/common/http';
-import { lastValueFrom } from 'rxjs';
+import { fromEvent, lastValueFrom, takeUntil } from 'rxjs';
 
 interface RequestConfig {
   url: string;
@@ -170,14 +170,23 @@ interface RequestConfig {
 }
 
 export const customClient = <T>(
-  { url, method, params, data, headers }: RequestConfig,
+  { url, method, params, data, headers, signal }: RequestConfig,
   http: HttpClient,
-  options?: { timeout?: number; withCredentials?: boolean },
-): Promise<T> =>
-  lastValueFrom(
-    http.request<T>(method, url, { params, body: data, headers, ...options }),
+  options?: { timeout?: number; withCredentials?: boolean; params?: RequestConfig['params'] },
+): Promise<T> => {
+  const request = http.request<T>(method, url, {
+    body: data,
+    headers,
+    ...options,
+    params: { ...options?.params, ...params },
+  });
+  return lastValueFrom(
+    signal ? request.pipe(takeUntil(fromEvent(signal, 'abort'))) : request,
   );
+};
 ```
+
+自定义 mutator 需要自行合并第一个参数中的查询参数和第三个参数中的选项。此示例保留同名的操作参数。请使用第一个参数中的 `signal`，避免第三个参数覆盖取消信号。
 
 此时，生成的函数接收 `request` 而不是 `http`，其类型与该参数一致：
 
@@ -192,7 +201,7 @@ pets = injectListPets({ limit: 10 }, { request: { timeout: 5000 } });
 锁定的 `headers` 会合并到第三个参数的 `headers` 中。调用传入 `HttpHeaders` 实例时，合并后仍是 `HttpHeaders` 实例。调用未传入请求头时，mutator 收到普通对象，除非 mutator 所在文件将 `headers` 的类型只声明为 `HttpHeaders`。
 
 <Callout type="warn">
-  在 9.0.0 之前，使用两个参数的 mutator 时，函数带有一个不起作用的 `request?: HttpClient` 选项。请从调用中移除它。带有三个参数的 mutator 以前收不到第三个参数。现在，其导出的请求函数在 `http` 和 `signal` 之间接收 `options`。如果 mutator 的 `http` 是必填的，这些函数的 `http` 也是必填的。
+  在 9.0.0 之前，使用两个参数的 mutator 时，函数带有一个不起作用的 `request?: HttpClient` 选项。请从调用中移除它。带有三个参数的 mutator 以前收不到第三个参数。现在，其导出的请求函数在 `http` 和 `signal` 之间接收 `options`。只要 mutator 声明第二个参数，调用这些函数就必须传入 `http`。
 </Callout>
 
 ## 响应媒体类型

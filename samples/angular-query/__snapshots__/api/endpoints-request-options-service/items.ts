@@ -201,11 +201,7 @@ export class RequestOptionsService {
                 : [];
             }),
           ),
-          {
-            ...(options?.headers
-              ? {}
-              : { 'x-tenant': 'static', 'X-App': 'orval' }),
-          },
+          { 'x-tenant': 'static', 'X-App': 'orval' },
         )
           .flatMap(Object.entries)
           .reduce(
@@ -241,11 +237,7 @@ export class RequestOptionsService {
                 : [];
             }),
           ),
-          {
-            ...(options?.headers
-              ? {}
-              : { 'x-tenant': 'static', 'X-App': 'orval' }),
-          },
+          { 'x-tenant': 'static', 'X-App': 'orval' },
         )
           .flatMap(Object.entries)
           .reduce(
@@ -280,11 +272,7 @@ export class RequestOptionsService {
               : [];
           }),
         ),
-        {
-          ...(options?.headers
-            ? {}
-            : { 'x-tenant': 'static', 'X-App': 'orval' }),
-        },
+        { 'x-tenant': 'static', 'X-App': 'orval' },
       )
         .flatMap(Object.entries)
         .reduce(
@@ -340,11 +328,7 @@ export class RequestOptionsService {
                 : [];
             }),
           ),
-          {
-            ...(options?.headers
-              ? {}
-              : { 'x-tenant': 'static', 'X-App': 'orval' }),
-          },
+          { 'x-tenant': 'static', 'X-App': 'orval' },
         )
           .flatMap(Object.entries)
           .reduce(
@@ -380,11 +364,7 @@ export class RequestOptionsService {
                 : [];
             }),
           ),
-          {
-            ...(options?.headers
-              ? {}
-              : { 'x-tenant': 'static', 'X-App': 'orval' }),
-          },
+          { 'x-tenant': 'static', 'X-App': 'orval' },
         )
           .flatMap(Object.entries)
           .reduce(
@@ -419,11 +399,7 @@ export class RequestOptionsService {
               : [];
           }),
         ),
-        {
-          ...(options?.headers
-            ? {}
-            : { 'x-tenant': 'static', 'X-App': 'orval' }),
-        },
+        { 'x-tenant': 'static', 'X-App': 'orval' },
       )
         .flatMap(Object.entries)
         .reduce(
@@ -456,10 +432,19 @@ export class RequestOptionsService {
       return this.http.delete<TData>(`/items/${id}`, {
         withCredentials: true,
         timeout: 5000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         params: { format: 'full' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
@@ -467,20 +452,38 @@ export class RequestOptionsService {
       return this.http.delete<TData>(`/items/${id}`, {
         withCredentials: true,
         timeout: 5000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         params: { format: 'full' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
     return this.http.delete<TData>(`/items/${id}`, {
       withCredentials: true,
       timeout: 5000,
-      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
       params: { format: 'full' },
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
+      headers: Object.entries<string | string[]>({
+        'x-tenant': 'static',
+        'X-App': 'orval',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
     });
   }
 
@@ -505,12 +508,13 @@ export class RequestOptionsService {
     options?: HttpClientOptions,
   ): Observable<GetReport200One | string> {
     const filteredParams = filterParams(
-      { ...params, ...paramsToObject(options?.params) },
+      { ...{ format: 'full' }, ...params, ...paramsToObject(options?.params) },
       new Set<string>([]),
     );
 
     const requestHeaders = Object.entries<string | string[]>({
-      ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
+      'x-tenant': 'static',
+      'X-App': 'orval',
     })
       .reduce(
         (merged, [key, value]) =>
@@ -567,10 +571,19 @@ export class RequestOptionsService {
         responseType: 'text',
         withCredentials: true,
         timeout: 60000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         params: { format: 'full' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       }) as Observable<HttpEvent<string>>;
     }
 
@@ -579,10 +592,19 @@ export class RequestOptionsService {
         responseType: 'text',
         withCredentials: true,
         timeout: 60000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         params: { format: 'full' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       }) as Observable<AngularHttpResponse<string>>;
     }
 
@@ -590,10 +612,19 @@ export class RequestOptionsService {
       responseType: 'text',
       withCredentials: true,
       timeout: 60000,
-      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
       params: { format: 'full' },
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
+      headers: Object.entries<string | string[]>({
+        'x-tenant': 'static',
+        'X-App': 'orval',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
     }) as Observable<string>;
   }
 
@@ -640,11 +671,7 @@ export class RequestOptionsService {
                 : [];
             }),
           ),
-          {
-            ...(options?.headers
-              ? {}
-              : { 'x-tenant': 'static', 'X-App': 'orval' }),
-          },
+          { 'x-tenant': 'static', 'X-App': 'orval' },
         )
           .flatMap(Object.entries)
           .reduce(
@@ -680,11 +707,7 @@ export class RequestOptionsService {
                 : [];
             }),
           ),
-          {
-            ...(options?.headers
-              ? {}
-              : { 'x-tenant': 'static', 'X-App': 'orval' }),
-          },
+          { 'x-tenant': 'static', 'X-App': 'orval' },
         )
           .flatMap(Object.entries)
           .reduce(
@@ -719,11 +742,7 @@ export class RequestOptionsService {
               : [];
           }),
         ),
-        {
-          ...(options?.headers
-            ? {}
-            : { 'x-tenant': 'static', 'X-App': 'orval' }),
-        },
+        { 'x-tenant': 'static', 'X-App': 'orval' },
       )
         .flatMap(Object.entries)
         .reduce(
@@ -752,26 +771,33 @@ export class RequestOptionsService {
     params?: ListSerializedParams,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const filteredParams = params
-      ? paramsSerializer(
-          Object.fromEntries(
-            Object.entries({
-              ...{ format: 'full' },
-              ...params,
-              ...paramsToObject(options?.params),
-            }).filter(([, value]) => value != null),
-          ) as any,
-        )
-      : undefined;
+    const filteredParams = paramsSerializer(
+      Object.fromEntries(
+        Object.entries({
+          ...{ format: 'full' },
+          ...params,
+          ...paramsToObject(options?.params),
+        }).filter(([, value]) => value != null),
+      ) as any,
+    );
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/serialized`, {
         withCredentials: true,
         timeout: 5000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
         params: filteredParams,
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
@@ -779,20 +805,38 @@ export class RequestOptionsService {
       return this.http.get<TData>(`/serialized`, {
         withCredentials: true,
         timeout: 5000,
-        headers: { 'x-tenant': 'static', 'X-App': 'orval' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
         params: filteredParams,
+        headers: Object.entries<string | string[]>({
+          'x-tenant': 'static',
+          'X-App': 'orval',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
     return this.http.get<TData>(`/serialized`, {
       withCredentials: true,
       timeout: 5000,
-      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
       params: filteredParams,
+      headers: Object.entries<string | string[]>({
+        'x-tenant': 'static',
+        'X-App': 'orval',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
     });
   }
 }

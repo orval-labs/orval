@@ -218,6 +218,9 @@ paths:
   /mutator/three:
     get:
       operationId: getWithThreeArguments
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tenant'
       tags: [mutators]
       responses:
         '200':

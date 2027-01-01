@@ -188,8 +188,9 @@ export const listEvents = (
     ),
   });
   const url = `/events`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<Event[]>(url, { ...options, params: httpParams })
+    .get<Event[]>(url, { ...$httpOptions, params: httpParams })
     .pipe(map((data) => deserializeListEventsResponse(data as Event[])));
   if (options?.signal) {
     return lastValueFrom(
@@ -307,8 +308,9 @@ export const createEvent = (
   }
 
   const url = `/events`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .post<Event>(url, serializeCreateEventRequest(event), options)
+    .post<Event>(url, serializeCreateEventRequest(event), $httpOptions)
     .pipe(map((data) => deserializeCreateEventResponse(data as Event)));
   if (options?.signal) {
     return lastValueFrom(
@@ -444,8 +446,9 @@ export const getReminder = (
   }
 
   const url = `/reminders/${reminderId}`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<Reminder>(url, options)
+    .get<Reminder>(url, $httpOptions)
     .pipe(map((data) => deserializeGetReminderResponse(data as Reminder)));
   if (options?.signal) {
     return lastValueFrom(
@@ -571,10 +574,11 @@ export const updateReminder = (
   }
 
   const url = `/reminders/${reminderId}`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.put<void>(
     url,
     serializeUpdateReminderRequest(reminder),
-    options,
+    $httpOptions,
   );
   if (options?.signal) {
     return lastValueFrom(

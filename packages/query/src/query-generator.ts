@@ -1065,7 +1065,7 @@ const generateQueryImplementation = ({
     type,
     options,
   );
-  const requiresRequestOptions = !!adapter.requiresRequestOptions?.({
+  const requiresRequestOptions = adapter.requiresRequestOptions({
     isRequestOptions,
     httpClient,
     mutator,

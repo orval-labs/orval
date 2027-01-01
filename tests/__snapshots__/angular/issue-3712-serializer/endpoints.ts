@@ -72,19 +72,17 @@ export class Issue3712AngularRequiredNullableQueryParamsService {
     params: ListThingsParams,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const filteredParams = params
-      ? customParamsSerializer(
-          Object.fromEntries(
-            Object.entries({
-              ...params,
-              ...paramsToObject(options?.params),
-            }).filter(
-              ([key, value]) =>
-                value != null || (value === null && ['cursor'].includes(key)),
-            ),
-          ) as any,
-        )
-      : undefined;
+    const filteredParams = customParamsSerializer(
+      Object.fromEntries(
+        Object.entries({
+          ...params,
+          ...paramsToObject(options?.params),
+        }).filter(
+          ([key, value]) =>
+            value != null || (value === null && ['cursor'].includes(key)),
+        ),
+      ) as any,
+    );
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/things`, {

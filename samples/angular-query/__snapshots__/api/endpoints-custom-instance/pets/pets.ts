@@ -114,7 +114,7 @@ function filterParams(
 }
 export const searchPets = (
   params: SearchPetsParams,
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -214,8 +214,8 @@ export function injectSearchPets<
 }
 
 export const listPets = (
-  params?: ListPetsParams,
-  http?: SecondParameter<typeof responseType>,
+  params: undefined | ListPetsParams,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -310,7 +310,7 @@ export function injectListPets<
 
 export const createPets = (
   createPetsBody: CreatePetsBody,
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -413,7 +413,7 @@ export const injectCreatePets = <TError = ErrorType<Error>, TContext = unknown>(
 };
 export const showPetById = (
   petId: string,
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -508,7 +508,7 @@ export function injectShowPetById<
 
 export const deletePet = (
   petId: string,
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -606,7 +606,7 @@ export const injectDeletePet = <TError = ErrorType<Error>, TContext = unknown>(
 export const updatePet = (
   petId: string,
   pet: Pet,
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -710,7 +710,7 @@ export const injectUpdatePet = <TError = ErrorType<Error>, TContext = unknown>(
 export const patchPet = (
   petId: string,
   patchPetBody: PatchPetBody,
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -813,7 +813,7 @@ export const injectPatchPet = <TError = ErrorType<Error>, TContext = unknown>(
 };
 export const showPetText = (
   petId: string,
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -908,8 +908,8 @@ export function injectShowPetText<
 
 export const uploadFile = (
   petId: number,
-  uploadFileBody?: Blob,
-  http?: SecondParameter<typeof responseType>,
+  uploadFileBody: undefined | Blob,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -1019,7 +1019,7 @@ export const injectUploadFile = <
 export const uploadFormData = (
   petId: number,
   uploadFormDataBody: UploadFormDataBody,
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -1142,7 +1142,7 @@ export const injectUploadFormData = <
 };
 export const downloadFile = (
   petId: number,
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -1248,7 +1248,7 @@ export function injectDownloadFile<
 }
 
 export const healthCheck = (
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {

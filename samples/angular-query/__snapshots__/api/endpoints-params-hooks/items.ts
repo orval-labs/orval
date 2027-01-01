@@ -66,8 +66,9 @@ export const listItems = (
     ...paramsToObject(options?.params),
   });
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<ItemsResponse>(url, {
-    ...options,
+    ...$httpOptions,
     params: httpParams,
   });
   if (options?.signal) {
@@ -172,8 +173,9 @@ export const listItemsSerialized = (
     ),
   );
   const url = `/items/serialized`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<ItemsResponse>(url, {
-    ...options,
+    ...$httpOptions,
     params: httpParams,
   });
   if (options?.signal) {
@@ -284,8 +286,9 @@ export const listItemsFilteredAndSerialized = (
     paramsFilter({ ...params, ...paramsToObject(options?.params) }),
   );
   const url = `/items/filtered-and-serialized`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<ItemsResponse>(url, {
-    ...options,
+    ...$httpOptions,
     params: httpParams,
   });
   if (options?.signal) {
@@ -391,8 +394,8 @@ export function injectListItemsFilteredAndSerialized<
 }
 
 export const listItemsWithMutator = (
-  params?: ListItemsWithMutatorParams,
-  http?: SecondParameter<typeof responseType>,
+  params: undefined | ListItemsWithMutatorParams,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {

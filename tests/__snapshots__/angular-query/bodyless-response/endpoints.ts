@@ -34,7 +34,8 @@ export const readText = (
   }
 
   const url = `/text`;
-  const request$ = http.get(url, { ...options, responseType: 'text' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'text' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -125,7 +126,8 @@ export const readImage = (
   }
 
   const url = `/image`;
-  const request$ = http.get(url, { ...options, responseType: 'blob' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'blob' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -219,9 +221,10 @@ export const readTexts = (
   }
 
   const url = `/texts`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'text/plain';
   const request$ = http.get(url, {
-    ...options,
+    ...$httpOptions,
     headers: (options?.headers instanceof HttpHeaders
       ? options.headers
       : new HttpHeaders(options?.headers)

@@ -50,8 +50,9 @@ export const listItems = (
   }
 
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<ItemsResponse>(url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -164,7 +165,7 @@ export function injectListItems<
 export const createItem = (
   createItemBody: CreateItemBody,
   headers: CreateItemHeaders,
-  http?: SecondParameter<typeof forwardHeaders>,
+  http: SecondParameter<typeof forwardHeaders>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -281,8 +282,8 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
 };
 
 export const deleteItems = (
-  headers?: DeleteItemsHeaders,
-  http?: SecondParameter<typeof forwardHeaders>,
+  headers: undefined | DeleteItemsHeaders,
+  http: SecondParameter<typeof forwardHeaders>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -406,8 +407,9 @@ export const listReviews = (
   }
 
   const url = `/reviews`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<ItemsResponse>(url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {

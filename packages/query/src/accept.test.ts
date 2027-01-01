@@ -903,7 +903,7 @@ describe('angular-query output for several media types (#4930)', () => {
       "const $accept = options?.accept ?? 'application/json';",
     );
     expect(implementation).toContain(
-      "http.request('GET', url, { ...options, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept), responseType: $responseType })",
+      "http.request('GET', url, { ...$httpOptions, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept), responseType: $responseType })",
     );
     expect(implementation).toContain(
       'report(http, { ...httpOptions, signal, accept: $accept })',
@@ -922,7 +922,7 @@ describe('angular-query output for several media types (#4930)', () => {
     });
 
     expect(implementation).toContain(
-      "http.get<Item | string>(url, { ...options, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept) })",
+      "http.get<Item | string>(url, { ...$httpOptions, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept) })",
     );
     expect(implementation).not.toContain('$responseType');
   });
@@ -1168,7 +1168,7 @@ describe('angular-query output for several media types (#4930)', () => {
         }),
       }),
     ).toContain(
-      "http.get(url, { ...options, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', 'text/plain'), responseType: 'text' })",
+      "http.get(url, { ...$httpOptions, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', 'text/plain'), responseType: 'text' })",
     );
   });
 
@@ -1181,7 +1181,7 @@ describe('angular-query output for several media types (#4930)', () => {
     });
 
     expect(implementation).toContain(
-      "http.get<Item | string>(url, { ...options, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', 'application/json') })",
+      "http.get<Item | string>(url, { ...$httpOptions, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', 'application/json') })",
     );
     expect(implementation).not.toMatch(/\$accept|ReportAccept|accept\?/);
   });

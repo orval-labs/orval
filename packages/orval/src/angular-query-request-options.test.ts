@@ -79,12 +79,12 @@ const reportResponses = {
     content: {
       'application/json': {
         schema: {
-          type: 'object',
+          type: 'object' as const,
           required: ['total'],
-          properties: { total: { type: 'integer' } },
+          properties: { total: { type: 'integer' as const } },
         },
       },
-      'text/plain': { schema: { type: 'string' } },
+      'text/plain': { schema: { type: 'string' as const } },
     },
   },
 };
@@ -228,6 +228,7 @@ describe('angular-query request options (#4920)', () => {
           { name: 'threeArguments', requestOptions: false },
           { name: 'annotated', requestOptions: true },
           { name: 'undefinedOptions', requestOptions: true },
+          { name: 'undefinedOptions', requestOptions: false },
           { name: 'token', requestOptions: true },
         ].map((config) => ({ mode, ...config })),
       ),
@@ -243,7 +244,7 @@ describe('angular-query request options (#4920)', () => {
       },
     );
 
-    it('requires the HttpClient in the request function only when the mutator does', async () => {
+    it('requires HttpClient for every mutator with a second argument', async () => {
       const usage = `import type { HttpClient } from '@angular/common/http';
 import { listItems } from './api/client';
 declare const http: HttpClient;
@@ -257,7 +258,9 @@ void listItems(undefined, undefined, http);`;
       ).toEqual([]);
 
       await generate(itemsSpec, { mutator: mutator('optionalHttp'), query });
-      expect(await compile(`${usage}\n${withoutHttp}`)).toEqual([]);
+      expect(
+        await compile(`${usage}\n// @ts-expect-error\n${withoutHttp}`),
+      ).toEqual([]);
     });
 
     it('requires the request option when the mutator requires its third argument', async () => {
@@ -500,6 +503,23 @@ getGetReportQueryOptions(http, undefined, { accept: 'application/json' });`),
         ).toEqual([]);
       },
     );
+
+    it('narrows a referenced response to its locked JSON representation', async () => {
+      const target = document({
+        '/report': report('getReport', {
+          200: { $ref: '#/components/responses/Report' },
+        }),
+      });
+      target.components = { responses: { Report: reportResponses[200] } };
+      await generate(target, {
+        lockedRequestOptions: { headers: { Accept: 'application/json' } },
+        query,
+      });
+      expect(
+        await compile(`${typeOfReport('{ total: number }')}
+getGetReportQueryOptions(http);`),
+      ).toEqual([]);
+    });
 
     it.each(['requestOptions', 'lockedRequestOptions'] as const)(
       'warns once for an Accept in %s that operations cannot ask for',

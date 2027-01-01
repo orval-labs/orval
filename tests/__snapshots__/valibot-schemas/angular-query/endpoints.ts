@@ -233,8 +233,9 @@ export const listPets = (
     ),
   });
   const url = `/pets`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<PetOutput[]>(url, { ...options, params: httpParams })
+    .get<PetOutput[]>(url, { ...$httpOptions, params: httpParams })
     .pipe(map((data) => orvalParseStandardSchema(valibot.array(Pet), data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -331,8 +332,9 @@ export const createPet = (
   }
 
   const url = `/pets`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .post<PetOutput>(url, createPetBody, options)
+    .post<PetOutput>(url, createPetBody, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(Pet, data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -437,8 +439,9 @@ export const getPetStatus = (
   }
 
   const url = `/pets/${petId}/status`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<PetStatusOutput>(url, options)
+    .get<PetStatusOutput>(url, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(PetStatus, data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -543,8 +546,9 @@ export const getHealth = (
   }
 
   const url = `/health`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<GetHealth200Output>(url, options)
+    .get<GetHealth200Output>(url, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(GetHealth200, data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -636,8 +640,9 @@ export const getLastError = (
   }
 
   const url = `/errors`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<ErrorOutput>(url, options)
+    .get<ErrorOutput>(url, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(ErrorSchema, data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -733,8 +738,9 @@ export const getTree = (
   }
 
   const url = `/trees`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<TreeOutput>(url, options)
+    .get<TreeOutput>(url, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(Tree, data)));
   if (options?.signal) {
     return lastValueFrom(

@@ -136,7 +136,6 @@ export async function generateMutator({
       : numberOfParams > 1,
     hasThirdArg: numberOfParams > 2,
     ...(mutatorInfo.rejectsSecondArg ? { rejectsSecondArg: true } : {}),
-    ...(mutatorInfo.hasOptionalSecondArg ? { hasOptionalSecondArg: true } : {}),
     ...(mutatorInfo.requiresThirdArg ? { requiresThirdArg: true } : {}),
     ...(mutatorInfo.thirdArgHeadersType
       ? { thirdArgHeadersType: mutatorInfo.thirdArgHeadersType }

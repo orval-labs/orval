@@ -154,7 +154,8 @@ export const searchPets = (
     ),
   });
   const url = `/v${version}/search`;
-  const request$ = http.get<Pets>(url, { ...options, params: httpParams });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get<Pets>(url, { ...$httpOptions, params: httpParams });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -287,8 +288,9 @@ export const listPets = (
     ),
   });
   const url = `/v${version}/pets`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<Pets>(url, {
-    ...options,
+    ...$httpOptions,
     params: httpParams,
     headers: (options?.headers instanceof HttpHeaders
       ? options.headers
@@ -417,7 +419,8 @@ export const createPets = (
   }
 
   const url = `/v${version}/pets`;
-  const request$ = http.post<void>(url, createPetsBody, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.post<void>(url, createPetsBody, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -550,8 +553,9 @@ export const showPetById = (
   }
 
   const url = `/v${version}/pets/${petId}`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<Pet>(url, {
-    ...options,
+    ...$httpOptions,
     headers: (options?.headers instanceof HttpHeaders
       ? options.headers
       : new HttpHeaders(options?.headers)
@@ -684,7 +688,8 @@ export const deletePet = (
   }
 
   const url = `/v${version}/pets/${petId}`;
-  const request$ = http.delete<void>(url, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.delete<void>(url, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -820,7 +825,8 @@ export const updatePet = (
   }
 
   const url = `/v${version}/pets/${petId}`;
-  const request$ = http.put<Pet>(url, pet, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.put<Pet>(url, pet, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -960,7 +966,8 @@ export const patchPet = (
   }
 
   const url = `/v${version}/pets/${petId}`;
-  const request$ = http.patch<Pet>(url, patchPetBody, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.patch<Pet>(url, patchPetBody, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -1099,7 +1106,8 @@ export const showPetText = (
   }
 
   const url = `/v${version}/pets/${petId}/text`;
-  const request$ = http.get(url, { ...options, responseType: 'text' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'text' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -1228,7 +1236,8 @@ export const uploadFile = (
   }
 
   const url = `/v${version}/pet/${petId}/uploadImage`;
-  const request$ = http.post<void>(url, uploadFileBody, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.post<void>(url, uploadFileBody, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -1373,7 +1382,8 @@ export const uploadFormData = (
   }
 
   const url = `/v${version}/pet/${petId}/uploadFormData`;
-  const request$ = http.post<void>(url, formData, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.post<void>(url, formData, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -1490,7 +1500,8 @@ export const downloadFile = (
   }
 
   const url = `/v${version}/pet/${petId}/downloadImage`;
-  const request$ = http.get(url, { ...options, responseType: 'blob' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'blob' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -1624,7 +1635,8 @@ export const healthCheck = (
   }
 
   const url = `/v${version}/health`;
-  const request$ = http.get(url, { ...options, responseType: 'text' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'text' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),

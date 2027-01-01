@@ -144,7 +144,11 @@ export const listPets = (
     ),
   });
   const url = `/pets`;
-  const request$ = http.get<string[]>(url, { ...options, params: httpParams });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get<string[]>(url, {
+    ...$httpOptions,
+    params: httpParams,
+  });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),

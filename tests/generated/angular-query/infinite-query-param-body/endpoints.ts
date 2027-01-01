@@ -53,7 +53,8 @@ export const searchElements = (
   }
 
   const url = `/elements/search`;
-  const request$ = http.post<ElementPage>(url, elementFilter, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.post<ElementPage>(url, elementFilter, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -266,7 +267,8 @@ export const searchGroupElements = (
   }
 
   const url = `/groups/${groupId}/elements/search`;
-  const request$ = http.post<ElementPage>(url, elementFilter, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.post<ElementPage>(url, elementFilter, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -412,10 +414,11 @@ export const searchTaggedElements = (
   }
 
   const url = `/elements/search-tagged`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post<ElementPage>(
     url,
     searchTaggedElementsBody,
-    options,
+    $httpOptions,
   );
   if (options?.signal) {
     return lastValueFrom(
@@ -558,7 +561,8 @@ export const exportElements = (
   }
 
   const url = `/elements/export`;
-  const request$ = http.post<ElementPage>(url, exportRequest, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.post<ElementPage>(url, exportRequest, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),

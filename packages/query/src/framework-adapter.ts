@@ -224,7 +224,7 @@ export interface FrameworkAdapter {
 
   // --- Request Options ---
   /** Whether the `options` of a hook hold a required request option. */
-  requiresRequestOptions?(context: RequestOptionsContext): boolean;
+  requiresRequestOptions(context: RequestOptionsContext): boolean;
 
   /** The statement at the top of a query options factory that splits `options`. */
   getHookOptions(context: QueryHookOptionsContext): string;
@@ -488,6 +488,7 @@ export interface PrefetchContext {
 /** Fields that have factory defaults in withDefaults(), so adapters only override what differs. */
 type DefaultableFields =
   | 'isAngularHttp'
+  | 'requiresRequestOptions'
   | 'getHttpFirstParam'
   | 'getMutationHttpPrefix'
   | 'getDateResponses'

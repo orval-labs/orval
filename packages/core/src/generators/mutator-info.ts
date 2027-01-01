@@ -397,7 +397,6 @@ function withUnknownSignature(
   if (!info) return undefined;
   const {
     rejectsSecondArg: _rejectsSecondArg,
-    hasOptionalSecondArg: _hasOptionalSecondArg,
     requiresThirdArg: _requiresThirdArg,
     thirdArgHeadersType: _thirdArgHeadersType,
     ...rest
@@ -472,12 +471,12 @@ function getMemberType(
   }
 }
 
-/** What the second and the third parameter declare, see the result type. */
+/** What the third parameter declares, see the result type. */
 function inspectOptionalArgs(
   ast: Program,
   params: ParamPattern[],
 ): Omit<GeneratorMutatorParsingInfo, 'numberOfParams'> {
-  const [, second, third] = withoutThis(params) as (ParamPattern | undefined)[];
+  const [, , third] = withoutThis(params) as (ParamPattern | undefined)[];
   const isOptional = (param: ParamPattern) =>
     param.type === 'AssignmentPattern' ||
     param.type === 'RestElement' ||
@@ -493,7 +492,6 @@ function inspectOptionalArgs(
   const headersType =
     thirdType && getTypeName(getMemberType(ast, thirdType, 'headers'));
   return {
-    ...(second && isOptional(second) ? { hasOptionalSecondArg: true } : {}),
     ...(third && !isOptional(third) && thirdType && !acceptsUndefined(thirdType)
       ? { requiresThirdArg: true }
       : {}),

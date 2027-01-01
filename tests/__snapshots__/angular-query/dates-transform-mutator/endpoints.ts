@@ -144,8 +144,8 @@ const $dateAwareStructuralSharing = (prev: unknown, next: unknown): unknown => {
 };
 
 export const listEvents = (
-  params?: ListEventsParams,
-  http?: SecondParameter<typeof customClient>,
+  params: undefined | ListEventsParams,
+  http: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -269,7 +269,7 @@ export function injectListEvents<
 
 export const createEvent = (
   event: Event,
-  http?: SecondParameter<typeof customClient>,
+  http: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -403,7 +403,7 @@ export const injectCreateEvent = <TError = unknown, TContext = unknown>(
 
 export const getReminder = (
   reminderId: string,
-  http?: SecondParameter<typeof customClient>,
+  http: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -521,7 +521,7 @@ export function injectGetReminder<
 export const updateReminder = (
   reminderId: string,
   reminder: Reminder,
-  http?: SecondParameter<typeof customClient>,
+  http: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {

@@ -152,14 +152,12 @@ export default defineConfig({
 `lockedRequestOptions`. The `angular` client sends the same request for the same
 `requestOptions`:
 
-- `http.params` are merged over the query parameters, and those over the static
-  `params`. An operation that has query parameters and an
-  [`accept` option](#response-media-type) ignores the static `params`.
-- A call without query parameters still passes the static `params` and
-  `http.params` to a `paramsSerializer`. The `angular` client then sends no
-  parameters at all.
-- `http.headers` are merged over the header parameters. They replace all static
-  `headers`.
+- `http.params` override query parameters, which override static `params`.
+  Choosing a response media type keeps those defaults.
+- A call without query parameters still passes static `params` and
+  `http.params` to a `paramsSerializer`.
+- Headers merge by name, ignoring case. `http.headers` override header
+  parameters, which override static headers.
 - Locked `headers` replace headers of the same name and keep the others.
 - A config cannot hold an `HttpContext` instance, so pass `context` in `http`.
 
@@ -178,7 +176,7 @@ declares a third argument:
 
 ```ts title="custom-client.ts"
 import type { HttpClient } from '@angular/common/http';
-import { lastValueFrom } from 'rxjs';
+import { fromEvent, lastValueFrom, takeUntil } from 'rxjs';
 
 interface RequestConfig {
   url: string;
@@ -193,14 +191,26 @@ interface RequestConfig {
 }
 
 export const customClient = <T>(
-  { url, method, params, data, headers }: RequestConfig,
+  { url, method, params, data, headers, signal }: RequestConfig,
   http: HttpClient,
-  options?: { timeout?: number; withCredentials?: boolean },
-): Promise<T> =>
-  lastValueFrom(
-    http.request<T>(method, url, { params, body: data, headers, ...options }),
+  options?: { timeout?: number; withCredentials?: boolean; params?: RequestConfig['params'] },
+): Promise<T> => {
+  const request = http.request<T>(method, url, {
+    body: data,
+    headers,
+    ...options,
+    params: { ...options?.params, ...params },
+  });
+  return lastValueFrom(
+    signal ? request.pipe(takeUntil(fromEvent(signal, 'abort'))) : request,
   );
+};
 ```
+
+A custom mutator owns the merge between its first and third arguments. This
+example keeps operation parameters when names overlap. Read the cancellation
+signal from the first argument so a caller cannot override it through
+`request.signal`.
 
 The generated functions then take `request` instead of `http`, with the type of
 that argument:
@@ -227,7 +237,7 @@ the mutator gets a plain object, unless its own file types `headers` as only
   `request?: HttpClient` option that did nothing. Remove it from your calls. A
   mutator with three arguments did not receive the third one. Its exported
   request functions now take `options` between `http` and `signal`. They require
-  `http` when the mutator does.
+  `http` whenever the mutator declares a second argument.
 </Callout>
 
 ## Response media type

@@ -127,7 +127,7 @@ describe('angular-query per-call HttpClient options (#4920)', () => {
     expect(implementation).toContain(
       'const listItems = (http: HttpClient, options?: HttpClientOptions & { signal?: AbortSignal | null }): Promise<',
     );
-    expect(implementation).toContain('(url, options);');
+    expect(implementation).toContain('(url, $httpOptions);');
   });
 
   it('puts the media type and the response type over the per-call options', async () => {
@@ -153,7 +153,7 @@ describe('angular-query per-call HttpClient options (#4920)', () => {
     });
 
     expect(implementation).toContain(
-      "http.get(url, { ...options, responseType: 'text' });",
+      "http.get(url, { ...$httpOptions, responseType: 'text' });",
     );
   });
 
@@ -164,7 +164,7 @@ describe('angular-query per-call HttpClient options (#4920)', () => {
       'const httpParams = new HttpParams({ fromObject: filterParams({ ...params, ...paramsToObject(options?.params) }, new Set<string>([])) });',
     );
     expect(implementation).toContain(
-      '(url, { ...options, params: httpParams });',
+      '(url, { ...$httpOptions, params: httpParams });',
     );
     expect(header).toContain(
       'function paramsToObject(params: object | undefined): object {',
@@ -258,7 +258,7 @@ describe('angular-query static request options (#4920)', () => {
     );
 
     expect(implementation).toContain(
-      '(url, { withCredentials: true, timeout: 5000, ...options });',
+      '(url, { withCredentials: true, timeout: 5000, ...$httpOptions });',
     );
   });
 
@@ -278,7 +278,7 @@ describe('angular-query static request options (#4920)', () => {
     );
 
     expect(implementation).toContain(
-      '(url, undefined, { withCredentials: true, ...options });',
+      '(url, undefined, { withCredentials: true, ...$httpOptions });',
     );
   });
 
@@ -286,7 +286,7 @@ describe('angular-query static request options (#4920)', () => {
     const requestOptions = { body: 'static' };
     const without = await generate({ verb: Verbs.DELETE }, { requestOptions });
     expect(without.implementation).toContain(
-      "(url, { body: 'static', ...options });",
+      "(url, { body: 'static', ...$httpOptions });",
     );
 
     const declared = await generate(
@@ -296,27 +296,26 @@ describe('angular-query static request options (#4920)', () => {
     expect(declared.implementation).not.toContain("'static'");
   });
 
-  it('lets the headers of a call replace the static headers', async () => {
-    const requestOptions = { headers: { 'X-App': 'orval' } };
-
-    const plain = await generate({}, { requestOptions });
-    expect(plain.implementation).toContain(
-      "(url, { headers: { 'X-App': 'orval', }, ...options });",
-    );
-
-    const declared = await generate(withHeaders, { requestOptions });
-    expect(declared.implementation).toContain(
-      "{ ...(options?.headers ? {} : { 'X-App': 'orval', }) }",
-    );
-    expect(declared.implementation).not.toContain("{ headers: { 'X-App'");
-  });
+  it.each([{}, withHeaders])(
+    'merges static headers by name',
+    async (operation) => {
+      const { implementation } = await generate(operation, {
+        requestOptions: { headers: { 'X-App': 'orval' } },
+      });
+      expect(implementation).toContain("{ 'X-App': 'orval', }");
+      expect(implementation).toContain(
+        'merged.has(key) ? merged : merged.set(key, value)',
+      );
+      expect(implementation).not.toContain('options?.headers ? {}');
+    },
+  );
 
   it('merges the static params under the query parameters', async () => {
     const requestOptions = { params: { format: 'full' } };
 
     const plain = await generate({}, { requestOptions });
     expect(plain.implementation).toContain(
-      "(url, { params: { format: 'full', }, ...options });",
+      "(url, { params: { format: 'full', }, ...$httpOptions });",
     );
 
     const declared = await generate(withParams, { requestOptions });
@@ -324,7 +323,7 @@ describe('angular-query static request options (#4920)', () => {
       "filterParams({ ...{ format: 'full', }, ...params, ...paramsToObject(options?.params) },",
     );
     expect(declared.implementation).toContain(
-      '(url, { ...options, params: httpParams });',
+      '(url, { ...$httpOptions, params: httpParams });',
     );
   });
 });
@@ -337,7 +336,7 @@ describe('angular-query locked request options (#4920)', () => {
     });
 
     expect(implementation).toContain(
-      '(url, { timeout: 5000, ...options, withCredentials: true, params: httpParams });',
+      '(url, { timeout: 5000, ...$httpOptions, withCredentials: true, params: httpParams });',
     );
   });
 
@@ -372,7 +371,7 @@ describe('angular-query locked request options (#4920)', () => {
 
     const perCall = await generate({}, { lockedRequestOptions });
     expect(perCall.implementation).toContain(
-      "(url, { ...options, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('X-Tenant', 'locked') });",
+      "(url, { ...$httpOptions, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('X-Tenant', 'locked') });",
     );
 
     const withStatic = await generate(
@@ -380,7 +379,7 @@ describe('angular-query locked request options (#4920)', () => {
       { lockedRequestOptions, requestOptions: { headers: { 'X-App': 'a' } } },
     );
     expect(withStatic.implementation).toContain(
-      "new HttpHeaders(options?.headers ?? { 'X-App': 'a', })).set('X-Tenant', 'locked') });",
+      "new HttpHeaders(options?.headers)).set('X-Tenant', 'locked') });",
     );
   });
 });
@@ -489,7 +488,9 @@ describe('angular-query mutators (#4920)', () => {
     expect(implementation).toContain(
       'const listItems = (http: SecondParameter<typeof customClient>, signal?: AbortSignal) => {',
     );
-    expect(implementation).toContain("method: 'GET', signal }, http);");
+    expect(implementation).toContain(
+      "method: 'GET', signal }, http, undefined);",
+    );
     expect(implementation).toContain('listItems(http, signal);');
     expect(header).toContain('type SecondParameter<');
   });

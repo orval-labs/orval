@@ -35,7 +35,7 @@ export type ReadValue200Output = zod.output<typeof ReadValue200>;
 exports[`primitive response runtime validation (#4138) > wires and typechecks angular-query output 1`] = `
 {
   "parse": [
-    "    const request$ = http.get<ReadValue200Output>(url, options).pipe(map(data => ReadValue200.parse(data)));",
+    "    const request$ = http.get<ReadValue200Output>(url, $httpOptions).pipe(map(data => ReadValue200.parse(data)));",
   ],
   "schema": "import * as zod from 'zod';
 

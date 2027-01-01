@@ -15,6 +15,8 @@ export * from './getOtherReportHeaders';
 export * from './getReport200One';
 export * from './getReportParams';
 export * from './getStaticReportHeaders';
+export * from './getWithThreeArgumentsHeaders';
+export * from './getWithThreeArgumentsParams';
 export * from './listFilteredParams';
 export * from './listItemsHeaders';
 export * from './listItemsParams';

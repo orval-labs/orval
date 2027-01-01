@@ -1024,12 +1024,10 @@ writes these keys to the `HttpResourceRequest`: `withCredentials`, `timeout`,
 `params`, do not reach the resource. A config value cannot hold an `HttpContext`
 instance, so pass `context` at the call site.
 
-The two clients treat static `headers` differently. The resource merges header
-parameters and the `headers` of the call over them. The service drops them when
-the call passes `headers`. For an operation with multiple success content types,
-the service merges header parameters over them, sets `observe` and
-`responseType` itself, and ignores static `params` when the operation has query
-parameters.
+Both clients merge headers by name, ignoring case. Per-call headers override
+OpenAPI header parameters, which override static headers. The service keeps
+static query parameters when you choose a response media type. It sets
+`observe` and `responseType` itself.
 
 ```ts
 override: {

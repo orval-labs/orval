@@ -241,8 +241,10 @@ export const getJsonResponses = (
   context: ContextSpec,
 ): JsonResponse[] | undefined => {
   const { response } = verbOptions;
-  const { success } = response.types;
   const mediaTypes = getMediaTypes(verbOptions, context);
+  const success = mediaTypes?.isLocked
+    ? response.types.success.flatMap((type) => type.representations ?? [type])
+    : response.types.success;
   if (!mediaTypes) return;
   const hasJson = [...mediaTypes.responseTypes.values()].includes('json');
   if (

@@ -37,8 +37,9 @@ export const listItems = (
   }
 
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<void>(url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {

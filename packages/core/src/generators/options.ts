@@ -836,16 +836,13 @@ export const getAngularHttpHeadersExpression = ({
   jsonBody,
   declaredHeaders,
   staticHeaders,
-  callerHeaders = 'options?.headers',
   hasOptions = true,
   recordTypeName = 'Record',
 }: {
   jsonBody?: Omit<AngularJsonBody, 'implementation'>;
   declaredHeaders?: string;
-  /** The headers of `override.requestOptions`. The caller's replace them all. */
+  /** The headers of `override.requestOptions`. */
   staticHeaders?: string;
-  /** The caller's headers when they are not an `HttpHeaders`. */
-  callerHeaders?: string;
   /** Whether the method has an `options` parameter. */
   hasOptions?: boolean;
   /** See `getGlobalTypeNames`. */
@@ -853,11 +850,11 @@ export const getAngularHttpHeadersExpression = ({
 }): string => {
   const defaults = [
     declaredHeaders,
-    staticHeaders && `{ ...(options?.headers ? {} : ${staticHeaders}) }`,
+    staticHeaders,
     jsonBody && `{ ${getAngularContentTypeMember(jsonBody)} }`,
   ].filter((values) => values !== undefined);
   const base = hasOptions
-    ? `options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(${callerHeaders})`
+    ? `options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)`
     : 'new HttpHeaders()';
   if (defaults.length === 0) return `(${base})`;
 
@@ -1199,12 +1196,14 @@ export function generateAxiosOptions({
     }
   }
 
-  // The generated headers key also holds any static headers.
-  const mergesHeaders =
-    isRequestOptions && (!!headers || !!contentType || !!lockedHeaders);
   const { headers: staticHeaders, ...staticOptions } = isObject(requestOptions)
     ? requestOptions
     : {};
+  const hasAngularHeaders =
+    isAngular && !angularDispatch && isObject(staticHeaders);
+  const mergesHeaders =
+    isRequestOptions &&
+    (!!headers || !!contentType || !!lockedHeaders || hasAngularHeaders);
 
   if (isObject(requestOptions)) {
     // The operation body, generated observe, and locked options each supply
@@ -1266,24 +1265,19 @@ export function generateAxiosOptions({
       }
     }
 
-    if (angularJsonBody || (isAngular && headers && isObject(staticHeaders))) {
+    if (angularJsonBody || hasAngularHeaders) {
       const declaredHeaders = headers
         ? getAngularHeadersExpression(
             'headers ?? {}',
             requiredNullableHeaderKeys,
           )
         : undefined;
-      // The caller replaces the static headers. With header parameters,
-      // apply those first so a static key cannot mask a declared one.
-      const defaults = isObject(staticHeaders)
-        ? stringify(staticHeaders)
-        : undefined;
       value += `\n        headers: ${getAngularHttpHeadersExpression({
         jsonBody: angularJsonBody,
         declaredHeaders,
-        staticHeaders: headers ? defaults : undefined,
-        callerHeaders:
-          !headers && defaults ? `options?.headers ?? ${defaults}` : undefined,
+        staticHeaders: isObject(staticHeaders)
+          ? stringify(staticHeaders)
+          : undefined,
         recordTypeName,
       })},`;
     } else if (headers && isAngular) {

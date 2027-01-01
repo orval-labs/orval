@@ -47,14 +47,14 @@ describe('getMutatorInfo', () => {
       const result = await getMutatorInfo(
         path.join(basePath, 'default-anonymous-function-2-args.ts'),
       );
-      expect(result).toEqual({ numberOfParams: 2, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 2 });
     });
 
     it('should work for anonymous function with 3 args', async () => {
       const result = await getMutatorInfo(
         path.join(basePath, 'default-anonymous-function-3-args.ts'),
       );
-      expect(result).toEqual({ numberOfParams: 3, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 3 });
     });
 
     it('should work for anonymous lambda with 0 args', async () => {
@@ -78,14 +78,14 @@ describe('getMutatorInfo', () => {
       const result = await getMutatorInfo(
         path.join(basePath, 'default-anonymous-lambda-2-args.ts'),
       );
-      expect(result).toEqual({ numberOfParams: 2, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 2 });
     });
 
     it('should work for anonymous lambda with 3 args', async () => {
       const result = await getMutatorInfo(
         path.join(basePath, 'default-anonymous-lambda-3-args.ts'),
       );
-      expect(result).toEqual({ numberOfParams: 3, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 3 });
     });
 
     it('should work for anonymous lambda returning lambda with 0 args', async () => {
@@ -148,7 +148,7 @@ describe('getMutatorInfo', () => {
           namedExport: fn2Param.name,
         },
       );
-      expect(result).toEqual({ numberOfParams: 2, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 2 });
     });
 
     it('should work for function with 3 args', async () => {
@@ -158,7 +158,7 @@ describe('getMutatorInfo', () => {
           namedExport: fn3Param.name,
         },
       );
-      expect(result).toEqual({ numberOfParams: 3, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 3 });
     });
 
     it('should work for lambda with 0 args', async () => {
@@ -191,7 +191,7 @@ describe('getMutatorInfo', () => {
           namedExport: lambda2Param.name,
         },
       );
-      expect(result).toEqual({ numberOfParams: 2, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 2 });
     });
 
     it('should work for lambda with 3 args', async () => {
@@ -201,7 +201,7 @@ describe('getMutatorInfo', () => {
           namedExport: lambda3Param.name,
         },
       );
-      expect(result).toEqual({ numberOfParams: 3, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 3 });
     });
 
     it('should work for lambda returning lambda with 0 args', async () => {
@@ -251,7 +251,7 @@ describe('getMutatorInfo', () => {
           namedExport: fnCallback.name,
         },
       );
-      expect(result).toEqual({ numberOfParams: 2, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 2 });
     });
 
     it('should work for function returning lambda with 2 args', async () => {
@@ -350,7 +350,7 @@ describe('getMutatorInfo', () => {
 
       // Two declared parameters — the default argument must not be hoisted out
       // of the signature, which is what a downleveled bundle would do.
-      expect(result).toEqual({ numberOfParams: 2, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 2 });
     });
   });
 
@@ -381,7 +381,7 @@ describe('getMutatorInfo', () => {
         root: dir,
         namedExport: 'customInstance',
       });
-      expect(result).toEqual({ numberOfParams: 2, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 2 });
     });
 
     it('measures the implementation arity when function overloads are present', async () => {
@@ -493,12 +493,8 @@ describe('getMutatorInfo', () => {
     const headers = 'interface Options { headers?: HttpHeaders }';
     it.each<[string, string, object]>([
       ['(a: string, b: B, c?: C) => a', '', {}],
-      ['(a: string, b?: B, c?: C) => a', '', { hasOptionalSecondArg: true }],
-      [
-        '(a: string, b = 1, c: C = {}) => a',
-        '',
-        { hasOptionalSecondArg: true },
-      ],
+      ['(a: string, b?: B, c?: C) => a', '', {}],
+      ['(a: string, b = 1, c: C = {}) => a', '', {}],
       ['(a: string, b: B, c: C) => a', '', { requiresThirdArg: true }],
       ['(a: string, b: B, { d }: C) => a', '', { requiresThirdArg: true }],
       ['(a: string, b: B, c: C | undefined) => a', '', {}],
@@ -552,7 +548,7 @@ describe('getMutatorInfo', () => {
         root: dir,
         namedExport: 'customInstance',
       });
-      expect(result).toEqual({ numberOfParams: 2, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 2 });
     });
 
     it('matches esbuild parity on re-exports, type-shadowed names, and TS edge cases', async () => {

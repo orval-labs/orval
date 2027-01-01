@@ -33,6 +33,8 @@ import type {
   GetReport200One,
   GetReportParams,
   GetStaticReportHeaders,
+  GetWithThreeArgumentsHeaders,
+  GetWithThreeArgumentsParams,
   ListFilteredParams,
   ListItemsHeaders,
   ListItemsParams,
@@ -86,7 +88,7 @@ function mergeHeaders(
 ): unknown {
   if (headers instanceof HttpHeaders) {
     let merged: HttpHeaders = headers;
-    for (const [name, value] of Object.entries(defaults)) {
+    for (const [name, value] of Object.entries(defaults).reverse()) {
       if (value != null && !merged.has(name)) {
         merged = merged.set(
           name,
@@ -99,16 +101,13 @@ function mergeHeaders(
     }
     return merged;
   }
-  const lockedNames = Object.keys(locked).map((name) => name.toLowerCase());
-  return {
-    ...Object.fromEntries(
-      Object.entries({
-        ...defaults,
-        ...(headers as object | undefined),
-      }).filter(([name]) => !lockedNames.includes(name.toLowerCase())),
-    ),
-    ...locked,
-  };
+  const byName = new Map<string, [string, unknown]>();
+  for (const source of [defaults, headers as object | undefined, locked]) {
+    for (const [name, value] of Object.entries(source ?? {})) {
+      if (value != null) byName.set(name.toLowerCase(), [name, value]);
+    }
+  }
+  return Object.fromEntries(byName.values());
 }
 
 type AngularHttpParamValue =
@@ -206,10 +205,11 @@ export const listItems = (
     ),
   });
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<NamesResponse>(url, {
     withCredentials: true,
     timeout: 5000,
-    ...options,
+    ...$httpOptions,
     params: httpParams,
     headers: Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
@@ -227,9 +227,7 @@ export const listItems = (
             : [];
         }),
       ),
-      {
-        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      },
+      { 'x-tenant': 'static', 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -339,11 +337,12 @@ export const createItem = (
   }
 
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post<NamesResponse>(url, createItemBody, {
     withCredentials: true,
     timeout: 5000,
     params: { format: 'full' },
-    ...options,
+    ...$httpOptions,
     headers: Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -360,9 +359,7 @@ export const createItem = (
             : [];
         }),
       ),
-      {
-        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      },
+      { 'x-tenant': 'static', 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -479,12 +476,22 @@ export const deleteItem = (
   }
 
   const url = `/items/${id}`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.delete<void>(url, {
     withCredentials: true,
     timeout: 5000,
-    headers: { 'x-tenant': 'static', 'X-App': 'orval' },
     params: { format: 'full' },
-    ...options,
+    ...$httpOptions,
+    headers: Object.entries<string | string[]>({
+      'x-tenant': 'static',
+      'X-App': 'orval',
+    }).reduce(
+      (merged, [key, value]) =>
+        merged.has(key) ? merged : merged.set(key, value),
+      options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers),
+    ),
   });
   if (options?.signal) {
     return lastValueFrom(
@@ -593,24 +600,31 @@ export const getReport = (
 
   const httpParams = new HttpParams({
     fromObject: filterParams(
-      { ...params, ...paramsToObject(options?.params) },
+      { ...{ format: 'full' }, ...params, ...paramsToObject(options?.params) },
       new Set<string>([]),
     ),
   });
   const url = `/report`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const request$ = http.request('GET', url, {
     withCredentials: true,
     timeout: 60000,
-    ...options,
+    ...$httpOptions,
     params: httpParams,
-    headers: (options?.headers instanceof HttpHeaders
-      ? options.headers
-      : new HttpHeaders(
-          options?.headers ?? { 'x-tenant': 'static', 'X-App': 'orval' },
-        )
-    ).set('Accept', $accept),
+    headers: Object.entries<string | string[]>({
+      'x-tenant': 'static',
+      'X-App': 'orval',
+    })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', $accept),
     responseType: $responseType,
   });
   if (options?.signal) {
@@ -724,12 +738,22 @@ export const getNotes = (
   }
 
   const url = `/notes`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get(url, {
     withCredentials: true,
     timeout: 60000,
-    headers: { 'x-tenant': 'static', 'X-App': 'orval' },
     params: { format: 'full' },
-    ...options,
+    ...$httpOptions,
+    headers: Object.entries<string | string[]>({
+      'x-tenant': 'static',
+      'X-App': 'orval',
+    }).reduce(
+      (merged, [key, value]) =>
+        merged.has(key) ? merged : merged.set(key, value),
+      options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers),
+    ),
     responseType: 'text',
   });
   if (options?.signal) {
@@ -898,10 +922,11 @@ export const getLocked = (
   }
 
   const url = `/locked`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<NamesResponse>(url, {
     timeout: 5000,
     params: { format: 'full' },
-    ...options,
+    ...$httpOptions,
     withCredentials: false,
     headers: Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
@@ -919,9 +944,7 @@ export const getLocked = (
             : [];
         }),
       ),
-      {
-        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      },
+      { 'x-tenant': 'static', 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -1028,11 +1051,12 @@ export const getLockedReport = (
   }
 
   const url = `/accept/locked`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get(url, {
     withCredentials: true,
     timeout: 5000,
     params: { format: 'full' },
-    ...options,
+    ...$httpOptions,
     headers: Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -1049,9 +1073,7 @@ export const getLockedReport = (
             : [];
         }),
       ),
-      {
-        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      },
+      { 'x-tenant': 'static', 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -1166,6 +1188,7 @@ export const getStaticReport = (
   }
 
   const url = `/accept/static`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept =
     options?.accept ??
     (['application/json', 'text/plain'] as const).find(
@@ -1177,7 +1200,7 @@ export const getStaticReport = (
     withCredentials: true,
     timeout: 5000,
     params: { format: 'full' },
-    ...options,
+    ...$httpOptions,
     headers: Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -1194,9 +1217,7 @@ export const getStaticReport = (
             : [];
         }),
       ),
-      {
-        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      },
+      { 'x-tenant': 'static', 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -1328,6 +1349,7 @@ export const getOtherReport = (
   }
 
   const url = `/accept/other`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept =
     options?.accept ??
     (['application/json', 'text/plain'] as const).find(
@@ -1339,7 +1361,7 @@ export const getOtherReport = (
     withCredentials: true,
     timeout: 5000,
     params: { format: 'full' },
-    ...options,
+    ...$httpOptions,
     headers: Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -1356,9 +1378,7 @@ export const getOtherReport = (
             : [];
         }),
       ),
-      {
-        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      },
+      { 'x-tenant': 'static', 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -1488,11 +1508,12 @@ export const getOnlyJsonReport = (
   }
 
   const url = `/accept/only-json`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<Report>(url, {
     withCredentials: true,
     timeout: 5000,
     params: { format: 'full' },
-    ...options,
+    ...$httpOptions,
     headers: Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -1509,9 +1530,7 @@ export const getOnlyJsonReport = (
             : [];
         }),
       ),
-      {
-        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      },
+      { 'x-tenant': 'static', 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(
@@ -1624,12 +1643,23 @@ export const getTextReport = (
   }
 
   const url = `/accept/text`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get(url, {
     withCredentials: true,
     timeout: 5000,
-    headers: { 'x-tenant': 'static', 'X-App': 'orval', Accept: 'text/static' },
     params: { format: 'full' },
-    ...options,
+    ...$httpOptions,
+    headers: Object.entries<string | string[]>({
+      'x-tenant': 'static',
+      'X-App': 'orval',
+      Accept: 'text/static',
+    }).reduce(
+      (merged, [key, value]) =>
+        merged.has(key) ? merged : merged.set(key, value),
+      options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers),
+    ),
     responseType: 'text',
   });
   if (options?.signal) {
@@ -1726,21 +1756,25 @@ export const getLockedTextReport = (
   }
 
   const url = `/accept/locked-text`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get(url, {
     withCredentials: true,
     timeout: 5000,
     params: { format: 'full' },
-    ...options,
-    headers: (options?.headers instanceof HttpHeaders
-      ? options.headers
-      : new HttpHeaders(
-          options?.headers ?? {
-            'x-tenant': 'static',
-            'X-App': 'orval',
-            Accept: 'text/csv',
-          },
-        )
-    ).set('Accept', 'text/html'),
+    ...$httpOptions,
+    headers: Object.entries<string | string[]>({
+      'x-tenant': 'static',
+      'X-App': 'orval',
+      Accept: 'text/csv',
+    })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', 'text/html'),
     responseType: 'text',
   });
   if (options?.signal) {
@@ -1847,12 +1881,22 @@ export const listSerialized = (
     ),
   );
   const url = `/serialized`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<NamesResponse>(url, {
     withCredentials: true,
     timeout: 5000,
-    headers: { 'x-tenant': 'static', 'X-App': 'orval' },
-    ...options,
+    ...$httpOptions,
     params: httpParams,
+    headers: Object.entries<string | string[]>({
+      'x-tenant': 'static',
+      'X-App': 'orval',
+    }).reduce(
+      (merged, [key, value]) =>
+        merged.has(key) ? merged : merged.set(key, value),
+      options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers),
+    ),
   });
   if (options?.signal) {
     return lastValueFrom(
@@ -1958,12 +2002,22 @@ export const listFiltered = (
     ...paramsToObject(options?.params),
   });
   const url = `/filtered`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<NamesResponse>(url, {
     withCredentials: true,
     timeout: 5000,
-    headers: { 'x-tenant': 'static', 'X-App': 'orval' },
-    ...options,
+    ...$httpOptions,
     params: httpParams,
+    headers: Object.entries<string | string[]>({
+      'x-tenant': 'static',
+      'X-App': 'orval',
+    }).reduce(
+      (merged, [key, value]) =>
+        merged.has(key) ? merged : merged.set(key, value),
+      options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers),
+    ),
   });
   if (options?.signal) {
     return lastValueFrom(
@@ -2158,7 +2212,7 @@ export function injectGetWithHttpHeaders<
 }
 
 export const getWithTwoArguments = (
-  http?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {
@@ -2246,7 +2300,9 @@ export function injectGetWithTwoArguments<
 }
 
 export const getWithThreeArguments = (
-  http?: SecondParameter<typeof withOptions>,
+  params: undefined | GetWithThreeArgumentsParams,
+  headers: undefined | GetWithThreeArgumentsHeaders,
+  http: SecondParameter<typeof withOptions>,
   options?: ThirdParameter<typeof withOptions>,
   signal?: AbortSignal,
 ) => {
@@ -2255,20 +2311,56 @@ export const getWithThreeArguments = (
   }
 
   return withOptions<NamesResponse>(
-    { url: `/mutator/three`, method: 'GET', signal },
+    {
+      url: `/mutator/three`,
+      method: 'GET',
+      headers:
+        headers &&
+        (Object.fromEntries(
+          Object.entries(headers)
+            .filter(([, value]) => value != null)
+            .map(([key, value]) => [
+              key,
+              Array.isArray(value)
+                ? value.filter((item) => item != null)
+                : value,
+            ]),
+        ) as NonNullable<typeof headers>),
+      params: filterParams(params ?? {}, new Set<string>([])),
+      signal,
+    },
     http,
     {
       withCredentials: true,
       timeout: 5000,
       params: { format: 'full' },
-      headers: { 'x-tenant': 'static', 'X-App': 'orval' },
       ...options,
+      headers: mergeHeaders(
+        options?.headers,
+        {
+          ...{ 'x-tenant': 'static', 'X-App': 'orval' },
+          ...(headers &&
+            (Object.fromEntries(
+              Object.entries(headers)
+                .filter(([, value]) => value != null)
+                .map(([key, value]) => [
+                  key,
+                  Array.isArray(value)
+                    ? value.filter((item) => item != null)
+                    : value,
+                ]),
+            ) as NonNullable<typeof headers>)),
+        },
+        {},
+      ),
     },
   );
 };
 
-export const getGetWithThreeArgumentsQueryKey = () => {
-  return [`/mutator/three`] as const;
+export const getGetWithThreeArgumentsQueryKey = (
+  params?: GetWithThreeArgumentsParams,
+) => {
+  return [`/mutator/three`, ...(params ? [params] : [])] as const;
 };
 
 export const getGetWithThreeArgumentsQueryOptions = <
@@ -2276,6 +2368,8 @@ export const getGetWithThreeArgumentsQueryOptions = <
   TError = unknown,
 >(
   http: HttpClient,
+  params?: GetWithThreeArgumentsParams,
+  headers?: GetWithThreeArgumentsHeaders,
   options?: {
     query?: Partial<
       CreateQueryOptions<
@@ -2289,11 +2383,13 @@ export const getGetWithThreeArgumentsQueryOptions = <
 ) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getGetWithThreeArgumentsQueryKey();
+  const queryKey =
+    queryOptions?.queryKey ?? getGetWithThreeArgumentsQueryKey(params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getWithThreeArguments>>
-  > = ({ signal }) => getWithThreeArguments(http, requestOptions, signal);
+  > = ({ signal }) =>
+    getWithThreeArguments(params, headers, http, requestOptions, signal);
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getWithThreeArguments>>,
@@ -2311,6 +2407,12 @@ export function injectGetWithThreeArguments<
   TData = Awaited<ReturnType<typeof getWithThreeArguments>>,
   TError = unknown,
 >(
+  params?:
+    | GetWithThreeArgumentsParams
+    | (() => GetWithThreeArgumentsParams | undefined),
+  headers?:
+    | GetWithThreeArgumentsHeaders
+    | (() => GetWithThreeArgumentsHeaders | undefined),
   options?:
     | {
         query?: Partial<
@@ -2336,9 +2438,17 @@ export function injectGetWithThreeArguments<
   const http = inject(HttpClient);
 
   const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _params = typeof params === 'function' ? params() : params;
+    const _headers = typeof headers === 'function' ? headers() : headers;
     // Resolve options if getter function (for signal reactivity)
     const _options = typeof options === 'function' ? options() : options;
-    return getGetWithThreeArgumentsQueryOptions(http, _options);
+    return getGetWithThreeArgumentsQueryOptions(
+      http,
+      _params,
+      _headers,
+      _options,
+    );
   }) as CreateQueryResult<TData, TError>;
 
   return query;
@@ -2346,7 +2456,7 @@ export function injectGetWithThreeArguments<
 
 export const postWithThreeArguments = (
   postWithThreeArgumentsBody: string,
-  http?: SecondParameter<typeof withOptions>,
+  http: SecondParameter<typeof withOptions>,
   options?: Omit<
     NonNullable<ThirdParameter<typeof withOptions>>,
     'withCredentials'
@@ -2374,8 +2484,8 @@ export const postWithThreeArguments = (
       headers: mergeHeaders(
         options?.headers,
         {
-          ...{ 'Content-Type': 'application/json' },
           ...{ 'x-tenant': 'static', 'X-App': 'orval' },
+          ...{ 'Content-Type': 'application/json' },
         },
         { 'X-Tenant': 'locked' },
       ),

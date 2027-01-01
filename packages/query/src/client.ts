@@ -183,7 +183,7 @@ export const getRawResponseType = (
  * schemas, see {@link getRawResponseType}. A locked `Accept` header leaves the
  * type of one media type.
  */
-export const getAngularResponseType = (
+export const getAngularSuccessType = (
   verbOptions: GeneratorVerbOptions,
   context: GeneratorOptions['context'],
 ): { responseType: string; rawResponseType?: string } => {
@@ -359,7 +359,7 @@ export const generateAngularHttpRequestFunction = (
   const onlyAccept = accept ? undefined : getOnlyAccept(verbOptions, context);
   // `HttpClient` returns a text or blob body unparsed, so it has no schema to
   // go through.
-  const { responseType, rawResponseType } = getAngularResponseType(
+  const { responseType, rawResponseType } = getAngularSuccessType(
     verbOptions,
     context,
   );
@@ -424,15 +424,11 @@ export const generateAngularHttpRequestFunction = (
         queryObjectSerialization: override.angular.queryObjectSerialization,
         useBigInt: override.useBigInt,
       });
-  // As in the `angular` client, the caller's params go over those of the
-  // operation, those over the static ones, and the filter and the serializer
-  // get them all. That client ignores the static params of an operation with
-  // several response media types.
   const { httpClientOptions, paramsToObject } = getAngularRequestOptionNames(
     context.reservedSchemaNames,
   );
   const mergedParams = isRequestOptions
-    ? `{ ${configured.staticParams && !accept ? `...${configured.staticParams}, ` : ''}...${operationParams}, ...${paramsToObject}(options?.params) }`
+    ? `{ ${configured.staticParams ? `...${configured.staticParams}, ` : ''}...${operationParams}, ...${paramsToObject}(options?.params) }`
     : undefined;
   // Either hook gets the values as they are. A `paramsFilter` gets all of
   // them. A `paramsSerializer` gets what the filter returns or, without one,
@@ -505,20 +501,14 @@ export const generateAngularHttpRequestFunction = (
   // media type that `responseType` belongs to.
   const setHeaders = `${configured.setLockedHeaders}${acceptValue ? `.set('Accept', ${acceptValue})` : ''}`;
   const mergesHeaders =
-    isRequestOptions && !!(jsonBody ?? declaredHeaders ?? setHeaders);
+    isRequestOptions &&
+    !!(jsonBody ?? declaredHeaders ?? configured.staticHeaders ?? setHeaders);
   if (mergesHeaders) {
-    // The caller's headers replace the static ones, as in the `angular` client.
-    // Header parameters go first, so a static header cannot hide one.
-    const { staticHeaders } = configured;
     httpOptions.push(
       `headers: ${getAngularHttpHeadersExpression({
         jsonBody,
         declaredHeaders,
-        staticHeaders: declaredHeaders ? staticHeaders : undefined,
-        callerHeaders:
-          !declaredHeaders && staticHeaders
-            ? `options?.headers ?? ${staticHeaders}`
-            : undefined,
+        staticHeaders: configured.staticHeaders,
         recordTypeName: getGlobalTypeNames(context).record,
       })}${setHeaders}`,
     );
@@ -559,13 +549,19 @@ export const generateAngularHttpRequestFunction = (
   // what the operation declares.
   const staticMembers = [
     ...configured.staticMembers,
-    ...(configured.staticHeaders && !mergesHeaders
-      ? [`headers: ${configured.staticHeaders}`]
-      : []),
     ...(configured.staticParams && !hasQueryParams
       ? [`params: ${configured.staticParams}`]
       : []),
   ];
+  const localKeys = [
+    ...(hasSignal ? ['signal: _signal'] : []),
+    ...(accept ? ['accept: _accept'] : []),
+  ];
+  const splitOptions = isRequestOptions && localKeys.length > 0;
+  const forwarded = splitOptions ? '$httpOptions' : 'options';
+  const optionsDeclaration = splitOptions
+    ? `const { ${localKeys.join(', ')}, ...$httpOptions } = options ?? {};\n    `
+    : '';
   const getOptionsArgument = (members: string[] = []) => {
     const generated = [...httpOptions, ...members];
     if (!isRequestOptions) {
@@ -573,8 +569,8 @@ export const generateAngularHttpRequestFunction = (
     }
     const overrides = [...configured.lockedMembers, ...generated];
     return staticMembers.length > 0 || overrides.length > 0
-      ? `, { ${[...staticMembers, '...options', ...overrides].join(', ')} }`
-      : ', options';
+      ? `, { ${[...staticMembers, `...${forwarded}`, ...overrides].join(', ')} }`
+      : `, ${forwarded}`;
   };
   const optionsStr = getOptionsArgument();
 
@@ -701,7 +697,7 @@ export const generateAngularHttpRequestFunction = (
   ): ${getGlobalTypeNames(context).promise}<${dataType}> => {
     ${hasSignal ? getAbortCheck('options?.signal', context) : ''}${bodyForm}
     ${urlConstruction}
-    ${acceptDeclarations}${responseDeclaration}const request$ = ${httpCall};
+    ${optionsDeclaration}${acceptDeclarations}${responseDeclaration}const request$ = ${httpCall};
 ${
   hasSignal
     ? `    if (options?.signal) {
@@ -1250,21 +1246,6 @@ export const getHookOptions = ({
   return value;
 };
 
-// Helper to deduplicate union type string: "A | B | B" -> "A | B"
-const dedupeUnionTypes = (types: string): string => {
-  if (!types) return types;
-  // Split by '|', trim spaces, filter out empty, and dedupe using a Set
-  const unique = [
-    ...new Set(
-      types
-        .split('|')
-        .map((t) => t.trim())
-        .filter(Boolean),
-    ),
-  ];
-  return unique.join(' | ');
-};
-
 export const getQueryErrorType = (
   operationName: string,
   response: GetterResponse,
@@ -1273,7 +1254,7 @@ export const getQueryErrorType = (
   forceSuccessResponse?: boolean,
   includeHttpErrorResponse?: boolean,
 ) => {
-  const errorsType = dedupeUnionTypes(response.definition.errors || 'unknown');
+  const errorsType = dedupeUnionType(response.definition.errors || 'unknown');
 
   if (mutator) {
     const errorTypeArgument =

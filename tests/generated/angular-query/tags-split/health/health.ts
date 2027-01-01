@@ -36,7 +36,8 @@ export const healthCheck = (
   }
 
   const url = `/health`;
-  const request$ = http.get(url, { ...options, responseType: 'text' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'text' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),

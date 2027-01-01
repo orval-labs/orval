@@ -198,6 +198,7 @@ export const report = (
     ),
   });
   const url = `/report`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
     $accept === 'text/plain'
@@ -206,7 +207,7 @@ export const report = (
         ? 'blob'
         : 'json';
   const $response = http.request('GET', url, {
-    ...options,
+    ...$httpOptions,
     params: httpParams,
     headers: (options?.headers instanceof HttpHeaders
       ? options.headers
@@ -380,10 +381,11 @@ export const createReport = (
   }
 
   const url = `/report`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const $response = http.request('POST', url, {
-    ...options,
+    ...$httpOptions,
     headers: (options?.headers instanceof HttpHeaders
       ? options.headers
       : new HttpHeaders(options?.headers)
@@ -528,10 +530,11 @@ export const getExport = (
   }
 
   const url = `/exports/${accept}`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
   const $response = http.request('GET', url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -744,6 +747,7 @@ export const getDeclared = (
   }
 
   const url = `/declared`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept =
     options?.accept ??
     (['application/json', 'text/plain'] as const).find(
@@ -752,7 +756,7 @@ export const getDeclared = (
     'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const $response = http.request('GET', url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -958,6 +962,7 @@ export const getDeclaredItem = (
   }
 
   const url = `/declared-item`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept =
     options?.accept ??
     (['application/json', 'text/plain'] as const).find(
@@ -966,7 +971,7 @@ export const getDeclaredItem = (
     'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const $response = http.request('GET', url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -1200,9 +1205,10 @@ export const getXml = (
   }
 
   const url = `/xml`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
     .get<ReportResponse>(url, {
-      ...options,
+      ...$httpOptions,
       headers: Object.entries<string | string[]>(
         Object.fromEntries(
           Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -1367,10 +1373,11 @@ export const getCsvFile = (
   }
 
   const url = `/csv-file`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'blob' : 'json';
   const request$ = http.request('GET', url, {
-    ...options,
+    ...$httpOptions,
     headers: (options?.headers instanceof HttpHeaders
       ? options.headers
       : new HttpHeaders(options?.headers)
@@ -1520,8 +1527,9 @@ export const getNamedCsvFile = (
   }
 
   const url = `/csv-file/${name}`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<Item>(url, options)
+    .get<Item>(url, $httpOptions)
     .pipe(map((data) => deserializeGetNamedCsvFileResponse(data as Item)));
   if (options?.signal) {
     return lastValueFrom(
@@ -1689,11 +1697,12 @@ export const getVersions = (
     ),
   });
   const url = `/versions`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const request$ = http
     .get<
       Item | Version
-    >(url, { ...options, params: httpParams, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept) })
+    >(url, { ...$httpOptions, params: httpParams, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept) })
     .pipe(
       map((data) =>
         $accept === 'application/json'
@@ -1885,10 +1894,11 @@ export const getVendor = (
   }
 
   const url = `/vendor`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/vnd.item+json';
   const request$ = http
     .get<Item>(url, {
-      ...options,
+      ...$httpOptions,
       headers: (options?.headers instanceof HttpHeaders
         ? options.headers
         : new HttpHeaders(options?.headers)
@@ -2052,10 +2062,11 @@ export const getNotes = (
   }
 
   const url = `/notes`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'text/plain';
   const $responseType = $accept === 'image/png' ? 'blob' : 'text';
   const request$ = http.request('GET', url, {
-    ...options,
+    ...$httpOptions,
     headers: (options?.headers instanceof HttpHeaders
       ? options.headers
       : new HttpHeaders(options?.headers)
@@ -2231,8 +2242,9 @@ export const listItems = (
   }
 
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<Item[]>(url, options)
+    .get<Item[]>(url, $httpOptions)
     .pipe(map((data) => deserializeListItemsResponse(data as Item[])));
   if (options?.signal) {
     return lastValueFrom(

@@ -145,7 +145,8 @@ export const listPets = (
     ),
   });
   const url = `/pets`;
-  const request$ = http.get<Pets>(url, { ...options, params: httpParams });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get<Pets>(url, { ...$httpOptions, params: httpParams });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -249,8 +250,9 @@ export const createPets = (
     ),
   });
   const url = `/pets`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post<Pet>(url, createPetsBody, {
-    ...options,
+    ...$httpOptions,
     params: httpParams,
   });
   if (options?.signal) {
@@ -360,7 +362,8 @@ export const showPetById = (
   }
 
   const url = `/pets/${petId}`;
-  const request$ = http.get<Pet>(url, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get<Pet>(url, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -462,7 +465,8 @@ export const deletePetById = (
   }
 
   const url = `/pets/${petId}`;
-  const request$ = http.delete<void>(url, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.delete<void>(url, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -571,7 +575,8 @@ export const healthCheck = (
   }
 
   const url = `/health`;
-  const request$ = http.get(url, { ...options, responseType: 'text' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'text' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -664,7 +669,8 @@ export const showPetWithOwner = (
   }
 
   const url = `/pets/${petId}/owner`;
-  const request$ = http.get<PetWithTag>(url, options);
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get<PetWithTag>(url, $httpOptions);
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),

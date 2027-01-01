@@ -430,7 +430,7 @@ export class AngularMultiContentRequestOptionsService {
     options?: HttpClientOptions,
   ): Observable<Report | string | Blob> {
     const filteredParams2 = filterParams(
-      { ...params, ...paramsToObject(options?.params) },
+      { ...{ format: 'full' }, ...params, ...paramsToObject(options?.params) },
       new Set<string>([]),
     );
 
@@ -912,9 +912,7 @@ export class AngularMultiContentRequestOptionsService {
             : [];
         }),
       ),
-      {
-        ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      },
+      { 'x-tenant': 'static', 'X-App': 'orval' },
     )
       .flatMap(Object.entries)
       .reduce(

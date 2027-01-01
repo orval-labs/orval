@@ -256,7 +256,11 @@ export const listItems = (
     ),
   });
   const url = `/items`;
-  const request$ = http.get<string[]>(url, { ...options, params: httpParams });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get<string[]>(url, {
+    ...$httpOptions,
+    params: httpParams,
+  });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -352,6 +356,7 @@ export const createItem = (
   }
 
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post<void>(
     url,
     globalThis.JSON.stringify(item, (_key, v: unknown) =>
@@ -362,7 +367,7 @@ export const createItem = (
         : v,
     ),
     {
-      ...options,
+      ...$httpOptions,
       headers: Object.entries<string>({
         'Content-Type': 'application/json',
       }).reduce(
@@ -477,8 +482,9 @@ export const queryItems = (
   }
 
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.request<string[]>('QUERY', url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string>({
       'Content-Type': 'application/json',
     }).reduce(
@@ -599,8 +605,9 @@ export const deleteItems = (
   }
 
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.delete<void>(url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string>({
       'Content-Type': 'application/json',
     }).reduce(
@@ -727,6 +734,7 @@ export const replaceItem = (
   }
 
   const url = `/items/${key}/${v}`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.put<void>(
     url,
     globalThis.JSON.stringify(item, (_key, v: unknown) =>
@@ -737,7 +745,7 @@ export const replaceItem = (
         : v,
     ),
     {
-      ...options,
+      ...$httpOptions,
       headers: [
         Object.fromEntries(
           Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -877,6 +885,7 @@ export const patchLatestItem = (
   }
 
   const url = `/items/latest`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.patch<void>(
     url,
     globalThis.JSON.stringify(item, (_key, v: unknown) =>
@@ -887,7 +896,7 @@ export const patchLatestItem = (
         : v,
     ),
     {
-      ...options,
+      ...$httpOptions,
       headers: Object.entries<string>({
         ...(item === undefined
           ? {}
@@ -1010,6 +1019,7 @@ export const searchItems = (
   }
 
   const url = `/items/search`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post<string[]>(
     url,
     globalThis.JSON.stringify(item, (_key, v: unknown) =>
@@ -1020,7 +1030,7 @@ export const searchItems = (
         : v,
     ),
     {
-      ...options,
+      ...$httpOptions,
       headers: [
         Object.fromEntries(
           Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -1161,10 +1171,11 @@ export const exportItems = (
   }
 
   const url = `/items/export`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
   const request$ = http.request('POST', url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string>({
       ...(item === undefined ? {} : { 'Content-Type': 'application/json' }),
     })
@@ -1299,10 +1310,11 @@ export const importItems = (
   }
 
   const url = `/items/import`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
   const request$ = http.request('POST', url, {
-    ...options,
+    ...$httpOptions,
     headers: Object.entries<string>({ 'Content-Type': 'application/json' })
       .reduce(
         (merged, [key, value]) =>
@@ -1433,6 +1445,7 @@ export const searchTypedItems = (
   }
 
   const url = `/items/search/typed`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post<string[]>(
     url,
     globalThis.JSON.stringify(item, (_key, v: unknown) =>
@@ -1443,7 +1456,7 @@ export const searchTypedItems = (
         : v,
     ),
     {
-      ...options,
+      ...$httpOptions,
       headers: [
         Object.fromEntries(
           Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -1588,10 +1601,11 @@ export const exportTypedItems = (
   }
 
   const url = `/items/search/typed/export`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
   const request$ = http.request('POST', url, {
-    ...options,
+    ...$httpOptions,
     headers: [
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -1748,6 +1762,7 @@ export const searchItemsByDay = (
   }
 
   const url = `/items/search/day`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post<string[]>(
     url,
     globalThis.JSON.stringify(
@@ -1760,7 +1775,7 @@ export const searchItemsByDay = (
           : v,
     ),
     {
-      ...options,
+      ...$httpOptions,
       headers: Object.entries<string>({
         'Content-Type': 'application/json',
       }).reduce(
@@ -1891,6 +1906,7 @@ export const searchItemsByInstant = (
   }
 
   const url = `/items/search/instant`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post<string[]>(
     url,
     globalThis.JSON.stringify(date, (_key, v: unknown) =>
@@ -1901,7 +1917,7 @@ export const searchItemsByInstant = (
         : v,
     ),
     {
-      ...options,
+      ...$httpOptions,
       headers: Object.entries<string>({
         'Content-Type': 'application/json',
       }).reduce(
@@ -2023,6 +2039,7 @@ export const searchScheduledItems = (
   }
 
   const url = `/items/search/scheduled`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post<string[]>(
     url,
     globalThis.JSON.stringify(
@@ -2035,7 +2052,7 @@ export const searchScheduledItems = (
           : v,
     ),
     {
-      ...options,
+      ...$httpOptions,
       headers: Object.entries<string>({
         'Content-Type': 'application/json',
       }).reduce(
@@ -2176,7 +2193,11 @@ export const listItemsSerialized = (
     ),
   );
   const url = `/items/serialized`;
-  const request$ = http.get<string[]>(url, { ...options, params: httpParams });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get<string[]>(url, {
+    ...$httpOptions,
+    params: httpParams,
+  });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -2274,8 +2295,8 @@ export function injectListItemsSerialized<
 
 export const createItemWithMutator = (
   item: Item,
-  params?: CreateItemWithMutatorParams,
-  http?: SecondParameter<typeof bigintJsonBody>,
+  params: undefined | CreateItemWithMutatorParams,
+  http: SecondParameter<typeof bigintJsonBody>,
   signal?: AbortSignal,
 ) => {
   if (signal?.aborted) {

@@ -14,6 +14,8 @@ import {
 import { getJsonResponses, getResponseAccept } from '../accept';
 import {
   getAngularHookOptions,
+  getAngularRequestOptionsHeader,
+  resolveAngularRequestOptions,
   getAngularMutationOptionsStatement,
   getAngularMutationRequestArguments,
   getAngularQueryRequestArguments,
@@ -50,6 +52,11 @@ import {
 // of the shared helpers.
 const usesHttpClient = ({ httpClient }: { httpClient: OutputHttpClient }) =>
   httpClient === OutputHttpClient.ANGULAR;
+
+export const angularRequestOptions = {
+  header: getAngularRequestOptionsHeader,
+  resolve: resolveAngularRequestOptions,
+};
 
 export const createAngularAdapter = ({
   hasQueryV5,

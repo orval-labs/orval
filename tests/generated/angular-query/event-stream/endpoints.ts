@@ -37,7 +37,8 @@ export const streamEvents = (
   }
 
   const url = `/events`;
-  const request$ = http.get(url, { ...options, responseType: 'text' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'text' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -55,7 +56,8 @@ export const getLatestEvent = (
   }
 
   const url = `/events/latest`;
-  const request$ = http.get(url, { ...options, responseType: 'text' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'text' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -150,8 +152,9 @@ export const saveLatestEvent = (
   }
 
   const url = `/events/latest`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.post(url, undefined, {
-    ...options,
+    ...$httpOptions,
     responseType: 'text',
   });
   if (options?.signal) {

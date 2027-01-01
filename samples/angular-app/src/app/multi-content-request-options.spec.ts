@@ -63,7 +63,6 @@ describe('requestOptions of methods with several response media types', () => {
 
   const tenant = { 'X-Tenant': 'declared' };
   const path = ['a', 'b', 'c'] as const;
-  const url = '/reports/a/b/c?page=2';
 
   const callerHeaders: [name: string, headers: Headers | undefined][] = [
     ['no headers', undefined],
@@ -127,7 +126,7 @@ describe('requestOptions of methods with several response media types', () => {
     ],
   ];
 
-  describe.each(methods)('observeMode %s', (_mode, call) => {
+  describe.each(methods)('observeMode %s', (mode, call) => {
     it.each(callerHeaders)(
       'sends what a method with one media type sends for %s',
       (_name, headers) => {
@@ -135,7 +134,12 @@ describe('requestOptions of methods with several response media types', () => {
         const single = optionsOf(send(service.getSummary(tenant, options)));
         const request = send(call('text/plain', options));
 
-        expect(request.urlWithParams).toBe(url);
+        // Only getReport configures a static format parameter.
+        expect(request.urlWithParams).toBe(
+          mode === 'default'
+            ? '/reports/a/b/c?format=full&page=2'
+            : '/reports/a/b/c?page=2',
+        );
         expect(optionsOf(request)).toEqual({
           ...single,
           headers: { ...single.headers, accept: ['text/plain'] },
@@ -194,11 +198,12 @@ describe('requestOptions of methods with several response media types', () => {
   it.each<[name: string, headers: Headers]>([
     ['a plain object', { 'X-Extra': 'caller' }],
     ['HttpHeaders', new HttpHeaders({ 'X-Extra': 'caller' })],
-  ])('replaces the static headers with those in %s', (_name, headers) => {
+  ])('keeps unrelated static headers with %s', (_name, headers) => {
     const request = send(service.getExport(tenant, 'text/plain', { headers }));
 
     expect(headersOf(request)).toEqual({
       'x-extra': ['caller'],
+      'x-app': ['orval'],
       'x-tenant': ['declared'],
       accept: ['text/plain'],
     });

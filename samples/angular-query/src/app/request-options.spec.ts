@@ -200,6 +200,24 @@ describe('request options of angular-query', () => {
     );
   });
 
+  it('keeps cancellation and negotiation out of HttpClient options', async () => {
+    const request = vi.spyOn(http, 'request');
+    const sent = await sentBy(query(getGetReportQueryOptions(http, { page: 2 }, {
+      accept: 'text/plain',
+      http: { headers: { 'x-APP': 'caller', ACCEPT: 'application/json' } },
+    })));
+    const options = request.mock.calls[0][2];
+    expect(options).not.toHaveProperty('signal');
+    expect(options).not.toHaveProperty('accept');
+    expect(sent.url).toBe('/report?format=full&page=2');
+    expect(sent.headers).toEqual({
+      'x-app': ['caller'],
+      'x-tenant': ['static'],
+      accept: ['text/plain'],
+    });
+    request.mockRestore();
+  });
+
   it('sends the static options, which one call can replace', async () => {
     const staticOptions = {
       withCredentials: true,
@@ -228,7 +246,7 @@ describe('request options of angular-query', () => {
       timeout: 100,
       url: '/items?format=full&page=3',
     });
-    expect(sent.headers).toEqual({ 'x-tenant': ['caller'] });
+    expect(sent.headers).toEqual({ 'x-tenant': ['caller'], 'x-app': ['orval'] });
   });
 
   it('sends no static options with requestOptions: false', async () => {
@@ -296,7 +314,7 @@ describe('request options of angular-query', () => {
     },
   );
 
-  it('sends params without operation params to a paramsSerializer, unlike the service', async () => {
+  it('serializes the same defaults and caller params as the service without operation params', async () => {
     const options = { params: { extra: 'caller' } };
 
     const sent = await sentBy(
@@ -307,7 +325,7 @@ describe('request options of angular-query', () => {
     ).toBe(JSON.stringify({ format: 'full', extra: 'caller' }));
 
     expect(sentByService(service.listSerialized(undefined, options)).url).toBe(
-      '/serialized',
+      sent.url,
     );
   });
 
@@ -351,15 +369,16 @@ describe('request options of angular-query', () => {
   it('passes the static and per-call options to a mutator with three arguments', async () => {
     const sent = await sentBy(
       query(
-        getGetWithThreeArgumentsQueryOptions(http, {
-          request: { timeout: 100 },
+        getGetWithThreeArgumentsQueryOptions(http, { page: 2 }, tenant, {
+          request: { timeout: 100, headers: { 'X-APP': 'caller' } },
         }),
       ),
     );
     expect(sent).toMatchObject({
       withCredentials: true,
       timeout: 100,
-      headers: { 'x-app': ['orval'] },
+      url: '/mutator/three?format=full&page=2',
+      headers: { 'x-app': ['caller'], 'x-tenant': ['declared'] },
     });
   });
 

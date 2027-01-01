@@ -64,7 +64,7 @@ describe('getMutatorInfo caching (#4222)', () => {
     expect(parseSync).toHaveBeenCalledTimes(1);
     expect(build).not.toHaveBeenCalled();
     for (const result of [...results, again]) {
-      expect(result).toEqual({ numberOfParams: 2, hasOptionalSecondArg: true });
+      expect(result).toEqual({ numberOfParams: 2 });
     }
   });
 

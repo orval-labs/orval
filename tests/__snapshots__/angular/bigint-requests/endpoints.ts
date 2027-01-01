@@ -296,27 +296,49 @@ export class BigIntRequestsService {
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/items`, {
-        headers: { 'X-Static': 'yes' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
         params: filteredParams,
+        headers: Object.entries<string | string[]>({
+          'X-Static': 'yes',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
     if (options?.observe === 'response') {
       return this.http.get<TData>(`/items`, {
-        headers: { 'X-Static': 'yes' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
         params: filteredParams,
+        headers: Object.entries<string | string[]>({
+          'X-Static': 'yes',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
     return this.http.get<TData>(`/items`, {
-      headers: { 'X-Static': 'yes' },
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
       params: filteredParams,
+      headers: Object.entries<string | string[]>({ 'X-Static': 'yes' }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
     });
   }
 
@@ -349,15 +371,18 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -375,15 +400,18 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -400,15 +428,18 @@ export class BigIntRequestsService {
       {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
-        headers: Object.entries<string>({
-          'Content-Type': 'application/json',
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
       },
     );
   }
@@ -433,15 +464,18 @@ export class BigIntRequestsService {
       return this.http.request<TData>('QUERY', `/items`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
-        headers: Object.entries<string>({
-          'Content-Type': 'application/json',
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
         body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
             ? ((
@@ -456,15 +490,18 @@ export class BigIntRequestsService {
       return this.http.request<TData>('QUERY', `/items`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
-        headers: Object.entries<string>({
-          'Content-Type': 'application/json',
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
         body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
             ? ((
@@ -478,15 +515,18 @@ export class BigIntRequestsService {
     return this.http.request<TData>('QUERY', `/items`, {
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
-      headers: Object.entries<string>({
-        'Content-Type': 'application/json',
-      }).reduce(
-        (merged, [key, value]) =>
-          merged.has(key) ? merged : merged.set(key, value),
-        options?.headers instanceof HttpHeaders
-          ? options.headers
-          : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-      ),
+      headers: Array.of<Record<string, string | string[]>>(
+        { 'X-Static': 'yes' },
+        { 'Content-Type': 'application/json' },
+      )
+        .flatMap(Object.entries)
+        .reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
           ? ((
@@ -517,15 +557,18 @@ export class BigIntRequestsService {
       return this.http.delete<TData>(`/items`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
-        headers: Object.entries<string>({
-          'Content-Type': 'application/json',
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
         body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
             ? ((
@@ -540,15 +583,18 @@ export class BigIntRequestsService {
       return this.http.delete<TData>(`/items`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
-        headers: Object.entries<string>({
-          'Content-Type': 'application/json',
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
         body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
             ? ((
@@ -562,15 +608,18 @@ export class BigIntRequestsService {
     return this.http.delete<TData>(`/items`, {
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
-      headers: Object.entries<string>({
-        'Content-Type': 'application/json',
-      }).reduce(
-        (merged, [key, value]) =>
-          merged.has(key) ? merged : merged.set(key, value),
-        options?.headers instanceof HttpHeaders
-          ? options.headers
-          : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-      ),
+      headers: Array.of<Record<string, string | string[]>>(
+        { 'X-Static': 'yes' },
+        { 'Content-Type': 'application/json' },
+      )
+        .flatMap(Object.entries)
+        .reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
           ? ((
@@ -638,7 +687,7 @@ export class BigIntRequestsService {
                   : [];
               }),
             ),
-            { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+            { 'X-Static': 'yes' },
             { 'Content-Type': 'application/json' },
           )
             .flatMap(Object.entries)
@@ -682,7 +731,7 @@ export class BigIntRequestsService {
                   : [];
               }),
             ),
-            { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+            { 'X-Static': 'yes' },
             { 'Content-Type': 'application/json' },
           )
             .flatMap(Object.entries)
@@ -725,7 +774,7 @@ export class BigIntRequestsService {
                 : [];
             }),
           ),
-          { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+          { 'X-Static': 'yes' },
           { 'Content-Type': 'application/json' },
         )
           .flatMap(Object.entries)
@@ -769,17 +818,22 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
-          headers: Object.entries<string>({
-            ...(item === undefined
-              ? {}
-              : { 'Content-Type': 'application/merge-patch+json' }),
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            {
+              ...(item === undefined
+                ? {}
+                : { 'Content-Type': 'application/merge-patch+json' }),
+            },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -797,17 +851,22 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
-          headers: Object.entries<string>({
-            ...(item === undefined
-              ? {}
-              : { 'Content-Type': 'application/merge-patch+json' }),
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            {
+              ...(item === undefined
+                ? {}
+                : { 'Content-Type': 'application/merge-patch+json' }),
+            },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -824,17 +883,22 @@ export class BigIntRequestsService {
       {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
-        headers: Object.entries<string>({
-          ...(item === undefined
-            ? {}
-            : { 'Content-Type': 'application/merge-patch+json' }),
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          {
+            ...(item === undefined
+              ? {}
+              : { 'Content-Type': 'application/merge-patch+json' }),
+          },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
       },
     );
   }
@@ -888,7 +952,7 @@ export class BigIntRequestsService {
                   : [];
               }),
             ),
-            { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+            { 'X-Static': 'yes' },
             { 'Content-Type': 'application/json' },
           )
             .flatMap(Object.entries)
@@ -932,7 +996,7 @@ export class BigIntRequestsService {
                   : [];
               }),
             ),
-            { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+            { 'X-Static': 'yes' },
             { 'Content-Type': 'application/json' },
           )
             .flatMap(Object.entries)
@@ -975,7 +1039,7 @@ export class BigIntRequestsService {
                 : [];
             }),
           ),
-          { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+          { 'X-Static': 'yes' },
           { 'Content-Type': 'application/json' },
         )
           .flatMap(Object.entries)
@@ -1011,7 +1075,7 @@ export class BigIntRequestsService {
     options?: HttpClientOptions,
   ): Observable<string[] | string> {
     const requestHeaders = Array.of<Record<string, string | string[]>>(
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { 'X-Static': 'yes' },
       { ...(item === undefined ? {} : { 'Content-Type': 'application/json' }) },
     )
       .flatMap(Object.entries)
@@ -1099,7 +1163,7 @@ export class BigIntRequestsService {
     options?: HttpClientOptions,
   ): Observable<string[] | string> {
     const requestHeaders = Array.of<Record<string, string | string[]>>(
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { 'X-Static': 'yes' },
       { 'Content-Type': 'application/json' },
     )
       .flatMap(Object.entries)
@@ -1215,7 +1279,7 @@ export class BigIntRequestsService {
                   : [];
               }),
             ),
-            { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+            { 'X-Static': 'yes' },
             { 'Content-Type': 'application/json' },
           )
             .flatMap(Object.entries)
@@ -1259,7 +1323,7 @@ export class BigIntRequestsService {
                   : [];
               }),
             ),
-            { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+            { 'X-Static': 'yes' },
             { 'Content-Type': 'application/json' },
           )
             .flatMap(Object.entries)
@@ -1302,7 +1366,7 @@ export class BigIntRequestsService {
                 : [];
             }),
           ),
-          { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+          { 'X-Static': 'yes' },
           { 'Content-Type': 'application/json' },
         )
           .flatMap(Object.entries)
@@ -1339,7 +1403,7 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { 'X-Static': 'yes' },
       { 'Content-Type': 'application/json' },
     )
       .flatMap(Object.entries)
@@ -1427,7 +1491,7 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { 'X-Static': 'yes' },
       { 'Content-Type': 'application/json' },
     )
       .flatMap(Object.entries)
@@ -1515,7 +1579,7 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { 'X-Static': 'yes' },
       { 'Content-Type': 'application/json' },
     )
       .flatMap(Object.entries)
@@ -1610,15 +1674,18 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -1636,15 +1703,18 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -1661,15 +1731,18 @@ export class BigIntRequestsService {
       {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
-        headers: Object.entries<string>({
-          'Content-Type': 'application/json',
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
       },
     );
   }
@@ -1705,15 +1778,18 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -1733,15 +1809,18 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -1758,15 +1837,18 @@ export class BigIntRequestsService {
       {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
-        headers: Object.entries<string>({
-          'Content-Type': 'application/json',
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
       },
     );
   }
@@ -1800,15 +1882,18 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -1826,15 +1911,18 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -1851,15 +1939,18 @@ export class BigIntRequestsService {
       {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
-        headers: Object.entries<string>({
-          'Content-Type': 'application/json',
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
       },
     );
   }
@@ -1887,27 +1978,49 @@ export class BigIntRequestsService {
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/items/serialized`, {
-        headers: { 'X-Static': 'yes' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
         params: filteredParams,
+        headers: Object.entries<string | string[]>({
+          'X-Static': 'yes',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
     if (options?.observe === 'response') {
       return this.http.get<TData>(`/items/serialized`, {
-        headers: { 'X-Static': 'yes' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
         params: filteredParams,
+        headers: Object.entries<string | string[]>({
+          'X-Static': 'yes',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       });
     }
 
     return this.http.get<TData>(`/items/serialized`, {
-      headers: { 'X-Static': 'yes' },
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
       params: filteredParams,
+      headers: Object.entries<string | string[]>({ 'X-Static': 'yes' }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
     });
   }
 
@@ -1950,15 +2063,18 @@ export class BigIntRequestsService {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
           params: filteredParams,
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -1977,15 +2093,18 @@ export class BigIntRequestsService {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
           params: filteredParams,
-          headers: Object.entries<string>({
-            'Content-Type': 'application/json',
-          }).reduce(
-            (merged, [key, value]) =>
-              merged.has(key) ? merged : merged.set(key, value),
-            options?.headers instanceof HttpHeaders
-              ? options.headers
-              : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-          ),
+          headers: Array.of<Record<string, string | string[]>>(
+            { 'X-Static': 'yes' },
+            { 'Content-Type': 'application/json' },
+          )
+            .flatMap(Object.entries)
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -2003,15 +2122,18 @@ export class BigIntRequestsService {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
         params: filteredParams,
-        headers: Object.entries<string>({
-          'Content-Type': 'application/json',
-        }).reduce(
-          (merged, [key, value]) =>
-            merged.has(key) ? merged : merged.set(key, value),
-          options?.headers instanceof HttpHeaders
-            ? options.headers
-            : new HttpHeaders(options?.headers ?? { 'X-Static': 'yes' }),
-        ),
+        headers: Array.of<Record<string, string | string[]>>(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        )
+          .flatMap(Object.entries)
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
       },
     );
   }

@@ -15,7 +15,6 @@ import {
   OutputHttpClient,
   qualifyTemplate,
   stringify,
-  stripComments,
   warnOncePerOutput,
 } from '@orval/core';
 
@@ -117,6 +116,17 @@ export const resolveAngularRequestOptions = (
     if (mutator?.requiresThirdArg && requestOptions === false) {
       throw new Error(
         `${operationName}: the mutator ${mutator.name} from '${mutator.path}' requires a third argument, but \`override.requestOptions\` is \`false\`, so the hooks have no \`request\` option to pass. Allow request options, or make the third parameter optional.`,
+      );
+    }
+    if (
+      mutator?.hasThirdArg &&
+      verbOption.queryParams &&
+      isObject(requestOptions) &&
+      requestOptions.params
+    ) {
+      warnOncePerOutput(
+        output,
+        'Angular Query passes operation params in the mutator config and requestOptions.params in the third argument. Merge both in the mutator to keep the operation params.',
       );
     }
     if (mutator && !mutator.hasThirdArg) {
@@ -332,26 +342,17 @@ const getMutatorOptionsExpression = ({
   const takesHttpHeaders = mutator.thirdArgHeadersType === 'HttpHeaders';
   const staticHeadersObject = stringify(staticHeaders);
 
-  const members = [
-    ...toMembers(statics),
-    ...(staticHeadersObject && !isObject(lockedHeaders)
-      ? [
-          `headers: ${takesHttpHeaders ? `new HttpHeaders(${staticHeadersObject})` : staticHeadersObject}`,
-        ]
-      : []),
-    '...options',
-    ...toMembers(locked),
-  ];
-  if (isObject(lockedHeaders)) {
+  const members = [...toMembers(statics), '...options', ...toMembers(locked)];
+  if (staticHeadersObject || isObject(lockedHeaders)) {
     // The mutator typically spreads its third argument over the config, which
     // would lose the headers of the config.
     const defaults = [
-      ...(configHeaders ? [`...${configHeaders}`] : []),
       ...(staticHeadersObject ? [`...${staticHeadersObject}`] : []),
+      ...(configHeaders ? [`...${configHeaders}`] : []),
     ].join(', ');
     const { mergeHeaders } = getAngularRequestOptionNames(reservedSchemaNames);
     members.push(
-      `headers: ${mergeHeaders}(options?.headers${takesHttpHeaders ? ' ?? new HttpHeaders()' : ''}, {${defaults}}, ${stringify(lockedHeaders)})`,
+      `headers: ${mergeHeaders}(options?.headers${takesHttpHeaders ? ' ?? new HttpHeaders()' : ''}, {${defaults}}, ${stringify(lockedHeaders) ?? '{}'})`,
     );
   }
   return members.length === 1 ? 'options' : `{ ${members.join(', ')} }`;
@@ -393,16 +394,10 @@ export const getAngularMutatorArguments = (
       ? undefined
       : getAngularRequestOption(mutator, reservedSchemaNames);
   const isRequestRequired = context.isRequired || !!request?.isRequired;
-  // A required parameter cannot follow an optional one.
-  const isHttpRequired =
-    mutator.hasSecondArg &&
-    (isRequestRequired || !mutator.hasOptionalSecondArg);
   return {
     parameters: [
       ...(mutator.hasSecondArg
-        ? [
-            `http${isHttpRequired ? '' : '?'}: SecondParameter<typeof ${mutator.name}>, `,
-          ]
+        ? [`http: SecondParameter<typeof ${mutator.name}>, `]
         : []),
       ...(request
         ? [
@@ -412,9 +407,14 @@ export const getAngularMutatorArguments = (
     ].join(''),
     callArguments: [
       ...(mutator.hasSecondArg ? ['http'] : []),
-      ...(request ? [getMutatorOptionsExpression(context)] : []),
+      ...(request
+        ? [getMutatorOptionsExpression(context)]
+        : mutator.hasThirdArg
+          ? ['undefined']
+          : []),
     ].join(', '),
-    hasRequiredParameter: isHttpRequired || (!!request && isRequestRequired),
+    hasRequiredParameter:
+      mutator.hasSecondArg || (!!request && isRequestRequired),
   };
 };
 
@@ -434,7 +434,7 @@ function ${name}(
 ): unknown {
   if (headers instanceof HttpHeaders) {
     let merged: HttpHeaders = headers;
-    for (const [name, value] of Object.entries(defaults)) {
+    for (const [name, value] of Object.entries(defaults).reverse()) {
       if (value != null && !merged.has(name)) {
         merged = merged.set(name, Array.isArray(value) ? value.map(String) : String(value));
       }
@@ -444,22 +444,20 @@ function ${name}(
     }
     return merged;
   }
-  const lockedNames = Object.keys(locked).map((name) => name.toLowerCase());
-  return {
-    ...Object.fromEntries(
-      Object.entries({ ...defaults, ...(headers as object | undefined) }).filter(
-        ([name]) => !lockedNames.includes(name.toLowerCase()),
-      ),
-    ),
-    ...locked,
-  };
+  const byName = new Map<string, [string, unknown]>();
+  for (const source of [defaults, headers as object | undefined, locked]) {
+    for (const [name, value] of Object.entries(source ?? {})) {
+      if (value != null) byName.set(name.toLowerCase(), [name, value]);
+    }
+  }
+  return Object.fromEntries(byName.values());
 }`;
 
 /** The file-level types and helpers that the generated request options use. */
 export const getAngularRequestOptionsHeader = (
   params: Parameters<ClientHeaderBuilder>[0],
+  code: string,
 ): string => {
-  const code = stripComments(params.clientImplementation);
   const names = getAngularRequestOptionNames(
     Object.values(params.verbOptions).at(0)?.reservedSchemaNames,
   );

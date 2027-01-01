@@ -3142,8 +3142,6 @@ export interface GeneratorMutatorParsingInfo {
    * annotation that could allow more.
    */
   rejectsSecondArg?: true;
-  /** The source declares the second parameter as optional. */
-  hasOptionalSecondArg?: true;
   /** A missing or `undefined` third argument is a type error. */
   requiresThirdArg?: true;
   /**
@@ -3163,8 +3161,6 @@ export interface GeneratorMutator {
   hasThirdArg: boolean;
   /** See {@link GeneratorMutatorParsingInfo.rejectsSecondArg}. */
   rejectsSecondArg?: true;
-  /** See {@link GeneratorMutatorParsingInfo.hasOptionalSecondArg}. */
-  hasOptionalSecondArg?: true;
   /** See {@link GeneratorMutatorParsingInfo.requiresThirdArg}. */
   requiresThirdArg?: true;
   /** See {@link GeneratorMutatorParsingInfo.thirdArgHeadersType}. */

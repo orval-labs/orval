@@ -55,8 +55,9 @@ export const search = (
     flattenParamsFilter({ ...params, ...paramsToObject(options?.params) }),
   );
   const url = `/api/search`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.get<SearchResult>(url, {
-    ...options,
+    ...$httpOptions,
     params: httpParams,
   });
   if (options?.signal) {
