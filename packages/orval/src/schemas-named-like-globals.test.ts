@@ -66,6 +66,21 @@ const SPEC = createSpec(
             in: 'query',
             schema: { type: 'array', items: ref('Partial') },
           },
+          {
+            name: 'filter',
+            in: 'query',
+            style: 'deepObject',
+            explode: true,
+            schema: {
+              type: 'object',
+              properties: {
+                dates: {
+                  type: 'array',
+                  items: { type: 'string', format: 'date-time' },
+                },
+              },
+            },
+          },
         ],
         responses: ok(json('Response')),
       },
@@ -239,6 +254,7 @@ const CLIENTS: [name: string, output: TestOutput, tags?: string[]][] = [
   ['axios', { client: 'axios' }],
   ['axios-functions', { client: 'axios-functions' }],
   ['fetch-headers', { client: 'fetch', headers: true }],
+  ['fetch-dates', { client: 'fetch', override: { useDates: true } }],
   [
     'fetch-shared',
     {
@@ -282,6 +298,10 @@ const CLIENTS: [name: string, output: TestOutput, tags?: string[]][] = [
   ['swr-fetch', { client: 'swr' }],
   ['swr-axios', { client: 'swr', httpClient: 'axios' }],
   ['solid-start', { client: 'solid-start', headers: true }],
+  [
+    'solid-start-dates',
+    { client: 'solid-start', override: { useDates: true } },
+  ],
   ['mcp', { client: 'mcp' }, ['json', 'lines']],
   ['hono', { client: 'hono' }, ['json']],
   [
