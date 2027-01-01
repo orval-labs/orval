@@ -14,6 +14,7 @@ import {
   isBoolean,
   isDateFormatType,
   isPlainStringFormatType,
+  isSchemaNullable,
   isNullOnlyEnum,
   isNumber,
   isString,
@@ -191,6 +192,7 @@ export function getMockScalar({
   const safeMockOptions: MockOptions = mockOptions ?? {};
   const enumOptions = {
     exactOptional: safeMockOptions.exactOptional,
+    nonNullable: safeMockOptions.nonNullable,
     isArrayItems,
     tupleRestIndex,
     arrayBounds,
@@ -1114,19 +1116,27 @@ function safeTypeIdentifier(
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(identifier) ? identifier : undefined;
 }
 
-function getTupleRestType(
-  type: string,
-  path: string | undefined,
-  index: number,
-) {
-  // Walk enclosing array and tuple positions before selecting the rest type.
-  // The last `[]` is the rest item itself, whose index is known from the prefix.
+/**
+ * The type of the array that holds the item at `path`, where `type` is the
+ * type of the property: walks the array and tuple positions around the item.
+ */
+function getEnclosingArrayType(type: string, path: string | undefined) {
+  // The last position is the item itself.
   const suffix = path?.match(/(?:\.\[\d*\])+$/)?.[0];
   const positions = suffix?.split('.').slice(1, -1) ?? [];
   for (const position of positions) {
     type = `NonNullable<${type}>${position === '[]' ? '[number]' : position}`;
   }
-  return `NonNullable<${type}>[${index}]`;
+  return `NonNullable<${type}>`;
+}
+
+function getTupleRestType(
+  type: string,
+  path: string | undefined,
+  index: number,
+) {
+  // The index of the rest item is known from the prefix.
+  return `${getEnclosingArrayType(type, path)}[${index}]`;
 }
 
 function getEnum(
@@ -1137,6 +1147,7 @@ function getEnum(
   {
     type,
     exactOptional,
+    nonNullable,
     isArrayItems,
     tupleRestIndex,
     arrayBounds,
@@ -1145,14 +1156,18 @@ function getEnum(
     // decide how a member is quoted — see `formatEnumMember`.
     type?: 'string' | 'number' | 'boolean';
     exactOptional?: boolean;
+    nonNullable?: boolean;
     isArrayItems?: boolean;
     tupleRestIndex?: number;
     arrayBounds?: ArrayBounds;
   } = {},
 ) {
   if (!item.enum) return '';
-  const joinedEnumValues = item.enum
-    .filter((e) => e !== null) // TODO fix type, e can absolutely be null
+  // The caller adds the null of a single value. The values under `items` are
+  // the items of the array, so null is one of them where the type allows it.
+  const keepsNull = isArrayItems && !nonNullable && isSchemaNullable(item);
+  const enumMembers = item.enum.filter((e) => e !== null || keepsNull);
+  const joinedEnumValues = enumMembers
     .map((e) => formatEnumMember(e))
     .join(',');
 
@@ -1207,9 +1222,9 @@ function getEnum(
         // `exactOptional` no longer offers as a value — only as absence.
         if (tupleRestIndex === undefined) {
           if (item.path?.endsWith('[]')) {
-            // The property is the array itself, and faker takes no array that
-            // can be missing or null.
-            enumValue += ` as NonNullable<${indexedType}>`;
+            // The property is the array itself, or holds it, and faker takes no
+            // array that can be missing or null.
+            enumValue += ` as ${getEnclosingArrayType(indexedType, item.path)}`;
           } else {
             enumValue += exactOptional
               ? ` as Exclude<${indexedType}, undefined>[]`
@@ -1259,12 +1274,13 @@ function getEnum(
     return `faker.helpers.arrayElements(${enumValue})`;
   }
   // Without a count, `arrayElements` picks from one to all of the values
-  const size = item.enum.filter((e) => e !== null).length;
+  const size = enumMembers.length;
   // It never repeats a value either, which more items than values need.
   const minItems = arrayBounds.min ?? 0;
   if (size > 0 && minItems > size && !arrayBounds.unique) {
     const maxItems = Math.max(arrayBounds.max ?? minItems, minItems);
-    return `Array.from({ length: faker.number.int({ min: ${minItems}, max: ${maxItems} }) }, () => faker.helpers.arrayElement(${enumValue}))`;
+    // Not `Array.from`, which an imported enum named `Array` would shadow.
+    return `faker.helpers.multiple(() => faker.helpers.arrayElement(${enumValue}), { count: { min: ${minItems}, max: ${maxItems} } })`;
   }
   const max = Math.min(arrayBounds.max ?? size, size);
   const min = Math.min(arrayBounds.min ?? 1, max);

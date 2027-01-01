@@ -1981,7 +1981,8 @@ const formEntryValue = (
 
 /**
  * Whether an array item may be `null`, including an `anyOf`/`oneOf` wrapper
- * whose null branch is a `$ref` (which `isSchemaNullable` does not resolve).
+ * whose null branch is a `$ref` (which `isSchemaNullable` does not resolve),
+ * or an `allOf` whose members all allow `null`.
  */
 function isItemNullable(
   schema: OpenApiSchemaObject,
@@ -1993,8 +1994,11 @@ function isItemNullable(
   if (isBooleanJsonSchema(schema)) {
     return false;
   }
-  return [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])].some((branch) =>
-    isNullSchema(resolveSchemaRef(branch, context).schema),
+  return (
+    [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])].some((branch) =>
+      isNullSchema(resolveSchemaRef(branch, context).schema),
+    ) ||
+    (!!schema.allOf?.length && admitsTopLevelNull(schema, context))
   );
 }
 
