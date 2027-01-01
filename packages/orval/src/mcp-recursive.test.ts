@@ -120,6 +120,10 @@ const spec = {
     '/optional-first': operation('saveOptionalFirst', ref('OptionalFirst')),
     '/two-unions': operation('saveTwoUnions', ref('TwoUnions')),
     '/open-extra': operation('saveOpenExtra', ref('OpenExtra')),
+    '/strict-union-required': operation(
+      'saveStrictUnionRequired',
+      ref('StrictUnionRequired'),
+    ),
     '/union-own-required': operation(
       'saveUnionOwnRequired',
       ref('UnionOwnRequired'),
@@ -1116,6 +1120,27 @@ const spec = {
           },
         ],
       },
+      // A union beside properties that requires a key of its branches.
+      StrictUnionRequired: {
+        type: 'object',
+        required: ['code'],
+        properties: {
+          list: { type: 'array', items: { default: 'x' } },
+          next: ref('StrictUnionRequired'),
+        },
+        oneOf: [
+          {
+            type: 'object',
+            required: ['a'],
+            properties: { code: { type: 'string' }, a: { type: 'string' } },
+          },
+          {
+            type: 'object',
+            required: ['b'],
+            properties: { code: { type: 'string' }, b: { type: 'string' } },
+          },
+        ],
+      },
       // A union that requires a key itself, which its branches do not.
       UnionOwnRequired: {
         required: ['code'],
@@ -1391,12 +1416,52 @@ export const NodeSchema = models;
   // The MCP SDK does not take these schemas, so only their own module compiles.
   it.each<[string, OutputOptions['override'], string]>([
     ['zod-3', { zod: { version: 3 } }, 'zod/v3'],
+    [
+      'zod-3-strict',
+      { zod: { version: 3, strict: { body: true, response: true } } },
+      'zod/v3',
+    ],
     ['zod-mini', { zod: { version: 4, variant: 'mini' } }, 'zod'],
   ])('compiles the schemas of %s', async (name, override, zod) => {
     const output = { override, schemas: `./${name}/models` };
     await generateServer(name, output);
 
     expect(check([`${name}/tool-schemas.zod.ts`], zod)).toEqual([]);
+  });
+
+  it('requires the keys of a union beside properties in strict Zod 3 input types', async () => {
+    await generateServer('type-assertions-v3-strict', {
+      override: {
+        zod: { version: 3, strict: { body: true, response: true } },
+      },
+      schemas: './type-assertions-v3-strict/models',
+    });
+    await writeFile(
+      path.join(root, 'type-assertions-v3-strict/check.ts'),
+      `import type * as zod from 'zod';
+import { SaveStrictUnionRequiredBody } from './tool-schemas.zod';
+
+type Input = zod.input<typeof SaveStrictUnionRequiredBody>;
+const valid: Input = { code: 'c', a: 'a', next: { code: 'c', a: 'a' } };
+const bad: Input = {
+  code: 'c',
+  a: 'a',
+  // @ts-expect-error \`next\` requires \`code\`
+  next: { a: 'a' },
+};
+void [valid, bad];
+`,
+    );
+
+    expect(
+      check(
+        [
+          'type-assertions-v3-strict/tool-schemas.zod.ts',
+          'type-assertions-v3-strict/check.ts',
+        ],
+        'zod/v3',
+      ),
+    ).toEqual([]);
   });
 
   it('keeps declared-property validation on undeclared-only defaults and strict Zod 3 input types', async () => {

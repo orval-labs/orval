@@ -8975,6 +8975,7 @@ const renderZod3InputType = (
   inputTypeNames: ReadonlyMap<string, string>,
   useDistributiveOmit: () => string,
   urlEncoded: boolean,
+  strict: boolean,
   seen = new Set<unknown>(),
 ): string => {
   const withDefaultUndefined = (typeExpr: string, hasDefault: boolean) =>
@@ -9027,6 +9028,7 @@ const renderZod3InputType = (
             inputTypeNames,
             useDistributiveOmit,
             urlEncoded,
+            strict,
             seen,
           );
         } finally {
@@ -9066,6 +9068,7 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
+        strict,
         seen,
       );
     const parts = [
@@ -9136,6 +9139,7 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
+          strict,
           seen,
         );
       }
@@ -9161,6 +9165,7 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
+          strict,
           seen,
         );
       }
@@ -9197,6 +9202,7 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
+        strict,
         seen,
       ),
     );
@@ -9212,6 +9218,7 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
+          strict,
           seen,
         )
       : undefined;
@@ -9259,6 +9266,7 @@ const renderZod3InputType = (
       inputTypeNames,
       useDistributiveOmit,
       urlEncoded,
+      strict,
       seen,
     )})[]`;
     return withWrappers(arrType);
@@ -9268,12 +9276,22 @@ const renderZod3InputType = (
   const unionMembers = schema.oneOf ?? schema.anyOf;
   if (Array.isArray(unionMembers)) {
     // The keys that an outer `allOf` requires apply to each member. Those of
-    // the union itself do not, as in the validator.
+    // the union itself only do in strict mode beside `properties`, as in the
+    // validator.
+    const memberRequired =
+      strict && !schema.allOf && isObject(schema.properties)
+        ? [
+            ...new Set([
+              ...(Array.isArray(schema.required) ? schema.required : []),
+              ...extraRequired,
+            ]),
+          ]
+        : extraRequired;
     const parts = unionMembers.map((member) =>
       renderZod3InputType(
         member,
         undefined,
-        extraRequired,
+        memberRequired,
         undefined,
         context,
         entries,
@@ -9281,6 +9299,7 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
+        strict,
         seen,
       ),
     );
@@ -9304,6 +9323,7 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
+        strict,
         seen,
       );
       return withWrappers(`(${unionExpr}) & (${siblingType})`);
@@ -9332,6 +9352,7 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
+        strict,
         seen,
       );
     // An `allOf` without properties can hold scalars, so each member is
@@ -9379,6 +9400,7 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
+          strict,
           seen,
         );
         // Use an index signature rather than `Record<string, ...>` so a
@@ -9450,6 +9472,7 @@ const renderZod3InputType = (
               inputTypeNames,
               useDistributiveOmit,
               urlEncoded,
+              strict,
               seen,
             );
       const optionalMark = !propIsRequired || propAcceptsUndefined ? '?' : '';
@@ -9471,6 +9494,7 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
+          strict,
           seen,
         );
         objType = `${baseObj} & { [key: string]: ${valueType} }`;
@@ -9897,6 +9921,7 @@ const generateZodRoute = async (
           zod3InputTypeNames,
           useDistributiveOmit,
           !!circular.urlEncoded,
+          strict,
         );
         inputAliasLines.push(`type ${inputTypeName} = ${inputType};`);
       }
