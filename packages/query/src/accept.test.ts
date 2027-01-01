@@ -885,6 +885,7 @@ describe('angular-query output for what the spec declares (#5069)', () => {
       useDatesTransform = false,
       withMutator = false,
       transform = (response) => response,
+      components,
     }: {
       contentType?: OverrideOutputContentType;
       schemas?: typeof zod;
@@ -894,6 +895,7 @@ describe('angular-query output for what the spec declares (#5069)', () => {
       transform?: (
         response: GeneratorVerbOptions['response'],
       ) => GeneratorVerbOptions['response'];
+      components?: Record<string, OpenApiResponseObject>;
     } = {},
   ) => {
     const options = createTestGeneratorOptions({
@@ -925,10 +927,12 @@ describe('angular-query output for what the spec declares (#5069)', () => {
                 type: 'object',
                 properties: { at: { type: 'string', format: 'date-time' } },
               },
+              Other: { type: 'object' },
             },
             responses: {
               Empty: { description: 'empty', content: {} },
               NoContent: { description: 'empty' },
+              ...components,
             },
           },
         },
@@ -980,10 +984,268 @@ describe('angular-query output for what the spec declares (#5069)', () => {
     );
 
     expect(implementation).toContain('): Promise<ItemOutput | void> =>');
+    expect(implementation).toContain("observe: 'response'");
     expect(implementation).toContain(
-      '.pipe(map(data => data === null ? data : Item.parse(data)))',
+      '.pipe(map(({ status, body: data }) => status !== 204 ? Item.parse(data) : data as ItemOutput | void))',
     );
     expect(imports).toEqual(expect.arrayContaining(['Item', 'ItemOutput']));
+  });
+
+  it('validates by the status under a 2XX range', async () => {
+    const empty = { description: 'empty' };
+    const responses: OpenApiResponsesObject[] = [
+      { '2XX': ok({ 'application/json': item }), '204': empty },
+      { '200': ok({ 'application/json': item }), '2XX': empty },
+      {
+        '200': ok({ 'application/json': item }),
+        '201': ok({ 'application/json': item }),
+        '2XX': empty,
+      },
+    ];
+    const conditions = await Promise.all(
+      responses.map(
+        async (it) =>
+          /data }\) => (.*?) \? Item\.parse/.exec(
+            (await generateReport(it, { schemas: zod })).implementation,
+          )?.[1],
+      ),
+    );
+
+    expect(conditions).toEqual([
+      'status !== 204',
+      'status === 200',
+      '(status === 200 || status === 201)',
+    ]);
+  });
+
+  it('converts the dates of a body before it validates it', async () => {
+    const { implementation } = await generateReport(
+      {
+        '200': ok({ 'application/json': item }),
+        '204': { description: 'empty' },
+      },
+      { schemas: zod, useDatesTransform: true },
+    );
+
+    expect(implementation).toContain(
+      'status !== 204 ? Item.parse(deserializeReportResponse(data as unknown as Item | void)) : data as ItemOutput | void',
+    );
+  });
+
+  it.each<[string, OpenApiResponsesObject, string]>([
+    ['JSON', { '201': ok({ 'application/json': {} }) }, 'status !== 201'],
+    [
+      'another JSON media type',
+      { '201': ok({ 'application/vnd.y+json': {} }) },
+      'status !== 201',
+    ],
+    [
+      'JSON, and a 204',
+      {
+        '201': ok({ 'application/json': {} }),
+        '204': { description: 'empty' },
+      },
+      'status !== 201 && status !== 204',
+    ],
+  ])(
+    'does not validate a status that has no schema for %s',
+    async (_name, responses, condition) => {
+      const { implementation } = await generateReport(
+        {
+          '200': ok({ 'application/json': item, 'application/vnd.x+json': {} }),
+          ...responses,
+        },
+        { schemas: zod },
+      );
+
+      expect(implementation).toContain('): Promise<unknown> =>');
+      expect(implementation).toContain(
+        `=> $accept === 'application/json' && ${condition} ? Item.parse(data) : data))`,
+      );
+    },
+  );
+
+  it('validates several JSON media types next to a 204', async () => {
+    const { implementation } = await generateReport(
+      {
+        '200': ok({
+          'application/json': item,
+          'application/vnd.x+json': item,
+          'application/vnd.y+json': {},
+        }),
+        '204': { description: 'empty' },
+      },
+      { schemas: zod },
+    );
+
+    expect(implementation).toContain(
+      "=> ($accept === 'application/json' || $accept === 'application/vnd.x+json') && status !== 204 ? Item.parse(data) : data))",
+    );
+  });
+
+  // A server can ignore `Accept`.
+  it.each([
+    ['validates', false, 'data'],
+    [
+      'converts and validates',
+      true,
+      'deserializeReportResponse(data as unknown as Item)',
+    ],
+  ])(
+    '%s a status whose JSON all has a schema for any media type',
+    async (_name, useDatesTransform, body) => {
+      const { implementation } = await generateReport(
+        {
+          '200': ok({ 'application/json': item }),
+          '201': ok({ 'application/vnd.y+json': {} }),
+        },
+        { schemas: zod, useDatesTransform },
+      );
+
+      expect(implementation).toContain(
+        `=> status !== 201 ? Item.parse(${body}) : data))`,
+      );
+    },
+  );
+
+  it('converts the dates of a status that it does not validate', async () => {
+    const { implementation } = await generateReport(
+      {
+        '200': ok({ 'application/json': item }),
+        '201': ok({ 'application/json': {} }),
+        '204': { description: 'empty' },
+      },
+      { schemas: zod, useDatesTransform: true },
+    );
+
+    expect(implementation).toContain(
+      ': deserializeReportResponse(data as unknown as Item | void) as ItemOutput | void',
+    );
+  });
+
+  it('keeps the request of an operation that does not need the status', async () => {
+    const itemResponse = { '200': ok({ 'application/json': item }) };
+    for (const responses of [
+      itemResponse,
+      { ...itemResponse, '201': ok({ 'application/json': {} }) },
+    ] as OpenApiResponsesObject[]) {
+      const { implementation } = await generateReport(responses, {
+        schemas: zod,
+      });
+
+      expect(implementation).toContain(
+        'http.get<ItemOutput>(url).pipe(map(data => Item.parse(data)))',
+      );
+    }
+  });
+
+  describe('validates a $ref response with the schema of the media type', () => {
+    const report = { '200': { $ref: '#/components/responses/Report' } };
+    const other = { schema: { $ref: '#/components/schemas/Other' } };
+
+    it.each<[string, NonNullable<OpenApiResponseObject['content']>, string]>([
+      [
+        'next to text and JSON without a schema',
+        {
+          'text/plain': text,
+          'application/json': item,
+          'application/vnd.x+json': {},
+        },
+        "$accept === 'application/json' ? $response.pipe(map(data => Item.parse(data))) : $response",
+      ],
+      [
+        'next to text',
+        { 'application/json': item, 'text/plain': text },
+        "$responseType === 'json' ? $response.pipe(map(data => Item.parse(data))) : $response",
+      ],
+      [
+        'for each JSON media type',
+        { 'application/json': item, 'application/vnd.x+json': other },
+        ".pipe(map((data) => $accept === 'application/json' ? Item.parse(data) : Other.parse(data)))",
+      ],
+      [
+        'of an array',
+        {
+          'application/json': { schema: { type: 'array', items: item.schema } },
+          'text/plain': text,
+        },
+        'zod.array(Item).parse(data)',
+      ],
+      [
+        'unless that schema has no name',
+        {
+          'application/json': { schema: { type: 'object' } },
+          'text/plain': text,
+        },
+        'Report.parse(data)',
+      ],
+    ])('%s', async (_name, content, expected) => {
+      const { implementation, imports } = await generateReport(report, {
+        schemas: zod,
+        components: { Report: ok(content) },
+      });
+
+      expect(implementation).toContain(expected);
+      for (const name of ['Item', 'Other', 'Report']) {
+        expect(imports.includes(name)).toBe(
+          new RegExp(String.raw`\b${name}\b`).test(implementation),
+        );
+      }
+    });
+  });
+
+  it('validates a filtered $ref response with the schema of every media type', async () => {
+    const { implementation } = await generateReport(
+      { '200': { $ref: '#/components/responses/Report' } },
+      {
+        schemas: zod,
+        contentType: { include: ['application/json'] },
+        components: {
+          Report: ok({ 'application/json': item, 'text/plain': text }),
+        },
+      },
+    );
+
+    expect(implementation).toContain('map(data => Report.parse(data))');
+  });
+
+  it('converts the dates of the JSON body that a caller asks for', async () => {
+    const { implementation } = await generateReport(
+      {
+        '200': { $ref: '#/components/responses/Report' },
+        '204': { description: 'empty' },
+      },
+      {
+        schemas: zod,
+        useDatesTransform: true,
+        components: {
+          Report: ok({
+            'text/plain': text,
+            'application/json': item,
+            'application/vnd.x+json': {
+              schema: { $ref: '#/components/schemas/Other' },
+            },
+          }),
+        },
+      },
+    );
+
+    expect(implementation).toContain(
+      "$accept === 'application/json' && status !== 204 ? Item.parse(deserializeReportResponse(data as unknown as Report | void, $accept))",
+    );
+    expect(implementation).toContain('Other.parse(deserializeReportResponse(');
+  });
+
+  it('returns unknown next to a 204 when the filter drops every body', async () => {
+    const { implementation } = await generateReport(
+      {
+        '200': ok({ 'application/json': item }),
+        '204': { description: 'empty' },
+      },
+      { contentType: { include: ['text/plain'] } },
+    );
+
+    expect(implementation).toContain('): Promise<unknown> =>');
   });
 
   // `HttpClient` can read these as JSON only when there is no choice.

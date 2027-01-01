@@ -3620,8 +3620,8 @@ export type ResReqTypesValue = ScalarValue & {
   }[];
   /**
    * The type of each media type that the alias of a referenced response joins.
-   * Set for the Angular client and with `useDatesTransform`, which
-   * converts the JSON ones.
+   * Set for the Angular client, for angular-query with runtime validation, and
+   * with `useDatesTransform`, which converts the JSON ones.
    */
   representations?: ResReqTypesValue[];
 };

@@ -31,8 +31,8 @@ interface MediaTypes {
   responseTypes: ReadonlyMap<string, HttpResponseType>;
   /** Some status declares one of the JSON media types without a schema. */
   hasUntypedJson: boolean;
-  /** The JSON media types that some status declares with a schema. */
-  typedJsonContentTypes: string[];
+  /** The media types that `HttpClient` reads as JSON. */
+  jsonContentTypes: string[];
 }
 
 /** How an operation with several success media types picks one of them. */
@@ -104,8 +104,11 @@ const joinTypes = (
       .join(' | '),
   );
 
+const getSuccessStatuses = ({ originalSchema = {} }: Response) =>
+  Object.keys(originalSchema).filter((status) => status.startsWith('2'));
+
 /** Whether a transformer changed the success type that core joins. */
-const hasCustomDefinition = (response: Response) => {
+export const hasCustomDefinition = (response: Response) => {
   const { definition, types } = response;
   const fallback = types.errors.find(({ key }) => key === 'default')?.value;
   return (
@@ -125,15 +128,18 @@ export const addBodylessTypes = (response: Response): Response => {
   const { declaredSuccess, definition, types } = response;
   if (!declaredSuccess || hasCustomDefinition(response)) return response;
 
-  const { mediaTypes, bodylessStatuses } = declaredSuccess;
+  const { bodylessStatuses } = declaredSuccess;
   const success = types.success.filter(
     (type) => isBodylessResponse(type) || !bodylessStatuses.includes(type.key),
   );
   const missing = bodylessStatuses.filter(
     (status) => !success.some(({ key }) => key === status),
   );
-  // Only media types without a schema are left, which have no type to join.
-  const hasUnknownBody = success.length === 0 && mediaTypes.length > 0;
+  // Another status has a body without a type: it declares no schema, or
+  // `override.contentType` drops its media types.
+  const hasUnknownBody =
+    success.length === 0 &&
+    getSuccessStatuses(response).some((key) => !bodylessStatuses.includes(key));
   if (missing.length === 0 || hasUnknownBody) return response;
 
   success.push(
@@ -287,12 +293,8 @@ const getMediaTypes = (
     defaultContentType: contentTypes.find(isJsonContentType) ?? contentTypes[0],
     responseTypes,
     hasUntypedJson: jsonRepresentations.some(({ hasSchema }) => !hasSchema),
-    typedJsonContentTypes: [
-      ...new Set(
-        jsonRepresentations
-          .filter(({ hasSchema }) => hasSchema)
-          .map(({ contentType }) => contentType),
-      ),
+    jsonContentTypes: [
+      ...new Set(jsonRepresentations.map(({ contentType }) => contentType)),
     ],
   };
 };
@@ -312,19 +314,54 @@ export const getResponseAccept = (
 };
 
 /**
- * The JSON media types with a schema, when a caller can also get JSON without
- * one. `undefined` when every JSON body has a schema, or when a transformer
- * sets the type.
+ * The JSON media types that the request can name. `undefined` when it names
+ * none, or when a transformer sets the type of every body.
  */
-export const getTypedNextToUntypedJson = (
+export const getRequestedJson = (
   verbOptions: GeneratorVerbOptions,
   context: ContextSpec,
-): string[] | undefined => {
-  if (hasCustomDefinition(verbOptions.response)) return;
-  const mediaTypes = getMediaTypes(verbOptions, context);
-  return mediaTypes?.hasUntypedJson
-    ? mediaTypes.typedJsonContentTypes
-    : undefined;
+): Pick<MediaTypes, 'hasUntypedJson' | 'jsonContentTypes'> | undefined =>
+  hasCustomDefinition(verbOptions.response)
+    ? undefined
+    : getMediaTypes(verbOptions, context);
+
+/**
+ * The condition on `status` under which a response to a request for
+ * `contentType` has a schema, or whether it always or never has one. A status
+ * that does not declare `contentType` answers with its other JSON.
+ */
+export const getSchemaCondition = (
+  response: Response,
+  contentType: string,
+): string | boolean => {
+  const { mediaTypes = [], bodylessStatuses = [] } =
+    response.declaredSuccess ?? {};
+  const hasNoSchema = (status: string) => {
+    const declared = mediaTypes.filter((type) => type.status === status);
+    const asked = declared.filter((type) => type.contentType === contentType);
+    const bodies =
+      asked.length > 0
+        ? asked
+        : declared.filter((type) => isJsonContentType(type.contentType));
+    return (
+      bodylessStatuses.includes(status) ||
+      bodies.some(({ hasSchema }) => !hasSchema)
+    );
+  };
+  const isRange = (status: string) => !/^\d+$/.test(status);
+
+  const statuses = getSuccessStatuses(response);
+  const excluded = statuses.filter((status) => hasNoSchema(status));
+  if (excluded.length === 0) return true;
+  if (excluded.length === statuses.length) return false;
+  if (!excluded.some((status) => isRange(status))) {
+    return excluded.map((status) => `status !== ${status}`).join(' && ');
+  }
+  // `2XX` stands for every status that the spec does not list by its code.
+  const conditions = statuses
+    .filter((status) => !isRange(status) && !hasNoSchema(status))
+    .map((status) => `status === ${status}`);
+  return conditions.length > 1 ? `(${conditions.join(' || ')})` : conditions[0];
 };
 
 /** The JSON responses of an operation that have the same schemas. */

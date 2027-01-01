@@ -6,12 +6,13 @@ import {
   type GeneratorVerbOptions,
   generateVerbImports,
   getSchemaNamespaceImport,
+  getSchemaOutputTypeRef,
   isBodylessResponse,
   isFetchBasedHttpClient,
-  omitSuccessImports,
   mergeDeep,
   type NormalizedOutputOptions,
   OutputHttpClient,
+  type ResReqTypesValue,
   qualifyTemplate,
   type QueryOptions,
   resolveErrorSchemaAlias,
@@ -159,11 +160,15 @@ const omitUnusedSuccessImports = (
   implementation: string,
 ) => {
   const names = new Set(implementation.match(/[\p{ID_Continue}$]+/gu));
-  const otherImports = new Set(omitSuccessImports(response).imports);
+  const getNames = (types: ResReqTypesValue[]) =>
+    types.flatMap((type) =>
+      [type, ...(type.representations ?? [])].flatMap(({ imports }) =>
+        imports.map(({ name }) => name),
+      ),
+    );
+  const errorNames = new Set(getNames(response.types.errors));
   const successNames = new Set(
-    response.imports
-      .filter((imp) => !otherImports.has(imp))
-      .map(({ name }) => name),
+    getNames(response.types.success).filter((name) => !errorNames.has(name)),
   );
   return imports.filter(
     ({ name, alias }) => !successNames.has(name) || names.has(alias ?? name),
@@ -238,11 +243,17 @@ const generateQueryWithMutators = async (
   const validatedResponseImports = fetchValidationImports
     ? fetchValidationImports.imports
     : validation
-      ? rewriteImportsForResponseValidation(
-          verbOptions.response.imports,
-          validation.schemaNames,
-          { includeOutputType: !angularResponse.typedJsonContentTypes },
-        )
+      ? [
+          ...rewriteImportsForResponseValidation(
+            verbOptions.response.imports,
+            validation.parsers.flatMap(({ schema }) => schema.names),
+            { includeOutputType: false },
+          ),
+          ...validation.outputNames.map((name) => ({
+            name: getSchemaOutputTypeRef(name),
+            zodBaseName: name,
+          })),
+        ]
       : undefined;
 
   const normalizedVerbOptions = validatedResponseImports
@@ -281,8 +292,10 @@ const generateQueryWithMutators = async (
   );
   const mayOmitSuccessTypes =
     adapter.isAngularHttp &&
-    (!!angularResponse?.typedJsonContentTypes ||
-      verbOptions.response.types.success.some(isBodylessResponse));
+    (!!angularResponse?.hasUntypedJson ||
+      verbOptions.response.types.success.some(
+        (type) => isBodylessResponse(type) || type.representations,
+      ));
 
   return {
     implementation,
@@ -295,7 +308,8 @@ const generateQueryWithMutators = async (
           )
         : verbImports),
       ...hookImports,
-      ...(validation?.isArray || fetchValidationImports?.composesZod
+      ...(validation?.parsers.some(({ schema }) => schema.isArray) ||
+      fetchValidationImports?.composesZod
         ? [getSchemaNamespaceImport(options.context.output)]
         : []),
     ],

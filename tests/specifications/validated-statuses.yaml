@@ -1,0 +1,58 @@
+openapi: 3.1.0
+info:
+  title: Responses that only some statuses or media types have a schema for
+  version: 1.0.0
+paths:
+  /item:
+    get:
+      operationId: readItem
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '204':
+          description: No content
+  /created:
+    get:
+      operationId: readItemOrCreated
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            application/vnd.item+json: {}
+        '201':
+          description: Created
+          content:
+            application/json: {}
+  /report:
+    get:
+      operationId: readReport
+      responses:
+        '200':
+          $ref: '#/components/responses/Report'
+components:
+  responses:
+    Report:
+      description: A report
+      content:
+        text/plain:
+          schema:
+            type: string
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Item'
+        application/vnd.item+json: {}
+  schemas:
+    Item:
+      type: object
+      required: [at]
+      properties:
+        at:
+          type: string
+          format: date-time

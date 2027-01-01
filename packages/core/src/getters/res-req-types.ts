@@ -6,7 +6,10 @@ import {
 } from '@scalar/openapi-types/helpers';
 import { keyword } from 'esutils';
 
-import { isPrimitiveResponseSchema } from '../generators/runtime-validation';
+import {
+  getStandardSchemaLibrary,
+  isPrimitiveResponseSchema,
+} from '../generators/runtime-validation';
 import { resolveObject } from '../resolvers/object';
 import { resolveExampleRefs, resolveRef } from '../resolvers/ref';
 import { resolveValue } from '../resolvers/value';
@@ -701,11 +704,12 @@ export function getReferencedResponseTypes(
   if (!isComponentRef(response.$ref)) return undefined;
   const { schema, imports } = resolveResponseOrRequestRef(response, context);
   if (Object.keys(schema.content ?? {}).length < 2) return undefined;
-  // Zod schema output has no type of its own for an inline schema of a
-  // component. Without a key, the types here spell it out.
-  const key = hasZodSchemaTypes(context)
-    ? ''
-    : context.output.override.components.responses.suffix;
+  // Zod, Valibot and Effect schema output has no type of its own for an inline
+  // schema of a component. Without a key, the types here spell it out.
+  const key =
+    hasZodSchemaTypes(context) || getStandardSchemaLibrary(context.output)
+      ? ''
+      : context.output.override.components.responses.suffix;
   return getResReqTypes(
     [[key, schema]],
     getComponentBaseName(

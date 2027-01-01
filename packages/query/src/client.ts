@@ -4,6 +4,7 @@ import {
   type ClientHeaderBuilder,
   type ContextSpec,
   emitResponseValidation,
+  type EmitResponseValidationOptions,
   encodeDateRouteParameters,
   generateFormDataAndUrlEncodedFunction,
   generateJsonScalarBody,
@@ -71,7 +72,9 @@ import {
   getJsonResponses,
   getOnlyAccept,
   getResponseAccept,
-  getTypedNextToUntypedJson,
+  getSchemaCondition,
+  getRequestedJson,
+  hasCustomDefinition,
   type ResponseAccept,
 } from './accept';
 import type { FrameworkAdapter } from './framework-adapter';
@@ -172,14 +175,26 @@ const getRawResponseType = (
   ].join(' | ');
 };
 
+/** How a success body of some JSON media types is parsed. */
+interface BodyParser {
+  contentTypes: string[];
+  schema: BodySchema;
+  /** The `status` condition of a body with a schema, or `true` for any. */
+  condition: string | true;
+}
+
 /** How an angular-query request function types and checks a success body. */
 interface AngularResponse {
   /** What the request function returns. */
   dataType: string;
-  /** The schemas that the body is parsed with, when it is validated. */
-  validation?: { schemaRef: string; schemaNames: string[]; isArray: boolean };
-  /** The media types whose body has a schema, when other JSON has none. */
-  typedJsonContentTypes?: string[];
+  /** Set when the body is validated. */
+  validation?: {
+    parsers: BodyParser[];
+    /** The schemas whose output type `dataType` names. */
+    outputNames: string[];
+  };
+  /** An offered JSON media type has no schema on some status. */
+  hasUntypedJson?: boolean;
 }
 
 export const getAngularResponse = (
@@ -187,10 +202,11 @@ export const getAngularResponse = (
   context: ContextSpec,
 ): AngularResponse => {
   const { response, override } = verbOptions;
-  const typedJsonContentTypes = getTypedNextToUntypedJson(verbOptions, context);
+  const requestedJson = getRequestedJson(verbOptions, context);
+  const hasUntypedJson = !!requestedJson?.hasUntypedJson;
   // `HttpClient` returns a text or blob body unparsed, so it has no schema to
   // go through.
-  const rawResponseType = typedJsonContentTypes
+  const rawResponseType = hasUntypedJson
     ? undefined
     : getRawResponseType(
         verbOptions,
@@ -200,53 +216,127 @@ export const getAngularResponse = (
   if (rawResponseType) return { dataType: rawResponseType };
 
   const bodyType = getBodyType(response);
-  const unvalidated = {
-    dataType: typedJsonContentTypes
-      ? 'unknown'
-      : response.definition.success || 'unknown',
-    typedJsonContentTypes,
-  };
-  if (
-    !override.query.runtimeValidation?.enabled ||
-    getSchemaLibrary(context.output) === undefined ||
-    isPrimitiveResponseType(bodyType) ||
-    typedJsonContentTypes?.length === 0
-  ) {
-    return unvalidated;
+  const schema =
+    override.query.runtimeValidation?.enabled &&
+    getSchemaLibrary(context.output) !== undefined
+      ? getBodySchema(response, bodyType, context)
+      : undefined;
+  const parsers = schema
+    ? getBodyParsers(response, schema, requestedJson, context)
+    : [];
+  if (!schema || parsers.length === 0) {
+    return {
+      dataType: hasUntypedJson
+        ? 'unknown'
+        : response.definition.success || 'unknown',
+      hasUntypedJson,
+    };
   }
 
-  const errorAlias = resolveErrorSchemaAlias(context);
-  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
-  // An inline array response (`Item[]`) is validated through its element
-  // schema, since the exact-name check never matches it (#3718, #4106).
-  const arraySchema = getArrayResponseSchema(
-    response.imports,
-    bodyType,
-    toValueRef,
-    context.output,
-  );
-  if (!arraySchema && !hasSchemaImport(response.imports, bodyType)) {
-    return unvalidated;
-  }
   // The generated parse returns the schema's zod output type, so the declared
   // type (HttpClient generic and Promise return) references the `XOutput`
   // alias — the bare schema name aliases `zod.input`, which diverges under
   // `coerce`, `useDates`, defaults and transforms (#3941).
-  const outputType =
-    arraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(bodyType);
   return {
-    dataType: typedJsonContentTypes
+    dataType: hasUntypedJson
       ? 'unknown'
       : bodyType === response.definition.success
-        ? outputType
-        : `${outputType} | void`,
-    validation: {
-      schemaRef: arraySchema?.schemaRef ?? toValueRef(bodyType),
-      schemaNames: arraySchema?.elementNames ?? [bodyType],
-      isArray: !!arraySchema,
-    },
-    typedJsonContentTypes,
+        ? schema.outputType
+        : `${schema.outputType} | void`,
+    validation: { parsers, outputNames: hasUntypedJson ? [] : schema.names },
+    hasUntypedJson,
   };
+};
+
+const getBodyParsers = (
+  response: GetterResponse,
+  /** The schema of every body. */
+  schema: BodySchema,
+  requestedJson: ReturnType<typeof getRequestedJson>,
+  context: ContextSpec,
+): BodyParser[] => {
+  // A transformer that sets the type sets it for every status.
+  const needsStatus =
+    !hasCustomDefinition(response) &&
+    (!!requestedJson?.hasUntypedJson ||
+      !!response.declaredSuccess?.bodylessStatuses.length);
+  const { success } = response.types;
+  const contentTypes = requestedJson?.jsonContentTypes ?? [
+    success.find((type) => !isBodylessResponse(type))?.contentType ?? '',
+  ];
+  // The alias of a `$ref` response joins the types of all its media types. A
+  // request that names none of them can get any.
+  const representations = requestedJson
+    ? success.flatMap((type) => type.representations ?? [])
+    : [];
+
+  const parsers: BodyParser[] = [];
+  for (const contentType of contentTypes) {
+    const condition = needsStatus
+      ? getSchemaCondition(response, contentType)
+      : true;
+    if (condition === false) continue;
+    const representation = representations.find(
+      (type) => type.contentType === contentType,
+    );
+    const own =
+      (representation &&
+        getBodySchema(response, representation.value, context)) ??
+      schema;
+    const same = parsers.find(
+      (parser) =>
+        parser.schema.schemaRef === own.schemaRef &&
+        parser.condition === condition,
+    );
+    if (same) {
+      same.contentTypes.push(contentType);
+    } else {
+      parsers.push({ contentTypes: [contentType], schema: own, condition });
+    }
+  }
+  return parsers;
+};
+
+interface BodySchema {
+  schemaRef: string;
+  outputType: string;
+  names: string[];
+  isArray: boolean;
+}
+
+/** The generated schema of a body type, or `undefined` when it has none. */
+const getBodySchema = (
+  { imports }: GetterResponse,
+  bodyType: string,
+  context: ContextSpec,
+): BodySchema | undefined => {
+  if (isPrimitiveResponseType(bodyType)) return;
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
+  // An inline array response (`Item[]`) is validated through its element
+  // schema, since the exact-name check never matches it (#3718, #4106).
+  const array = getArrayResponseSchema(
+    imports,
+    bodyType,
+    toValueRef,
+    context.output,
+  );
+  if (array) {
+    return {
+      schemaRef: array.schemaRef,
+      outputType: array.outputTypeRef,
+      names: array.elementNames,
+      isArray: true,
+    };
+  }
+  return hasSchemaImport(imports, bodyType)
+    ? {
+        schemaRef: toValueRef(bodyType),
+        outputType: getSchemaOutputTypeRef(bodyType),
+        names: [bodyType],
+        isArray: false,
+      }
+    : undefined;
 };
 
 const ANGULAR_HTTP_CLIENT_REQUIRED =
@@ -372,7 +462,7 @@ export const generateAngularHttpRequestFunction = (
     '',
   );
   const accept = getResponseAccept(verbOptions, context);
-  const { dataType, validation, typedJsonContentTypes } = getAngularResponse(
+  const { dataType, validation, hasUntypedJson } = getAngularResponse(
     verbOptions,
     context,
   );
@@ -486,6 +576,11 @@ export const generateAngularHttpRequestFunction = (
     httpOptions.push(`responseType: ${responseTypeOption}`);
   }
 
+  const readsStatus = !!validation?.parsers.some(
+    ({ condition }) => condition !== true,
+  );
+  if (readsStatus) httpOptions.push(`observe: 'response'`);
+
   const acceptDeclarations = acceptResponseType
     ? `const $accept = ${getAcceptExpression(accept, headers)};
     ${dependsOnAccept ? `const $responseType = ${acceptResponseType.expression};\n    ` : ''}`
@@ -540,73 +635,120 @@ export const generateAngularHttpRequestFunction = (
     }
   }
 
-  // The pipes below take JSON with a schema, so another body bypasses them.
-  const pipedContentTypes =
-    accept && validation ? typedJsonContentTypes : undefined;
-  const pipeCondition = pipedContentTypes
-    ? getAcceptCondition(pipedContentTypes)
-    : dependsOnAccept && (hasDeserializer || validation)
-      ? `$responseType === 'json'`
-      : undefined;
-  const responseDeclaration = pipeCondition
-    ? `const $response = ${httpCall};\n    `
-    : '';
-  if (pipeCondition) {
-    httpCall = '$response';
-  }
-
-  // Dates are converted before the validation pipe runs, since `zod.date()`
-  // rejects the wire string. A validated call is typed as the schema output,
-  // which need not overlap the type the deserializer takes.
+  // A server can ignore `Accept`, so the conversion takes it for the received
+  // media type only when it also chose the schema.
+  const passesAccept = !!accept && !!validation;
+  // Dates are converted before the validation runs, since `zod.date()` rejects
+  // the wire string. A validated call is typed as the schema output, which need
+  // not overlap the type the deserializer takes.
   // The deserializer exists only for a JSON success body, which never sets a
   // `responseType` option, so the call keeps its `HttpClient` generic here.
-  if (hasDeserializer) {
-    const pipedDeserializers = pipedContentTypes
-      ? deserializers.filter(
-          ({ contentTypes }) =>
-            contentTypes.length === 0 ||
-            contentTypes.some((type) => pipedContentTypes.includes(type)),
-        )
-      : deserializers;
-    const conversion = pipedDeserializers
+  const convertDates = (jsonContentTypes?: string[]) => {
+    let used = deserializers;
+    if (jsonContentTypes) {
+      // JSON without a schema has no deserializer, but a server can ignore
+      // `Accept` and send the JSON that has one.
+      const helpers = deserializers.filter(({ helper }) => helper);
+      const own = helpers.filter(({ contentTypes }) =>
+        contentTypes.some((type) => jsonContentTypes.includes(type)),
+      );
+      used = own.length > 0 ? own : helpers;
+    }
+    return used
       .map(({ helper, contentTypes, dataType: jsonType }, index) => {
-        const isLast = index === pipedDeserializers.length - 1;
         const value = helper
           ? `${helper.name}(data${
               validation ? ' as unknown' : ''
-            } as ${jsonType})`
+            } as ${jsonType}${passesAccept && helper.takesContentType ? ', $accept' : ''})`
           : 'data';
-        return isLast
+        return index === used.length - 1
           ? value
           : `${getAcceptCondition(contentTypes)} ? ${value} : `;
       })
       .join('');
-    httpCall = `${httpCall}.pipe(map((data) => ${conversion}))`;
-  }
-
-  // If validation is enabled, pipe through the shared runtime-validation emitter
-  if (validation) {
-    const validationOptions = {
-      schemaRef: validation.schemaRef,
+  };
+  const validate = (
+    schemaRef: string,
+    options: Pick<EmitResponseValidationOptions, 'context' | 'inputExpression'>,
+  ) =>
+    emitResponseValidation({
+      ...options,
+      schemaRef,
       operationName,
       strategy: override.query.runtimeValidation?.strategy ?? 'throw',
       standardSchema: resolveStandardSchema(
         context.output,
         override.query.runtimeValidation,
       ),
-    };
-    // `HttpClient` returns `null` for a response without a body.
-    httpCall += response.types.success.some(isBodylessResponse)
-      ? `.pipe(map(data => data === null ? data : ${emitResponseValidation({
-          ...validationOptions,
-          context: 'clone-expression',
-          inputExpression: 'data',
-        })}))`
-      : emitResponseValidation({ ...validationOptions, context: 'rxjs-map' });
-  }
+    });
 
-  if (pipeCondition) {
-    httpCall = `${pipeCondition} ? ${httpCall} : $response`;
+  let responseDeclaration = '';
+  if (validation && (readsStatus || validation.parsers.length > 1)) {
+    // JSON without a schema can still have the type of another status.
+    const convertsUntyped =
+      hasDeserializer &&
+      !accept &&
+      response.declaredSuccess?.mediaTypes.some(({ hasSchema }) => !hasSchema);
+    // `HttpClient` types the body of a response as nullable.
+    let parsed =
+      dataType === 'unknown'
+        ? 'data'
+        : `${convertsUntyped ? convertDates() : 'data'} as ${dataType}`;
+    for (const [index, parser] of [...validation.parsers.entries()].reverse()) {
+      const { contentTypes, schema, condition } = parser;
+      const isHandled = (type: string) =>
+        contentTypes.includes(type) ||
+        validation.parsers
+          .slice(0, index)
+          .some(
+            (it) => it.condition === true && it.contentTypes.includes(type),
+          );
+      const isLast =
+        !accept || [...accept.responseTypes.keys()].every(isHandled);
+      const acceptCondition = getAcceptCondition(contentTypes);
+      const conditions = [
+        ...(isLast
+          ? []
+          : [
+              contentTypes.length > 1
+                ? `(${acceptCondition})`
+                : acceptCondition,
+            ]),
+        ...(condition === true ? [] : [condition]),
+      ].join(' && ');
+      const value = validate(schema.schemaRef, {
+        context: 'clone-expression',
+        inputExpression: hasDeserializer ? convertDates(contentTypes) : 'data',
+      });
+      parsed = conditions ? `${conditions} ? ${value} : ${parsed}` : value;
+    }
+    httpCall += `.pipe(map((${readsStatus ? '{ status, body: data }' : 'data'}) => ${parsed}))`;
+  } else {
+    // The pipes take JSON with a schema, so another body bypasses them.
+    const pipedContentTypes =
+      accept && hasUntypedJson
+        ? validation?.parsers[0].contentTypes
+        : undefined;
+    const pipeCondition = pipedContentTypes
+      ? getAcceptCondition(pipedContentTypes)
+      : dependsOnAccept && (hasDeserializer || validation)
+        ? `$responseType === 'json'`
+        : undefined;
+    if (pipeCondition) {
+      responseDeclaration = `const $response = ${httpCall};\n    `;
+      httpCall = '$response';
+    }
+    if (hasDeserializer) {
+      httpCall += `.pipe(map((data) => ${convertDates(pipedContentTypes)}))`;
+    }
+    if (validation) {
+      httpCall += validate(validation.parsers[0].schema.schemaRef, {
+        context: 'rxjs-map',
+      });
+    }
+    if (pipeCondition) {
+      httpCall = `${pipeCondition} ? ${httpCall} : $response`;
+    }
   }
 
   // For Angular, we use takeUntil with fromEvent to handle AbortSignal cancellation
@@ -702,6 +844,8 @@ const getAngularDateHelpers = (
       response: jsonResponse,
       context,
       name,
+      // A mutator gets no `Accept` value to choose the JSON with.
+      parsesJsonBranch: !mutator,
     });
     if (helper) takenNames.add(name);
     return {
