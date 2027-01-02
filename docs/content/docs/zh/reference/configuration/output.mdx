@@ -1544,7 +1544,7 @@ export default defineConfig({
 
 与 `enabled` 不同，该选项也会覆盖 `refetch()`：参数未解析时不会发送请求，query 会改为因 `Missing queryFn` 而拒绝（TanStack 在开发环境中也会记录 console error）。同时，调用方仍可自由使用 `enabled`，因为调用方的 `...queryOptions` 会最后展开，否则可能覆盖生成的参数检查。
 
-仅适用于 React Query v5。Suspense queries 不受影响——TanStack 不会在其 `queryFn` 中使用 `SkipToken`。
+仅适用于 React Query v5 和 Angular Query（`@tanstack/angular-query`，或 `@tanstack/angular-query-experimental` >= 5.28.0）。Suspense queries 不受影响——TanStack 不会在其 `queryFn` 中使用 `SkipToken`。
 
 ### docs
 

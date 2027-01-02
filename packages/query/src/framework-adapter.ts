@@ -114,6 +114,7 @@ export interface FrameworkAdapter {
   readonly hasQueryV5WithOptionalOnMutateResult: boolean;
   readonly hasQueryV5WithRequiredContextOnSuccess: boolean;
   readonly hasQueryV5WithQueryMethod: boolean;
+  readonly hasAngularQuerySkipToken?: boolean;
 
   // --- Props Transformation ---
   /** Vue: wraps with MaybeRef. Others: identity. */
@@ -209,6 +210,10 @@ export interface FrameworkAdapter {
 
   /** Vue/Angular: skip DataTag annotation on queryKey. Others: include it. */
   shouldAnnotateQueryKey(): boolean;
+  /** Angular: inline `queryFn` inside `skipToken` ternary so TS narrows path params. */
+  shouldInlineSkipTokenQueryFn(): boolean;
+  /** Angular: widen path params to `| undefined` on query-side functions when `useSkipToken` is on. */
+  shouldWidenSkipTokenPathParams(): boolean;
 
   /** Vue: unref all params at the top of the HTTP request fn. Others: empty string. */
   getRequestUnrefStatements(props: GetterProps): string;
@@ -441,6 +446,7 @@ export interface PrefetchContext {
   queryProperties: string;
   isRequestOptions: boolean;
   hasQueryV5WithQueryMethod: boolean;
+  useSkipToken?: boolean;
   /** See `getGlobalTypeNames`. */
   promiseTypeName: string;
 }
@@ -460,6 +466,8 @@ type DefaultableFields =
   | 'transformProps'
   | 'shouldDestructureNamedPathParams'
   | 'shouldAnnotateQueryKey'
+  | 'shouldInlineSkipTokenQueryFn'
+  | 'shouldWidenSkipTokenPathParams'
   | 'shouldGenerateOverrideTypes'
   | 'shouldCastQueryResult'
   | 'shouldCastQueryOptions'

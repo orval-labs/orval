@@ -567,11 +567,21 @@ export const makeOptionalParam = (impl: string) => {
  * signatures are normalized to required-with-undefined. A default value or a
  * function type passes through, so `| undefined` cannot widen a return type.
  */
+const IDENTIFIER_PATTERN = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$]*`;
+const OPTIONAL_PARAM_REGEX = new RegExp(
+  `^(${IDENTIFIER_PATTERN})\\?:\\s*(.+)$`,
+  'u',
+);
+const REQUIRED_PARAM_REGEX = new RegExp(
+  `^(${IDENTIFIER_PATTERN}):\\s*(.+)$`,
+  'u',
+);
+
 export const allowUndefinedParam = (impl: string) => {
   if (hasEqualsOutsideLiterals(impl)) return impl;
-  const optional = /^(\w+)\?:\s*(.+)$/.exec(impl);
+  const optional = OPTIONAL_PARAM_REGEX.exec(impl);
   if (optional) return `${optional[1]}: ${optional[2]} | undefined`;
-  return impl.replace(/^(\w+):\s*(.+)$/, '$1: $2 | undefined');
+  return impl.replace(REQUIRED_PARAM_REGEX, '$1: $2 | undefined');
 };
 
 /**
@@ -586,20 +596,24 @@ export const getQueryFnProperty = ({
   useSkipToken,
   params,
   type,
+  queryFnExpression = 'queryFn',
 }: {
   useSkipToken?: boolean;
   params: GetterParams;
   type: (typeof QueryType)[keyof typeof QueryType];
+  queryFnExpression?: string;
 }) => {
   if (!useSkipToken || params.length === 0 || isSuspenseQuery(type)) {
-    return 'queryFn';
+    return queryFnExpression === 'queryFn'
+      ? 'queryFn'
+      : `queryFn: ${queryFnExpression}`;
   }
 
   const isUnresolved = params
     .map(({ name }) => `${name} === null || ${name} === undefined`)
     .join(' || ');
 
-  return `queryFn: ${isUnresolved} ? skipToken : queryFn`;
+  return `queryFn: ${isUnresolved} ? skipToken : ${queryFnExpression}`;
 };
 
 /**
@@ -623,18 +637,51 @@ export const getBuilderQueryFnProperty = (queryFnProperty: string) => {
 };
 
 /**
- * Whether `useSkipToken` applies to this adapter. `skipToken` is exported by
- * `@tanstack/react-query` v5 only: the other v5 adapters neither import it nor
- * read their params the same way — vue unwraps refs in its `enabled` guard, for
- * one — so they keep the guard.
+ * Whether `useSkipToken` applies to this adapter. `skipToken` is supported for
+ * `@tanstack/react-query` v5 and `@tanstack/angular-query` (or
+ * `@tanstack/angular-query-experimental` >= 5.28.0); the other v5 adapters
+ * neither import it nor read their params the same way — vue unwraps refs in
+ * its `enabled` guard, for one — so they keep the guard.
  */
 export const resolveUseSkipToken = (
   useSkipToken: boolean | undefined,
   adapter: FrameworkAdapter,
 ) =>
   !!useSkipToken &&
-  adapter.outputClient === OutputClient.REACT_QUERY &&
-  adapter.hasQueryV5;
+  ((adapter.outputClient === OutputClient.REACT_QUERY && adapter.hasQueryV5) ||
+    (adapter.outputClient === OutputClient.ANGULAR_QUERY &&
+      !!adapter.hasAngularQuerySkipToken));
+
+const withUndefinedType = (signature: string) =>
+  /\|\s*undefined\b/.test(signature)
+    ? signature
+    : allowUndefinedParam(signature);
+
+const widenNamedPathParamType = (signature: string) =>
+  signature.replace(
+    /^(.*?):\s*([\w$]+)(\s*=.*)?$/,
+    (_match, prefix: string, typeName: string, defaultSuffix = '') =>
+      `${prefix}: { [K in keyof ${typeName}]: ${typeName}[K] | undefined }${defaultSuffix}`,
+  );
+
+const widenPathParamsToUndefined = (props: GetterProps): GetterProps =>
+  props.map((prop) => {
+    if (prop.type === GetterPropType.PARAM) {
+      return {
+        ...prop,
+        definition: withUndefinedType(prop.definition),
+        implementation: withUndefinedType(prop.implementation),
+      };
+    }
+    if (prop.type === GetterPropType.NAMED_PATH_PARAMS) {
+      return {
+        ...prop,
+        definition: widenNamedPathParamType(prop.definition),
+        implementation: widenNamedPathParamType(prop.implementation),
+      };
+    }
+    return prop;
+  });
 
 const joinArguments = (...args: (string | undefined)[]) =>
   args.filter(Boolean).join(', ');
@@ -1087,22 +1134,32 @@ const generateQueryImplementation = ({
     (prop: GetterProp) => prop.name === 'signal',
   );
 
+  const hasSkipTokenParams =
+    !!useSkipToken && params.length > 0 && !isSuspenseQuery(type);
+  const inlineSkipTokenQueryFn =
+    hasSkipTokenParams && adapter.shouldInlineSkipTokenQueryFn();
+  const widenSkipTokenPathParams =
+    hasSkipTokenParams && adapter.shouldWidenSkipTokenPathParams();
+  const hookProps = widenSkipTokenPathParams
+    ? widenPathParamsToUndefined(props)
+    : props;
+
   const requiresUserQueryOptions = requiresUserSuppliedQueryOptions(
     adapter,
     type,
     options,
   );
   const signatureProps = requiresUserQueryOptions
-    ? widenOptionalPropsToUndefined(props, 'implementation')
-    : props;
+    ? widenOptionalPropsToUndefined(hookProps, 'implementation')
+    : hookProps;
 
   // The override-type overloads end in the same mandatory `options` parameter as
   // the hook, so their props need the same widening (TS1016).
   const queryPropDefinitions = wrapPropsBodyWithMutatorBodyType({
     propsString: adapter.getHookPropsDefinitions(
       requiresUserQueryOptions
-        ? widenOptionalPropsToUndefined(props, 'definition')
-        : props,
+        ? widenOptionalPropsToUndefined(hookProps, 'definition')
+        : hookProps,
       'definition',
     ),
     body,
@@ -1111,7 +1168,7 @@ const generateQueryImplementation = ({
   const definedInitialDataQueryPropsDefinitions =
     wrapPropsBodyWithMutatorBodyType({
       propsString: adapter.getHookPropsDefinitions(
-        widenOptionalPropsToUndefined(props, 'definition'),
+        widenOptionalPropsToUndefined(hookProps, 'definition'),
         'definition',
       ),
       body,
@@ -1128,13 +1185,14 @@ const generateQueryImplementation = ({
   // widened props; a required parameter cannot follow an optional one (TS1016).
   // The invalidate helper's trailing `options?` is optional, so widening its
   // props would add a required argument for no reason.
-  const queryPropsBeforeRequiredOptions = requiresUserQueryOptions
-    ? wrapPropsBodyWithMutatorBodyType({
-        propsString: toObjectString(signatureProps, 'implementation'),
-        body,
-        mutator,
-      })
-    : queryProps;
+  const queryPropsBeforeRequiredOptions =
+    requiresUserQueryOptions || widenSkipTokenPathParams
+      ? wrapPropsBodyWithMutatorBodyType({
+          propsString: toObjectString(signatureProps, 'implementation'),
+          body,
+          mutator,
+        })
+      : queryProps;
 
   const infiniteQueryParamType =
     getInfinitePageParamType({
@@ -1321,7 +1379,52 @@ const generateQueryImplementation = ({
     staleTime: isStreamedEventStream ? SSE_STALE_TIME : undefined,
   });
 
-  const queryFnProperty = getQueryFnProperty({ useSkipToken, params, type });
+  // For Angular, add http: HttpClient as FIRST param (required, before optional params)
+  // This avoids TS1016 "required param cannot follow optional param"
+  const httpFirstParam = adapter.getHttpFirstParam(mutator);
+
+  const requestCall = `${operationName}(${[httpFunctionProps, queryOptions]
+    .filter(Boolean)
+    .join(', ')})`;
+
+  // No generated parameter name contains `$`, but an `operationName` override can.
+  const streamedQueryContext =
+    operationName === '$context' ? '$queryContext' : '$context';
+
+  const queryFnType = `QueryFunction<Awaited<ReturnType<${
+    mutator?.isHook
+      ? `ReturnType<typeof use${pascal(operationName)}Hook>`
+      : `typeof ${operationName}`
+  }>>${
+    hasQueryV5 && hasInfiniteQueryParam
+      ? `, QueryKey, ${infiniteQueryParamType}`
+      : // Without an explicit page param the queryFn's TPageParam defaults to
+        // `never` while the options interface defaults it to `unknown`. An
+        // adapter that casts the options literal launders that mismatch; one
+        // that does not needs the two spelled out so they agree.
+        hasQueryV5 &&
+          isInfiniteQuery(type) &&
+          adapter.shouldCastQueryOptions?.() === false
+        ? `, QueryKey, unknown`
+        : ''
+  }>`;
+
+  const queryFnExpression = isStreamedQuery
+    ? // In 5.86.0, a stream without entries resolves to `undefined`, which
+      // TanStack Query rejects.
+      `async (${streamedQueryContext}) => (await experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall})${
+        refetchMode ? `, refetchMode: '${refetchMode}'` : ''
+      }${streamedQueryType ? ', ...options?.streamedQuery' : ''} })(${streamedQueryContext})) ?? []`
+    : `(${queryFnArguments}) => ${requestCall}`;
+
+  const queryFnProperty = getQueryFnProperty({
+    useSkipToken,
+    params,
+    type,
+    queryFnExpression: inlineSkipTokenQueryFn
+      ? `(${queryFnExpression}) satisfies ${queryFnType}`
+      : 'queryFn',
+  });
 
   // Validate suspense options with TanStack's `queryOptions()` builder while
   // retaining the public suspense type and error inference. v5-only; a
@@ -1357,17 +1460,6 @@ const generateQueryImplementation = ({
   );
   const queryResultVarName = hasParamReservedWord ? '_query' : 'query';
 
-  // For Angular, add http: HttpClient as FIRST param (required, before optional params)
-  // This avoids TS1016 "required param cannot follow optional param"
-  const httpFirstParam = adapter.getHttpFirstParam(mutator);
-
-  const requestCall = `${operationName}(${[httpFunctionProps, queryOptions]
-    .filter(Boolean)
-    .join(', ')})`;
-
-  // No generated parameter name contains `$`, but an `operationName` override can.
-  const streamedQueryContext =
-    operationName === '$context' ? '$queryContext' : '$context';
   const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
 
 ${hookOptions}
@@ -1392,31 +1484,11 @@ ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''
       : ''
   }
 
-    const queryFn: QueryFunction<Awaited<ReturnType<${
-      mutator?.isHook
-        ? `ReturnType<typeof use${pascal(operationName)}Hook>`
-        : `typeof ${operationName}`
-    }>>${
-      hasQueryV5 && hasInfiniteQueryParam
-        ? `, QueryKey, ${infiniteQueryParamType}`
-        : // Without an explicit page param the queryFn's TPageParam defaults to
-          // `never` while the options interface defaults it to `unknown`. An
-          // adapter that casts the options literal launders that mismatch; one
-          // that does not needs the two spelled out so they agree.
-          hasQueryV5 &&
-            isInfiniteQuery(type) &&
-            adapter.shouldCastQueryOptions?.() === false
-          ? `, QueryKey, unknown`
-          : ''
-    }> = ${
-      isStreamedQuery
-        ? // In 5.86.0, a stream without entries resolves to `undefined`, which
-          // TanStack Query rejects.
-          `async (${streamedQueryContext}) => (await experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall})${
-            refetchMode ? `, refetchMode: '${refetchMode}'` : ''
-          }${streamedQueryType ? ', ...options?.streamedQuery' : ''} })(${streamedQueryContext})) ?? []`
-        : `(${queryFnArguments}) => ${requestCall}`
-    };
+  ${
+    inlineSkipTokenQueryFn
+      ? ''
+      : `const queryFn: ${queryFnType} = ${queryFnExpression};`
+  }
 
       ${adapter.getQueryOptionsUnrefStatements(props)}
 
@@ -1501,6 +1573,7 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
     isRequestOptions,
     doc,
     hasQueryV5WithQueryMethod: adapter.hasQueryV5WithQueryMethod,
+    useSkipToken: inlineSkipTokenQueryFn,
     promiseTypeName,
   };
 
@@ -2045,7 +2118,13 @@ export const generateQueryHook = async (
 
     // The key function takes the headers last, even when the operation requires
     // them, so an allowlist keeps the position of the other arguments.
-    const queryKeyFnProps = queryKeyProps.toSorted(
+    const widenQueryKeyPathParams =
+      !!useSkipToken && adapter.shouldWidenSkipTokenPathParams();
+    const queryKeyFnProps = (
+      widenQueryKeyPathParams
+        ? widenPathParamsToUndefined(queryKeyProps)
+        : queryKeyProps
+    ).toSorted(
       (a, b) =>
         Number(a.type === GetterPropType.HEADER) -
         Number(b.type === GetterPropType.HEADER),
@@ -2229,7 +2308,9 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
       // `Accept` header also picks the media type, as it does in the hook.
       for (const queryOption of uniqueQueryOptionsByKeys) {
         const queryKeyFnSignature = buildKeyShapedProps({
-          props,
+          props: widenQueryKeyPathParams
+            ? widenPathParamsToUndefined(props)
+            : props,
           body,
           mutator,
           widenNonPath: makeOptionalParam,

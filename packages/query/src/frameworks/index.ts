@@ -21,6 +21,7 @@ import {
 } from '../client';
 import {
   getPackageByQueryClient,
+  isAngularQueryWithSkipToken,
   isQueryV5,
   isQueryV5WithDataTagError,
   isQueryV5WithInfiniteQueryOptionsError,
@@ -85,6 +86,8 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
     // --- Boolean defaults ---
     shouldDestructureNamedPathParams: () => true,
     shouldAnnotateQueryKey: () => true,
+    shouldInlineSkipTokenQueryFn: () => false,
+    shouldWidenSkipTokenPathParams: () => false,
     shouldGenerateOverrideTypes: () => false,
     shouldCastQueryResult: () => true,
     shouldCastQueryOptions: () => true,
@@ -477,6 +480,7 @@ export const createFrameworkAdapter = ({
           hasQueryV5WithRequiredContextOnSuccess:
             _hasQueryV5WithRequiredContextOnSuccess,
           hasQueryV5WithQueryMethod: _hasQueryV5WithQueryMethod,
+          hasAngularQuerySkipToken: isAngularQueryWithSkipToken(packageJson),
         }),
       );
     }

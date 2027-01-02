@@ -43,6 +43,7 @@ export const createAngularAdapter = ({
   hasQueryV5WithOptionalOnMutateResult,
   hasQueryV5WithRequiredContextOnSuccess,
   hasQueryV5WithQueryMethod,
+  hasAngularQuerySkipToken,
 }: {
   hasQueryV5: boolean;
   hasQueryV5WithDataTagError: boolean;
@@ -51,6 +52,7 @@ export const createAngularAdapter = ({
   hasQueryV5WithOptionalOnMutateResult: boolean;
   hasQueryV5WithRequiredContextOnSuccess: boolean;
   hasQueryV5WithQueryMethod: boolean;
+  hasAngularQuerySkipToken?: boolean;
 }): FrameworkAdapterConfig => {
   const prefix = 'Create';
 
@@ -65,20 +67,30 @@ export const createAngularAdapter = ({
     hasQueryV5WithOptionalOnMutateResult,
     hasQueryV5WithRequiredContextOnSuccess,
     hasQueryV5WithQueryMethod,
+    hasAngularQuerySkipToken,
 
     getHookPropsDefinitions(props: GetterProps): string {
       // Angular: allow params to be a getter function for reactive signal support
       return toObjectString(
         props.map((prop) => {
           const getterType = prop.definition.replace(
-            /^(\w+)(\??): (.+)$/,
+            /^([\p{ID_Start}$_][\p{ID_Continue}$]*)(\??): (.+)$/u,
             (
               _match: string,
               name: string,
               optional: string,
               type: string,
-            ): string =>
-              `${name}${optional}: ${type} | (() => ${type.replace(' | undefined', '')}${optional ? ' | undefined' : ''})`,
+            ): string => {
+              const hasTrailingUndefined = type.endsWith(' | undefined');
+              const baseType = hasTrailingUndefined
+                ? type.slice(0, -' | undefined'.length)
+                : type;
+              const getterReturn =
+                optional || hasTrailingUndefined
+                  ? `${baseType} | undefined`
+                  : baseType;
+              return `${name}${optional}: ${type} | (() => ${getterReturn})`;
+            },
           );
           return { ...prop, definition: getterType };
         }),
@@ -183,6 +195,14 @@ export const createAngularAdapter = ({
     shouldAnnotateQueryKey(): boolean {
       // Angular skips DataTag annotation
       return false;
+    },
+
+    shouldInlineSkipTokenQueryFn(): boolean {
+      return true;
+    },
+
+    shouldWidenSkipTokenPathParams(): boolean {
+      return true;
     },
 
     generateQueryInit({ mutator }: QueryInitContext): string {
@@ -351,6 +371,7 @@ export const createAngularAdapter = ({
       queryProperties,
       isRequestOptions,
       hasQueryV5WithQueryMethod,
+      useSkipToken,
       promiseTypeName,
     }: PrefetchContext): string {
       const shouldGeneratePrefetch =
@@ -386,7 +407,7 @@ export const createAngularAdapter = ({
     queryProperties ? ',' : ''
   }${isRequestOptions ? 'options' : 'queryOptions'})
 
-  if (${queryOptionsVarName}.enabled === false) {
+  if (${queryOptionsVarName}.enabled === false${useSkipToken ? ` || ${queryOptionsVarName}.queryFn === skipToken` : ''}) {
     return queryClient;
   }
 

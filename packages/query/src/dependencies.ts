@@ -437,6 +437,7 @@ const getAngularQueryImports = (
       { name: 'injectQuery', values: true },
       { name: 'injectInfiniteQuery', values: true },
       { name: 'injectMutation', values: true },
+      { name: 'skipToken', values: true },
       { name: 'CreateQueryOptions' },
       { name: 'CreateInfiniteQueryOptions' },
       { name: 'CreateMutationOptions' },
@@ -704,6 +705,14 @@ export const isSolidQueryWithUsePrefix = (
 };
 
 /**
+ * `@tanstack/angular-query-experimental` added `skipToken` in 5.28.0;
+ * `@tanstack/angular-query` has exported it since its first release (5.108.0).
+ */
+export const isAngularQueryWithSkipToken = (
+  packageJson: PackageJson | undefined,
+) => isQueryVersionAtLeast(packageJson, 'angular-query', '5.28.0');
+
+/**
  * Solid Query renamed its plain options interfaces in v5.100.6, dropping the
  * `Solid` prefix:
  *   - `SolidQueryOptions` → `QueryOptions`
@@ -753,8 +762,9 @@ const isQueryVersionAtLeast = (
   queryClient: QueryClient,
   minimum: string,
 ) => {
-  const version = getPackageByQueryClient(packageJson, queryClient)?.split(
-    '-',
-  )[0];
+  const raw = getPackageByQueryClient(packageJson, queryClient);
+  if (!raw) return false;
+  const unwrapped = raw.match(/^npm:(?:@[^/]+\/)?[^@]+@(.+)$/)?.[1] ?? raw;
+  const version = unwrapped.split('-')[0];
   return !!version && compareVersions(version, minimum);
 };

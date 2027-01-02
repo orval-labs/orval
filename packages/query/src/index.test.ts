@@ -1551,3 +1551,418 @@ describe('query client mutator resolver workspace normalization (#5154)', () => 
     }
   });
 });
+
+describe('angular-query useSkipToken (#4934)', () => {
+  const generateAngularPet = async ({
+    useSkipToken,
+    hasPathParam = true,
+    packageJson = {
+      dependencies: { '@tanstack/angular-query': '5.108.0' },
+    },
+  }: {
+    useSkipToken: boolean;
+    hasPathParam?: boolean;
+    packageJson?: { dependencies: Record<string, string> };
+  }) => {
+    const queryBuilder = builder({
+      type: 'angular-query',
+      options: {
+        useQuery: true,
+        usePrefetch: true,
+        shouldExportKeys: true,
+        useSkipToken,
+      },
+    })();
+    const params = hasPathParam
+      ? [
+          {
+            name: 'petId',
+            definition: 'petId: string',
+            implementation: 'petId: string',
+            default: undefined,
+            required: true,
+            imports: [],
+          },
+        ]
+      : [];
+    const props = hasPathParam
+      ? [
+          {
+            name: 'petId',
+            definition: 'petId: string',
+            implementation: 'petId: string',
+            default: undefined,
+            required: true,
+            type: GetterPropType.PARAM,
+          },
+        ]
+      : [];
+    return queryBuilder.client(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: hasPathParam ? '/pets/${petId}' : '/pets',
+        pathRoute: hasPathParam ? '/pets/{petId}' : '/pets',
+        operationId: hasPathParam ? 'showPetById' : 'listPets',
+        operationName: hasPathParam ? 'showPetById' : 'listPets',
+        params,
+        props,
+        override: {
+          requestOptions: true,
+          query: {
+            useQuery: true,
+            usePrefetch: true,
+            shouldExportKeys: true,
+            useSkipToken,
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: hasPathParam ? '/pets/${petId}' : '/pets',
+        pathRoute: hasPathParam ? '/pets/{petId}' : '/pets',
+        context: {
+          output: {
+            client: OutputClient.ANGULAR_QUERY,
+            httpClient: OutputHttpClient.ANGULAR,
+            packageJson,
+          },
+        },
+      }),
+      OutputClient.ANGULAR_QUERY,
+    );
+  };
+
+  it('widens path params, inlines queryFn with skipToken, and guards prefetch', async () => {
+    const { implementation } = await generateAngularPet({ useSkipToken: true });
+
+    // HTTP request function keeps required petId: string
+    expect(implementation).toContain(
+      'const showPetById = (\n    http: HttpClient,\n    petId: string\n  ): Promise<unknown> => {',
+    );
+    // Query key, query options, hook (and its getter), and prefetch accept undefined
+    expect(implementation).toContain(
+      'export const getShowPetByIdQueryKey = (petId: string | undefined,)',
+    );
+    expect(implementation).toContain(
+      'export const getShowPetByIdQueryOptions = <TData = Awaited<ReturnType<typeof showPetById>>, TError = unknown>(http: HttpClient, petId: string | undefined,',
+    );
+    expect(implementation).toContain(
+      'petId: string | undefined | (() => string | undefined)',
+    );
+    // Inlined queryFn ternary (no hoisted const queryFn) and no enabled guard
+    expect(implementation).not.toContain('const queryFn: QueryFunction');
+    expect(implementation).not.toContain('enabled: petId !== null');
+    expect(implementation).toContain(
+      'queryFn: petId === null || petId === undefined ? skipToken : (',
+    );
+    // Prefetch skips on skipToken as well as enabled === false
+    expect(implementation).toContain(
+      'if (queryOptions.enabled === false || queryOptions.queryFn === skipToken)',
+    );
+  });
+
+  it('leaves output unchanged when useSkipToken is false', async () => {
+    const { implementation } = await generateAngularPet({
+      useSkipToken: false,
+    });
+
+    expect(implementation).toContain('const queryFn: QueryFunction');
+    expect(implementation).toContain(
+      'enabled: petId !== null && petId !== undefined',
+    );
+    expect(implementation).not.toContain('skipToken');
+  });
+
+  it('does not emit skipToken when the operation has no path params', async () => {
+    const { implementation } = await generateAngularPet({
+      useSkipToken: true,
+      hasPathParam: false,
+    });
+
+    expect(implementation).not.toContain('skipToken');
+    expect(implementation).toContain('const queryFn: QueryFunction');
+  });
+
+  it('falls back to enabled guard on @tanstack/angular-query-experimental < 5.28.0', async () => {
+    const { implementation } = await generateAngularPet({
+      useSkipToken: true,
+      packageJson: {
+        dependencies: { '@tanstack/angular-query-experimental': '5.27.0' },
+      },
+    });
+
+    expect(implementation).not.toContain('skipToken');
+    expect(implementation).toContain(
+      'enabled: petId !== null && petId !== undefined',
+    );
+  });
+
+  it('widens named path-parameter members while keeping HTTP params strict', async () => {
+    const queryBuilder = builder({
+      type: 'angular-query',
+      options: {
+        useQuery: true,
+        usePrefetch: true,
+        shouldExportKeys: true,
+        useSkipToken: true,
+      },
+    })();
+    const { implementation } = await queryBuilder.client(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/pets/${petId}',
+        pathRoute: '/pets/{petId}',
+        operationId: 'showPetById',
+        operationName: 'showPetById',
+        params: [
+          {
+            name: 'petId',
+            definition: 'petId: string',
+            implementation: 'petId: string',
+            default: undefined,
+            required: true,
+            imports: [],
+          },
+        ],
+        props: [
+          {
+            name: 'pathParams',
+            definition: 'pathParams: ShowPetByIdPathParameters',
+            implementation: '{ petId }: ShowPetByIdPathParameters',
+            default: undefined,
+            destructured: '{ petId }',
+            required: true,
+            type: GetterPropType.NAMED_PATH_PARAMS,
+            schema: {
+              name: 'ShowPetByIdPathParameters',
+              model:
+                'export type ShowPetByIdPathParameters = { petId: string };',
+              imports: [],
+            },
+          },
+        ],
+        override: {
+          useNamedParameters: true,
+          requestOptions: true,
+          query: {
+            useQuery: true,
+            usePrefetch: true,
+            shouldExportKeys: true,
+            useSkipToken: true,
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: '/pets/${petId}',
+        pathRoute: '/pets/{petId}',
+        context: {
+          output: {
+            client: OutputClient.ANGULAR_QUERY,
+            httpClient: OutputHttpClient.ANGULAR,
+            packageJson: {
+              dependencies: { '@tanstack/angular-query': '5.108.0' },
+            },
+          },
+        },
+      }),
+      OutputClient.ANGULAR_QUERY,
+    );
+
+    const widenedType =
+      '{ [K in keyof ShowPetByIdPathParameters]: ShowPetByIdPathParameters[K] | undefined }';
+    expect(implementation).toContain(
+      'const showPetById = (\n    http: HttpClient,\n    { petId }: ShowPetByIdPathParameters',
+    );
+    expect(implementation).toContain(
+      `export const getShowPetByIdQueryKey = ({ petId }: ${widenedType},)`,
+    );
+    expect(implementation).toContain(
+      `getShowPetByIdQueryOptions = <TData = Awaited<ReturnType<typeof showPetById>>, TError = unknown>(http: HttpClient, { petId }: ${widenedType},`,
+    );
+    expect(implementation).toContain(
+      `pathParams: ${widenedType} | (() => ${widenedType})`,
+    );
+    expect(implementation).toContain(
+      `prefetchShowPetByIdQuery = async <TData = Awaited<ReturnType<typeof showPetById>>, TError = unknown>(\n queryClient: QueryClient, http: HttpClient, { petId }: ${widenedType},`,
+    );
+    expect(implementation).toContain(
+      'queryFn: petId === null || petId === undefined ? skipToken : (() => showPetById(http, { petId })) satisfies QueryFunction<',
+    );
+  });
+
+  it('gives inline queryFn an explicit QueryFunction context with signal and queryOptions mutator', async () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), 'orval-ng-skip-'));
+    try {
+      writeFileSync(
+        path.join(workspace, 'append-tenant.ts'),
+        'export const appendTenant = <T extends { queryKey: readonly unknown[] }>(options: T) => ({ ...options, queryKey: [...options.queryKey, "tenant-a"] });',
+      );
+      const queryBuilder = builder({
+        type: 'angular-query',
+        options: {
+          useQuery: true,
+          usePrefetch: true,
+          shouldExportKeys: true,
+          useSkipToken: true,
+          signal: true,
+          queryOptions: {
+            path: './append-tenant.ts',
+            name: 'appendTenant',
+          },
+        },
+      })();
+      const verbOption = createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/pets/${petId}',
+        pathRoute: '/pets/{petId}',
+        operationId: 'showPetById',
+        operationName: 'showPetById',
+        params: [
+          {
+            name: 'petId',
+            definition: 'petId: string',
+            implementation: 'petId: string',
+            default: undefined,
+            required: true,
+            imports: [],
+          },
+        ],
+        props: [
+          {
+            name: 'petId',
+            definition: 'petId: string',
+            implementation: 'petId: string',
+            default: undefined,
+            required: true,
+            type: GetterPropType.PARAM,
+          },
+        ],
+        override: {
+          requestOptions: true,
+          query: {
+            useQuery: true,
+            usePrefetch: true,
+            shouldExportKeys: true,
+            useSkipToken: true,
+            signal: true,
+          },
+        },
+      });
+      const options = createTestGeneratorOptions({
+        route: '/pets/${petId}',
+        pathRoute: '/pets/{petId}',
+        context: {
+          workspace,
+          output: {
+            target: path.join(workspace, 'endpoints.ts'),
+            client: OutputClient.ANGULAR_QUERY,
+            httpClient: OutputHttpClient.ANGULAR,
+            packageJson: {
+              dependencies: { '@tanstack/angular-query': '5.108.0' },
+            },
+          },
+        },
+      });
+
+      await queryBuilder.resolveVerbOptions(
+        [verbOption],
+        options.context.output,
+        options.context,
+      );
+      const { implementation } = await queryBuilder.client(
+        verbOption,
+        options,
+        OutputClient.ANGULAR_QUERY,
+      );
+
+      expect(implementation).toContain(
+        'queryFn: petId === null || petId === undefined ? skipToken : (({ signal }) => showPetById(http, petId, { signal, ...fetchOptions })) satisfies QueryFunction<',
+      );
+      expect(implementation).toContain('appendTenant({ queryKey, queryFn:');
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('widens non-ASCII path params while keeping HTTP params strict', async () => {
+    const queryBuilder = builder({
+      type: 'angular-query',
+      options: {
+        useQuery: true,
+        usePrefetch: true,
+        shouldExportKeys: true,
+        useSkipToken: true,
+      },
+    })();
+    const { implementation } = await queryBuilder.client(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/pets/${编号}',
+        pathRoute: '/pets/{编号}',
+        operationId: 'showPetById',
+        operationName: 'showPetById',
+        params: [
+          {
+            name: '编号',
+            definition: '编号: string',
+            implementation: '编号: string',
+            default: undefined,
+            required: true,
+            imports: [],
+          },
+        ],
+        props: [
+          {
+            name: '编号',
+            definition: '编号: string',
+            implementation: '编号: string',
+            default: undefined,
+            required: true,
+            type: GetterPropType.PARAM,
+          },
+        ],
+        override: {
+          requestOptions: true,
+          query: {
+            useQuery: true,
+            usePrefetch: true,
+            shouldExportKeys: true,
+            useSkipToken: true,
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: '/pets/${编号}',
+        pathRoute: '/pets/{编号}',
+        context: {
+          output: {
+            client: OutputClient.ANGULAR_QUERY,
+            httpClient: OutputHttpClient.ANGULAR,
+            packageJson: {
+              dependencies: { '@tanstack/angular-query': '5.108.0' },
+            },
+          },
+        },
+      }),
+      OutputClient.ANGULAR_QUERY,
+    );
+
+    expect(implementation).toContain(
+      'const showPetById = (\n    http: HttpClient,\n    编号: string\n  ): Promise<unknown> => {',
+    );
+    expect(implementation).toContain(
+      'export const getShowPetByIdQueryKey = (编号: string | undefined,)',
+    );
+    expect(implementation).toContain(
+      'getShowPetByIdQueryOptions = <TData = Awaited<ReturnType<typeof showPetById>>, TError = unknown>(http: HttpClient, 编号: string | undefined,',
+    );
+    expect(implementation).toContain(
+      '编号: string | undefined | (() => string | undefined)',
+    );
+    expect(implementation).toContain(
+      'prefetchShowPetByIdQuery = async <TData = Awaited<ReturnType<typeof showPetById>>, TError = unknown>(\n queryClient: QueryClient, http: HttpClient, 编号: string | undefined,',
+    );
+    expect(implementation).toContain(
+      'queryFn: 编号 === null || 编号 === undefined ? skipToken : (() => showPetById(http, 编号)) satisfies QueryFunction<',
+    );
+  });
+});
