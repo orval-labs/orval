@@ -21,14 +21,12 @@ import {
   ANNOTATION_FUNCTIONS,
   distributeOverUnion,
   flattenAllOf,
-  hasRenamedKeys,
-  isAbsorbedOpenPart,
   isNullablePart,
   isPlainObjectPart,
-  lossyAllOfMerge,
   mergeAllOfDefaults,
-  mergeAllOfObjectParts,
+  mergeAllOfObjects,
   mergeOpenAllOf,
+  planAllOf,
   renderKeyCheck,
   splitFunctionsAtNullable,
 } from './all-of';
@@ -47,7 +45,6 @@ import {
   decodeDiscriminatorSeparator,
   getBaseArgs,
   hasAnyFunction,
-  hasBaseFunction,
   isFunction,
   isNamed,
   isUnparsedDefault,
@@ -519,15 +516,9 @@ ${Object.entries(objectArgs)
       nullableOverride?: boolean,
       allowOpenParts = false,
     ): MiniRendered | null => {
-      const allNullable =
-        nullableOverride ??
-        (allOfArgs.length > 0 && allOfArgs.every(isNullablePart));
-      const defaultEntry = mergeAllOfDefaults(allOfArgs);
-      const parts = flattenAllOf(allOfArgs);
-      const merged = mergeAllOfObjectParts(
-        parts,
-        allNullable,
-        defaultEntry,
+      const { parts, merged } = mergeAllOfObjects(
+        allOfArgs,
+        nullableOverride,
         allowOpenParts,
       );
       if (!merged) return null;
@@ -537,9 +528,6 @@ ${Object.entries(objectArgs)
           appendConsts(partSchema.consts);
         }
       }
-      if (defaultEntry) {
-        appendConsts(defaultEntry.consts);
-      }
       const {
         properties: mergedProperties,
         additional,
@@ -547,7 +535,11 @@ ${Object.entries(objectArgs)
         explicitlyClosed,
         nullable: mergedNullable,
         keySchemas,
+        defaultEntry,
       } = merged;
+      if (defaultEntry) {
+        appendConsts(defaultEntry.consts);
+      }
       let rendered: MiniRendered;
       if (additional === 'any') {
         rendered = renderObject(mergedProperties, 'looseObject');
@@ -722,20 +714,10 @@ ${Object.entries(objectArgs)
 
       if (isFunction(entry, 'allOf')) {
         const allOfArgs = entry[1];
-        const flatParts = flattenAllOf(allOfArgs);
-        const hasOpenPart = flatParts.some(
-          (part) =>
-            isAbsorbedOpenPart(part) ||
-            hasBaseFunction(part, 'looseObject') ||
-            hasAnyFunction(part, ['passthrough']),
-        );
-        const renameMerge =
-          hasRenamedKeys(flatParts) &&
-          (strict || (hasOpenPart && !lossyAllOfMerge(flatParts, false, true)));
-        const merged =
-          strict || renameMerge
-            ? mergeAllOfObjectsMini(allOfArgs, undefined, renameMerge)
-            : null;
+        const plan = planAllOf(allOfArgs, strict);
+        const merged = plan.mergesObjects
+          ? mergeAllOfObjectsMini(allOfArgs, undefined, plan.renameMerge)
+          : null;
 
         if (merged !== null) {
           current = merged;
@@ -1128,24 +1110,15 @@ ${Object.entries(objectArgs)
   ): string | null {
     // Zod v3 renders a strict object as `object(...).strict()`, so the object
     // constructor is still the first function of each part.
-    const allNullable =
-      nullableOverride ??
-      (allOfArgs.length > 0 && allOfArgs.every(isNullablePart));
-    const defaultEntry = mergeAllOfDefaults(allOfArgs);
-    const parts = flattenAllOf(allOfArgs);
-    const merged = mergeAllOfObjectParts(
-      parts,
-      allNullable,
-      defaultEntry,
+    const { parts, merged } = mergeAllOfObjects(
+      allOfArgs,
+      nullableOverride,
       allowOpenParts,
     );
     if (!merged) return null;
 
     for (const partSchema of parts) {
       appendConsts(partSchema.consts);
-    }
-    if (defaultEntry) {
-      appendConsts(defaultEntry.consts);
     }
 
     const {
@@ -1155,7 +1128,11 @@ ${Object.entries(objectArgs)
       explicitlyClosed,
       nullable: mergedNullable,
       keySchemas,
+      defaultEntry,
     } = merged;
+    if (defaultEntry) {
+      appendConsts(defaultEntry.consts);
+    }
     const objectType =
       additional === 'any' && isZodV4
         ? 'looseObject'
@@ -1345,24 +1322,15 @@ ${Object.entries(mergedProperties)
 
     if (isFunction(property, 'allOf')) {
       const allOfArgs = property[1];
-      const flatParts = flattenAllOf(allOfArgs);
-      const hasOpenPart = flatParts.some(
-        (part) =>
-          isAbsorbedOpenPart(part) ||
-          hasBaseFunction(part, 'looseObject') ||
-          hasAnyFunction(part, ['passthrough']),
-      );
-      const renameMerge =
-        hasRenamedKeys(flatParts) &&
-        (strict || (hasOpenPart && !lossyAllOfMerge(flatParts, false, true)));
+      const plan = planAllOf(allOfArgs, strict);
       // In strict mode (or when renaming keys across a non-lossy `allOf`), merge
       // object parts into one object so strict checks and key renames apply once.
-      if (strict || renameMerge) {
+      if (plan.mergesObjects) {
         const merged = mergeAllOfObjectsClassic(
           allOfArgs,
           fieldPath,
           undefined,
-          renameMerge,
+          plan.renameMerge,
         );
         if (merged !== null) {
           return merged;
