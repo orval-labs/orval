@@ -571,11 +571,6 @@ export interface OutputOptions {
   client?: OutputClient | OutputClientFunc;
   httpClient?: OutputHttpClient;
   clean?: boolean | string[];
-  /**
-   * Skip generating when the config, the files the last run read and the files
-   * it wrote are all unchanged.
-   * @default false
-   */
   skipIfUnchanged?: boolean;
   docs?: boolean | OutputDocsOptions;
   formatter?: SupportedFormatter;
