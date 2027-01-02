@@ -1029,6 +1029,19 @@ describe('getQueryFnProperty', () => {
       }),
     ).toBe('queryFn');
   });
+
+  it('inlines a custom queryFnExpression so TypeScript narrows path params', () => {
+    expect(
+      getQueryFnProperty({
+        useSkipToken: true,
+        params: [skipParam('petId')],
+        type: QueryType.QUERY,
+        queryFnExpression: '({ signal }) => showPetById(http, petId, signal)',
+      }),
+    ).toBe(
+      'queryFn: petId === null || petId === undefined ? skipToken : ({ signal }) => showPetById(http, petId, signal)',
+    );
+  });
 });
 
 describe('getBuilderQueryFnProperty', () => {
@@ -1065,16 +1078,40 @@ describe('resolveUseSkipToken', () => {
     expect(resolveUseSkipToken(true, adapter)).toBe(false);
   });
 
-  // The other v5 adapters set `hasQueryV5` too, but `skipToken` is a
-  // react-query export and their `enabled` guards differ (vue unwraps refs).
-  it.each<OutputClient>([
-    'vue-query',
-    'svelte-query',
-    'solid-query',
-    'angular-query',
-  ])('does not apply to %s v5', (outputClient) => {
-    expect(resolveUseSkipToken(true, adapterFor(outputClient))).toBe(false);
+  it('applies to angular-query when the package supports skipToken', () => {
+    const experimental = createFrameworkAdapter({
+      outputClient: 'angular-query',
+      packageJson: {
+        dependencies: { '@tanstack/angular-query-experimental': '5.28.0' },
+      },
+    });
+    const stable = createFrameworkAdapter({
+      outputClient: 'angular-query',
+      packageJson: {
+        dependencies: { '@tanstack/angular-query': '5.108.0' },
+      },
+    });
+    const oldExperimental = createFrameworkAdapter({
+      outputClient: 'angular-query',
+      packageJson: {
+        dependencies: { '@tanstack/angular-query-experimental': '5.27.0' },
+      },
+    });
+
+    expect(resolveUseSkipToken(true, experimental)).toBe(true);
+    expect(resolveUseSkipToken(true, stable)).toBe(true);
+    expect(resolveUseSkipToken(true, oldExperimental)).toBe(false);
+    expect(resolveUseSkipToken(true, adapterFor('angular-query'))).toBe(false);
   });
+
+  // The other v5 adapters set `hasQueryV5` too, but `skipToken` is not wired
+  // up for them and their `enabled` guards differ (vue unwraps refs).
+  it.each<OutputClient>(['vue-query', 'svelte-query', 'solid-query'])(
+    'does not apply to %s v5',
+    (outputClient) => {
+      expect(resolveUseSkipToken(true, adapterFor(outputClient))).toBe(false);
+    },
+  );
 
   it('is off when the option is unset', () => {
     expect(resolveUseSkipToken(undefined, adapterFor('react-query'))).toBe(

@@ -114,6 +114,7 @@ export interface FrameworkAdapter {
   readonly hasQueryV5WithOptionalOnMutateResult: boolean;
   readonly hasQueryV5WithRequiredContextOnSuccess: boolean;
   readonly hasQueryV5WithQueryMethod: boolean;
+  readonly hasAngularQuerySkipToken?: boolean;
 
   // --- Props Transformation ---
   /** Vue: wraps with MaybeRef. Others: identity. */
@@ -441,6 +442,7 @@ export interface PrefetchContext {
   queryProperties: string;
   isRequestOptions: boolean;
   hasQueryV5WithQueryMethod: boolean;
+  useSkipToken?: boolean;
   /** See `getGlobalTypeNames`. */
   promiseTypeName: string;
 }

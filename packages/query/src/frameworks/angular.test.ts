@@ -1,5 +1,6 @@
 import {
   type GeneratorMutator,
+  GetterPropType,
   OutputClient,
   OutputHttpClient,
 } from '@orval/core';
@@ -100,4 +101,66 @@ describe('angular-query hook options', () => {
       ).not.toContain('| (() => ');
     },
   );
+
+  it('preserves | undefined inside getter return types for widened path params', () => {
+    const widened = adapter.getHookPropsDefinitions([
+      {
+        name: 'petId',
+        definition: 'petId: string | undefined',
+        implementation: 'petId: string | undefined',
+        default: undefined,
+        required: true,
+        type: GetterPropType.PARAM,
+      },
+    ]);
+    const required = adapter.getHookPropsDefinitions([
+      {
+        name: 'petId',
+        definition: 'petId: string',
+        implementation: 'petId: string',
+        default: undefined,
+        required: true,
+        type: GetterPropType.PARAM,
+      },
+    ]);
+
+    expect(widened).toContain(
+      'petId: string | undefined | (() => string | undefined)',
+    );
+    expect(required).toContain('petId: string | (() => string)');
+  });
+
+  it('skips prefetch on skipToken only when useSkipToken is enabled', () => {
+    const base = {
+      usePrefetch: true,
+      type: QueryType.QUERY,
+      useQuery: true,
+      useInfinite: false,
+      operationName: 'showPetById',
+      mutator: undefined,
+      doc: '',
+      queryProps: 'petId: string | undefined,',
+      dataType: 'typeof showPetById',
+      errorType: 'unknown',
+      queryArguments: 'options?: any',
+      queryOptionsVarName: 'queryOptions',
+      queryOptionsFnName: 'getShowPetByIdQueryOptions',
+      queryProperties: 'petId',
+      isRequestOptions: true,
+      hasQueryV5WithQueryMethod: true,
+      promiseTypeName: 'Promise',
+    };
+
+    expect(
+      adapter.generatePrefetch?.({ ...base, useSkipToken: true }),
+    ).toContain(
+      'if (queryOptions.enabled === false || queryOptions.queryFn === skipToken)',
+    );
+    expect(
+      adapter.generatePrefetch?.({ ...base, useSkipToken: false }),
+    ).toContain('if (queryOptions.enabled === false) {');
+    expect(
+      adapter.generatePrefetch?.({ ...base, useSkipToken: false }),
+    ).not.toContain('skipToken');
+  });
 });

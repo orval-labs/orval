@@ -12,6 +12,7 @@ import {
   getSolidQueryDependencies,
   getSvelteQueryDependencies,
   getVueQueryDependencies,
+  isAngularQueryWithSkipToken,
   isQueryV5,
   isQueryV5WithDataTagError,
   isQueryV5WithInfiniteQueryOptionsError,
@@ -367,6 +368,48 @@ describe('getAngularQueryDependencies', () => {
     expect(result).toContain('import {');
     expect(result).not.toContain('import type {');
   });
+
+  it('imports skipToken only when the generated code references it', () => {
+    const withSkipToken = angularQueryImports(
+      'const opts = { queryFn: petId === null || petId === undefined ? skipToken : () => fetchPet(petId) };',
+    );
+    const withoutSkipToken = angularQueryImports(prefetchOnly);
+
+    expect(withSkipToken).toContain('skipToken');
+    expect(withoutSkipToken).not.toContain('skipToken');
+  });
+});
+
+describe('isAngularQueryWithSkipToken', () => {
+  it.each([
+    [
+      'experimental 5.27.0',
+      { dependencies: { '@tanstack/angular-query-experimental': '5.27.0' } },
+      false,
+    ],
+    [
+      'experimental 5.28.0',
+      { dependencies: { '@tanstack/angular-query-experimental': '5.28.0' } },
+      true,
+    ],
+    [
+      'experimental 5.90.0',
+      { dependencies: { '@tanstack/angular-query-experimental': '^5.90.0' } },
+      true,
+    ],
+    [
+      'stable 5.108.0',
+      { dependencies: { '@tanstack/angular-query': '^5.108.0' } },
+      true,
+    ],
+    ['missing package', {}, false],
+    ['undefined package.json', undefined, false],
+  ] satisfies [string, PackageJson | undefined, boolean][])(
+    '%s -> %s',
+    (_label, packageJson, expected) => {
+      expect(isAngularQueryWithSkipToken(packageJson)).toBe(expected);
+    },
+  );
 });
 
 describe('getAngularQueryPackageName', () => {

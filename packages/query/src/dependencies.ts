@@ -437,6 +437,7 @@ const getAngularQueryImports = (
       { name: 'injectQuery', values: true },
       { name: 'injectInfiniteQuery', values: true },
       { name: 'injectMutation', values: true },
+      { name: 'skipToken', values: true },
       { name: 'CreateQueryOptions' },
       { name: 'CreateInfiniteQueryOptions' },
       { name: 'CreateMutationOptions' },
@@ -702,6 +703,14 @@ export const isSolidQueryWithUsePrefix = (
   // https://github.com/TanStack/query/blob/v5.71.5/packages/solid-query/src/index.ts
   return isQueryVersionAtLeast(packageJson, 'solid-query', '5.71.5');
 };
+
+/**
+ * `@tanstack/angular-query-experimental` added `skipToken` in 5.28.0;
+ * `@tanstack/angular-query` has exported it since its first release (5.108.0).
+ */
+export const isAngularQueryWithSkipToken = (
+  packageJson: PackageJson | undefined,
+) => isQueryVersionAtLeast(packageJson, 'angular-query', '5.28.0');
 
 /**
  * Solid Query renamed its plain options interfaces in v5.100.6, dropping the

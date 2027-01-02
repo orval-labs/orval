@@ -43,6 +43,7 @@ export const createAngularAdapter = ({
   hasQueryV5WithOptionalOnMutateResult,
   hasQueryV5WithRequiredContextOnSuccess,
   hasQueryV5WithQueryMethod,
+  hasAngularQuerySkipToken,
 }: {
   hasQueryV5: boolean;
   hasQueryV5WithDataTagError: boolean;
@@ -51,6 +52,7 @@ export const createAngularAdapter = ({
   hasQueryV5WithOptionalOnMutateResult: boolean;
   hasQueryV5WithRequiredContextOnSuccess: boolean;
   hasQueryV5WithQueryMethod: boolean;
+  hasAngularQuerySkipToken?: boolean;
 }): FrameworkAdapterConfig => {
   const prefix = 'Create';
 
@@ -65,6 +67,7 @@ export const createAngularAdapter = ({
     hasQueryV5WithOptionalOnMutateResult,
     hasQueryV5WithRequiredContextOnSuccess,
     hasQueryV5WithQueryMethod,
+    hasAngularQuerySkipToken,
 
     getHookPropsDefinitions(props: GetterProps): string {
       // Angular: allow params to be a getter function for reactive signal support
@@ -77,8 +80,14 @@ export const createAngularAdapter = ({
               name: string,
               optional: string,
               type: string,
-            ): string =>
-              `${name}${optional}: ${type} | (() => ${type.replace(' | undefined', '')}${optional ? ' | undefined' : ''})`,
+            ): string => {
+              const baseType = type.replace(' | undefined', '');
+              const getterReturn =
+                optional || type.includes(' | undefined')
+                  ? `${baseType} | undefined`
+                  : baseType;
+              return `${name}${optional}: ${type} | (() => ${getterReturn})`;
+            },
           );
           return { ...prop, definition: getterType };
         }),
@@ -351,6 +360,7 @@ export const createAngularAdapter = ({
       queryProperties,
       isRequestOptions,
       hasQueryV5WithQueryMethod,
+      useSkipToken,
       promiseTypeName,
     }: PrefetchContext): string {
       const shouldGeneratePrefetch =
@@ -386,7 +396,7 @@ export const createAngularAdapter = ({
     queryProperties ? ',' : ''
   }${isRequestOptions ? 'options' : 'queryOptions'})
 
-  if (${queryOptionsVarName}.enabled === false) {
+  if (${queryOptionsVarName}.enabled === false${useSkipToken ? ` || ${queryOptionsVarName}.queryFn === skipToken` : ''}) {
     return queryClient;
   }
 

@@ -1551,3 +1551,148 @@ describe('query client mutator resolver workspace normalization (#5154)', () => 
     }
   });
 });
+
+describe('angular-query useSkipToken (#4934)', () => {
+  const generateAngularPet = async ({
+    useSkipToken,
+    hasPathParam = true,
+    packageJson = {
+      dependencies: { '@tanstack/angular-query': '5.108.0' },
+    },
+  }: {
+    useSkipToken: boolean;
+    hasPathParam?: boolean;
+    packageJson?: { dependencies: Record<string, string> };
+  }) => {
+    const queryBuilder = builder({
+      type: 'angular-query',
+      options: {
+        useQuery: true,
+        usePrefetch: true,
+        shouldExportKeys: true,
+        useSkipToken,
+      },
+    })();
+    const params = hasPathParam
+      ? [
+          {
+            name: 'petId',
+            definition: 'petId: string',
+            implementation: 'petId: string',
+            default: undefined,
+            required: true,
+            imports: [],
+          },
+        ]
+      : [];
+    const props = hasPathParam
+      ? [
+          {
+            name: 'petId',
+            definition: 'petId: string',
+            implementation: 'petId: string',
+            default: undefined,
+            required: true,
+            type: GetterPropType.PARAM,
+          },
+        ]
+      : [];
+    return queryBuilder.client(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: hasPathParam ? '/pets/${petId}' : '/pets',
+        pathRoute: hasPathParam ? '/pets/{petId}' : '/pets',
+        operationId: hasPathParam ? 'showPetById' : 'listPets',
+        operationName: hasPathParam ? 'showPetById' : 'listPets',
+        params,
+        props,
+        override: {
+          requestOptions: true,
+          query: {
+            useQuery: true,
+            usePrefetch: true,
+            shouldExportKeys: true,
+            useSkipToken,
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: hasPathParam ? '/pets/${petId}' : '/pets',
+        pathRoute: hasPathParam ? '/pets/{petId}' : '/pets',
+        context: {
+          output: {
+            client: OutputClient.ANGULAR_QUERY,
+            httpClient: OutputHttpClient.ANGULAR,
+            packageJson,
+          },
+        },
+      }),
+      OutputClient.ANGULAR_QUERY,
+    );
+  };
+
+  it('widens path params, inlines queryFn with skipToken, and guards prefetch', async () => {
+    const { implementation } = await generateAngularPet({ useSkipToken: true });
+
+    // HTTP request function keeps required petId: string
+    expect(implementation).toContain(
+      'const showPetById = (\n    http: HttpClient,\n    petId: string\n  ): Promise<unknown> => {',
+    );
+    // Query key, query options, hook (and its getter), and prefetch accept undefined
+    expect(implementation).toContain(
+      'export const getShowPetByIdQueryKey = (petId: string | undefined,)',
+    );
+    expect(implementation).toContain(
+      'export const getShowPetByIdQueryOptions = <TData = Awaited<ReturnType<typeof showPetById>>, TError = unknown>(http: HttpClient, petId: string | undefined,',
+    );
+    expect(implementation).toContain(
+      'petId: string | undefined | (() => string | undefined)',
+    );
+    // Inlined queryFn ternary (no hoisted const queryFn) and no enabled guard
+    expect(implementation).not.toContain('const queryFn: QueryFunction');
+    expect(implementation).not.toContain('enabled: petId !== null');
+    expect(implementation).toContain(
+      'queryFn: petId === null || petId === undefined ? skipToken : (',
+    );
+    // Prefetch skips on skipToken as well as enabled === false
+    expect(implementation).toContain(
+      'if (queryOptions.enabled === false || queryOptions.queryFn === skipToken)',
+    );
+  });
+
+  it('leaves output unchanged when useSkipToken is false', async () => {
+    const { implementation } = await generateAngularPet({
+      useSkipToken: false,
+    });
+
+    expect(implementation).toContain('const queryFn: QueryFunction');
+    expect(implementation).toContain(
+      'enabled: petId !== null && petId !== undefined',
+    );
+    expect(implementation).not.toContain('skipToken');
+  });
+
+  it('does not emit skipToken when the operation has no path params', async () => {
+    const { implementation } = await generateAngularPet({
+      useSkipToken: true,
+      hasPathParam: false,
+    });
+
+    expect(implementation).not.toContain('skipToken');
+    expect(implementation).toContain('const queryFn: QueryFunction');
+  });
+
+  it('falls back to enabled guard on @tanstack/angular-query-experimental < 5.28.0', async () => {
+    const { implementation } = await generateAngularPet({
+      useSkipToken: true,
+      packageJson: {
+        dependencies: { '@tanstack/angular-query-experimental': '5.27.0' },
+      },
+    });
+
+    expect(implementation).not.toContain('skipToken');
+    expect(implementation).toContain(
+      'enabled: petId !== null && petId !== undefined',
+    );
+  });
+});

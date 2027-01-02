@@ -21,6 +21,7 @@ import {
 } from '../client';
 import {
   getPackageByQueryClient,
+  isAngularQueryWithSkipToken,
   isQueryV5,
   isQueryV5WithDataTagError,
   isQueryV5WithInfiniteQueryOptionsError,
@@ -477,6 +478,7 @@ export const createFrameworkAdapter = ({
           hasQueryV5WithRequiredContextOnSuccess:
             _hasQueryV5WithRequiredContextOnSuccess,
           hasQueryV5WithQueryMethod: _hasQueryV5WithQueryMethod,
+          hasAngularQuerySkipToken: isAngularQueryWithSkipToken(packageJson),
         }),
       );
     }

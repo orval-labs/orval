@@ -2052,7 +2052,7 @@ Hold a query whose params are not resolved yet with [`skipToken`](https://tansta
 
 Unlike `enabled`, this also covers `refetch()`: no request is sent with an unresolved param, and the query rejects with `Missing queryFn` instead (TanStack also logs a console error in development). It leaves `enabled` free for the caller too — the caller's `...queryOptions` is spread last, so their own `enabled` would otherwise replace the generated param check.
 
-React Query v5 only. Suspense queries are unaffected — TanStack excludes `SkipToken` from their `queryFn`.
+React Query v5 and Angular Query (`@tanstack/angular-query`, or `@tanstack/angular-query-experimental` >= 5.28.0) only. Suspense queries are unaffected — TanStack excludes `SkipToken` from their `queryFn`.
 
 ### streamedQuery
 
