@@ -152,7 +152,7 @@ export default defineConfig({
         files: ['packages/zod/src/**/*.ts'],
         rules: {
           'import/no-cycle': 'error',
-          'eslint/max-lines': ['error', { max: 2300 }],
+          'eslint/max-lines': ['error', { max: 2200 }],
         },
       },
       {
