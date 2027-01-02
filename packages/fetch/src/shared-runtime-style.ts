@@ -1310,7 +1310,13 @@ export const generateFetchExtraFiles: ClientExtraFilesBuilder = (
     });
   }
 
-  if (files.some(({ path }) => path === clientConfigOutputPath)) {
+  const hasClientConfig = files.length > 1;
+  if (hasClientConfig) {
+    if (clientConfigOutputPath === runtimeOutputPath) {
+      throw new Error(
+        '`override.fetch.clientConfigOutputPath` is the same file as `override.fetch.runtimeOutputPath`. Use another path for one of them.',
+      );
+    }
     assertNoTagNamedLike('clientConfigOutputPath', verbOptions, output);
   }
 

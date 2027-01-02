@@ -345,6 +345,25 @@ export const events = () => watchPets({ retryDelay: 1 });
     },
   );
 
+  it.each([
+    ['clientFetch', {}, {}],
+    [
+      'a global mutator',
+      { clientFetch: undefined },
+      { mutator: { path: './api-fetch.ts', name: 'apiFetch' } },
+    ],
+  ] as [string, FetchOptions, OverrideOutput][])(
+    'rejects one path for the runtime and the client config with %s',
+    async (_, fetch, override) => {
+      await expect(
+        generate(
+          { clientConfigOutputPath: './runtime.ts', ...fetch },
+          override,
+        ),
+      ).rejects.toThrow(/clientConfigOutputPath.*runtimeOutputPath/);
+    },
+  );
+
   it('needs the shared runtime', async () => {
     await expect(
       generate({ runtimeImplementationStyle: 'inline' }),
