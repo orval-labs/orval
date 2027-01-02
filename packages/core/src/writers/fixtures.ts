@@ -14,7 +14,7 @@ import {
   getImportExtension,
   logger,
 } from '../utils';
-import { trackInputFile } from '../utils/run-files';
+import { trackInputFile } from '../utils/run-tracker';
 import { writeGeneratedFile } from './file';
 import { generateImportsForBuilder } from './generate-imports-for-builder';
 import { generateOrvalHelperTypes } from './implementation-parts';

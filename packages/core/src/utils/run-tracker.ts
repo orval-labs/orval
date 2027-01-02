@@ -7,7 +7,7 @@ import path from 'node:path';
  * What one generation read, wrote and warned about, so a later one can tell
  * whether it would produce the same result (`output.skipIfUnchanged`).
  */
-export interface RunFiles {
+export interface RunTracker {
   /** Content hash per absolute path. */
   inputs: Map<string, string>;
   /** Absolute paths. */
@@ -24,17 +24,17 @@ export interface RunWarning {
   message: string;
 }
 
-const runFiles = new AsyncLocalStorage<RunFiles>();
+const currentTracker = new AsyncLocalStorage<RunTracker>();
 
-export function createRunFiles(): RunFiles {
+export function createRunTracker(): RunTracker {
   return { inputs: new Map(), outputs: new Set(), warnings: [] };
 }
 
-export function withRunFiles<T>(
-  files: RunFiles,
+export function withRunTracker<T>(
+  tracker: RunTracker,
   callback: () => Promise<T>,
 ): Promise<T> {
-  return runFiles.run(files, callback);
+  return currentTracker.run(tracker, callback);
 }
 
 /** The hash of a file's content, or the error code when it cannot be read. */
@@ -52,25 +52,26 @@ export function hashFile(filePath: string): string {
  * run generates again.
  */
 export function trackInputFile(filePath: string): void {
-  const files = runFiles.getStore();
-  if (!files) return;
+  const tracker = currentTracker.getStore();
+  if (!tracker) return;
   const resolvedPath = path.resolve(filePath);
   // A file the run wrote is compared as output.
-  if (files.inputs.has(resolvedPath) || files.outputs.has(resolvedPath)) return;
-  files.inputs.set(resolvedPath, hashFile(resolvedPath));
+  if (tracker.inputs.has(resolvedPath) || tracker.outputs.has(resolvedPath))
+    return;
+  tracker.inputs.set(resolvedPath, hashFile(resolvedPath));
 }
 
 /** Record a file the run writes. */
 export function trackOutputFile(filePath: string): void {
-  runFiles.getStore()?.outputs.add(path.resolve(filePath));
+  currentTracker.getStore()?.outputs.add(path.resolve(filePath));
 }
 
 export function trackWarning(warning: RunWarning): void {
-  runFiles.getStore()?.warnings.push(warning);
+  currentTracker.getStore()?.warnings.push(warning);
 }
 
 /** Record an input that cannot be compared later, so the run is never skipped. */
 export function reportUntrackedInput(description: string): void {
-  const files = runFiles.getStore();
-  if (files) files.untrackedInput ??= description;
+  const tracker = currentTracker.getStore();
+  if (tracker) tracker.untrackedInput ??= description;
 }

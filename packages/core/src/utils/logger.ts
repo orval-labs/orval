@@ -9,7 +9,7 @@ import {
   type OrvalReportEvent,
 } from '../types';
 import { isString } from './assertion';
-import { trackWarning } from './run-files';
+import { trackWarning } from './run-tracker';
 
 type ReportStore = {
   reporter: OrvalReporter;

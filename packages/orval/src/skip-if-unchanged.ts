@@ -4,15 +4,15 @@ import path from 'node:path';
 
 import {
   createLogger,
-  createRunFiles,
+  createRunTracker,
   getGeneratedFileCheck,
   hashFile,
   type NormalizedOptions,
   resolveInstalledVersion,
-  type RunFiles,
+  type RunTracker,
   type RunWarning,
   SupportedFormatter,
-  withRunFiles,
+  withRunTracker,
 } from '@orval/core';
 
 import pkg from '../package.json';
@@ -92,15 +92,15 @@ export async function skipRunIfUnchanged(
     logger.info(`Generating again: ${summarizeChanges(changes)}`);
   }
 
-  const files = createRunFiles();
-  await withRunFiles(files, generate);
+  const tracker = createRunTracker();
+  await withRunTracker(tracker, generate);
 
-  if (files.untrackedInput) {
+  if (tracker.untrackedInput) {
     logger.info(
-      `Cannot be skipped: ${files.untrackedInput} can change unnoticed`,
+      `Cannot be skipped: ${tracker.untrackedInput} can change unnoticed`,
     );
   } else {
-    writeRecord(recordPath, createRecord(files, fingerprint, formatter));
+    writeRecord(recordPath, createRecord(tracker, fingerprint, formatter));
   }
 }
 
@@ -238,7 +238,7 @@ async function getFilesToClean(
 }
 
 function createRecord(
-  { inputs, outputs, warnings }: RunFiles,
+  { inputs, outputs, warnings }: RunTracker,
   fingerprint: Fingerprint,
   formatter: string | undefined,
 ): RunRecord {

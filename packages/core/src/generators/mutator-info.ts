@@ -14,7 +14,7 @@ import {
 } from 'oxc-parser';
 
 import type { GeneratorMutatorParsingInfo } from '../types';
-import { reportUntrackedInput } from '../utils/run-files';
+import { reportUntrackedInput } from '../utils/run-tracker';
 import { type MutatorSource, readMutatorSource } from './mutator-source';
 
 const TYPESCRIPT_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts']);

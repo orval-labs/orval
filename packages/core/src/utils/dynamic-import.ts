@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { createJiti } from 'jiti';
 
 import { isModule, isObject, isString } from './assertion';
-import { reportUntrackedInput } from './run-files';
+import { reportUntrackedInput } from './run-tracker';
 
 const TS_MODULE_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.jsx']);
 

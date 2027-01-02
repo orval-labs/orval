@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { trackInputFile } from '../utils/run-files';
+import { trackInputFile } from '../utils/run-tracker';
 
 export interface MutatorSource {
   readonly content: string;

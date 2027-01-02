@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { trackOutputFile } from '../utils/run-files';
+import { trackOutputFile } from '../utils/run-tracker';
 
 const TRAILING_WHITESPACE_RE = /[^\S\r\n]+$/gm;
 

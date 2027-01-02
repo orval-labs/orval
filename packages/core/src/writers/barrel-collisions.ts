@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import nodePath from 'node:path';
 
 import { logger } from '../utils';
-import { trackInputFile } from '../utils/run-files';
+import { trackInputFile } from '../utils/run-tracker';
 
 const RE_EXPORT_STAR = /^\s*export\s+\*\s+from\s*['"](\.[^'"]*)['"]\s*;?\s*$/gm;
 
