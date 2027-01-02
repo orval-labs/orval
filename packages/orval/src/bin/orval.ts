@@ -154,6 +154,11 @@ cli
   )
   .option('--mock', 'activate mock generation (msw handlers + faker factories)')
   .option('--clean [paths...]', 'Clean output directory')
+  .option(
+    '--skip-if-unchanged',
+    'Skip projects whose config, input files and generated files are unchanged since the last run',
+  )
+  .option('--no-skip-if-unchanged', 'Always generate, whatever the config says')
   .addOption(
     new Option(
       '--formatter <name>',
@@ -194,6 +199,7 @@ cli
       'client',
       'mock',
       'clean',
+      'skipIfUnchanged',
       'formatter',
       'tsconfig',
       'outdated',
@@ -235,6 +241,7 @@ cli
               output: {
                 target: options.output,
                 clean: options.clean,
+                skipIfUnchanged: options.skipIfUnchanged,
                 formatter: options.formatter,
                 mock: options.mock,
                 client: options.client,

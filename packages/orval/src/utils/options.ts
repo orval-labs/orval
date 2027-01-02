@@ -1619,6 +1619,8 @@ export async function normalizeOptions(
       mode: normalizeOutputMode(outputOptions.mode ?? mode),
       mock: mocks,
       clean: outputOptions.clean ?? clean ?? false,
+      skipIfUnchanged:
+        globalOptions.skipIfUnchanged ?? outputOptions.skipIfUnchanged ?? false,
       docs: outputOptions.docs ?? false,
       formatter: outputOptions.formatter ?? globalOptions.formatter,
       tsconfig,
@@ -3189,7 +3191,7 @@ function normalizeQueryOptions(
   };
 }
 
-function getDefaultFilesHeader({
+export function getDefaultFilesHeader({
   title,
   description,
   version,

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import nodePath from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   FACTORY_MARKER,
@@ -13,7 +14,9 @@ import {
   isString,
   isUrl,
   OPERATION_METHODS,
+  reportUntrackedInput,
   SSE_JSON_MARKER,
+  trackInputFile,
   type ExternalRefNamingStrategy,
   type NormalizedOptions,
   type OpenApiDocument,
@@ -2078,6 +2081,7 @@ async function loadSpec(
     return { data: structuredClone(input) };
   }
   if (isUrl(input)) {
+    reportUntrackedInput('the spec at a URL');
     const response = await fetchFollowingRedirects(input, {
       getHeaders: (url) => getHeadersForUrl(url, headers),
     });
@@ -2088,6 +2092,7 @@ async function loadSpec(
     }
     return { data: parseSpec(await response.text()), origin: input };
   }
+  trackInputFile(input);
   // The file stays the origin, so relative `$ref`s resolve from its folder.
   return {
     data: parseSpec(specContent ?? (await readFile(input, 'utf-8'))),
@@ -2219,6 +2224,16 @@ function formatDisallowedRefsError(
   );
 }
 
+/** `readFiles()` accepts a `file:` URL as well. */
+function toFilePath(value: string): string {
+  if (!/^file:/i.test(value)) return value;
+  try {
+    return fileURLToPath(value);
+  } catch {
+    return value; // `readFiles()` reports that it cannot read it.
+  }
+}
+
 /**
  * Wrap `readFiles()` so every file read is checked against the allow-list.
  * The top-level spec file (matching `origin`) is always allowed; subsequent
@@ -2230,15 +2245,19 @@ function createSafeFileLoader(
   allowedExternalRefs: string[],
 ) {
   const base = readFiles();
+  const read = (value: string) => {
+    trackInputFile(toFilePath(value));
+    return base.exec(value);
+  };
   return {
     type: 'loader' as const,
     validate: base.validate,
     async exec(value: string) {
       if (isWildcard) {
-        return base.exec(value);
+        return read(value);
       }
       if (origin && nodePath.resolve(value) === nodePath.resolve(origin)) {
-        return base.exec(value);
+        return read(value);
       }
       const isAllowed = isAllowedRef(value, allowedExternalRefs, origin);
       if (!isAllowed) {
@@ -2247,7 +2266,7 @@ function createSafeFileLoader(
             `Add it to externalRefs.allow or use ['*'] to allow all.`,
         );
       }
-      return base.exec(value);
+      return read(value);
     },
   };
 }
@@ -2369,6 +2388,7 @@ function createSafeUrlLoader(
     type: 'loader' as const,
     validate: base.validate,
     async exec(value: string) {
+      reportUntrackedInput('an external $ref to a URL');
       if (isWildcard) {
         return base.exec(value);
       }

@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { trackOutputFile } from '../utils/run-tracker';
+
 const TRAILING_WHITESPACE_RE = /[^\S\r\n]+$/gm;
 
 export type GeneratedFileTransform = (
@@ -138,11 +140,14 @@ export async function writeGeneratedFile(
     return;
   }
 
+  const existingContent = await readFileIfExists(filePath);
+  trackOutputFile(filePath, existingContent);
+
   // Skip the write when the file already holds this exact output, so a no-op
   // regeneration does not churn mtime and wake every downstream watcher. Same
   // reasoning as the barrel writers (#3756), applied to generated artifacts
   // as well. (#3787)
-  if ((await readFileIfExists(filePath)) === nextContent) {
+  if (existingContent === nextContent) {
     return;
   }
 

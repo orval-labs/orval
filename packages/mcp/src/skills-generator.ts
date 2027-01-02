@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { jsStringLiteralEscape } from '@orval/core';
+import { jsStringLiteralEscape, reportUntrackedInput } from '@orval/core';
 
 // Skill rules (frontmatter, name matching its folder, publication limits) are
 // left to the SDK: the generated server loads the catalog with
@@ -49,6 +49,8 @@ export const generateSkillsFileContent = (skillsRoot: string): string => {
     throw new Error(`[orval/mcp] skills: ${skillsRoot} is not a directory`);
   }
 
+  // Files added to the directory later are not among the ones read now.
+  reportUntrackedInput(`the skills in ${skillsRoot}`);
   const files = listFiles(skillsRoot);
 
   // The SDK serves an empty catalog without a word, so a mistyped `path`

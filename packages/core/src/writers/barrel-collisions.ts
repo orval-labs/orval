@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import nodePath from 'node:path';
 
 import { logger } from '../utils';
+import { trackInputFile } from '../utils/run-tracker';
 
 const RE_EXPORT_STAR = /^\s*export\s+\*\s+from\s*['"](\.[^'"]*)['"]\s*;?\s*$/gm;
 
@@ -17,9 +18,11 @@ const resolveModuleFile = (indexPath: string, specifier: string) => {
     resolved.replace(/\.[cm]?js$/, '.ts'),
     resolved,
   ];
-  return candidates.find(
-    (candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile(),
-  );
+  return candidates.find((candidate) => {
+    // Another project may write it, also when it does not exist yet.
+    trackInputFile(candidate);
+    return fs.existsSync(candidate) && fs.statSync(candidate).isFile();
+  });
 };
 
 /**

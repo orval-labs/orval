@@ -1,7 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { type GeneratedFileTransform, writeGeneratedFile } from '@orval/core';
+import {
+  type GeneratedFileTransform,
+  reportUntrackedInput,
+  writeGeneratedFile,
+} from '@orval/core';
 import { execa } from 'execa';
 
 import { logger } from '../logger';
@@ -42,6 +46,8 @@ export async function createPrettierFileTransform(): Promise<
         return content;
       }
 
+      // Repairing its config or plugins changes the result.
+      reportUntrackedInput(`prettier, which failed on ${filePath}`);
       logger.warn(error, `Failed to format file ${filePath}`);
       return content;
     }
@@ -79,6 +85,8 @@ export async function formatWithPrettier(paths: string[]): Promise<void> {
             return;
           }
 
+          // Repairing its config or plugins changes the result.
+          reportUntrackedInput(`prettier, which failed on ${filePath}`);
           logger.warn(error, `Failed to format file ${filePath}`);
         }
       }),
@@ -88,6 +96,7 @@ export async function formatWithPrettier(paths: string[]): Promise<void> {
   }
 
   // fallback to globally installed prettier
+  reportUntrackedInput('the globally installed prettier');
   try {
     await execa('prettier', ['--write', ...paths]);
   } catch {

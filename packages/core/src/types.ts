@@ -106,6 +106,7 @@ export interface NormalizedOutputOptions {
   client: OutputClient | OutputClientFunc;
   httpClient: OutputHttpClient;
   clean: boolean | string[];
+  skipIfUnchanged: boolean;
   docs: boolean | OutputDocsOptions;
   formatter?: SupportedFormatter;
   tsconfig?: Tsconfig;
@@ -570,6 +571,7 @@ export interface OutputOptions {
   client?: OutputClient | OutputClientFunc;
   httpClient?: OutputHttpClient;
   clean?: boolean | string[];
+  skipIfUnchanged?: boolean;
   docs?: boolean | OutputDocsOptions;
   formatter?: SupportedFormatter;
   tsconfig?: string | Tsconfig;
@@ -2788,6 +2790,7 @@ export interface GlobalOptions {
   watch?: boolean | string | string[];
   logLevel?: LogLevel;
   clean?: boolean | string[];
+  skipIfUnchanged?: boolean;
   formatter?: SupportedFormatter;
   mock?: OutputMocksOption;
   client?: OutputClient;

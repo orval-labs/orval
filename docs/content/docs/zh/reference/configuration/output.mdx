@@ -1137,6 +1137,27 @@ export default defineConfig({
 如果一个目录被多个 project 同时配置，那么每个 project 在写入前都会清理它，所以最后运行的 project 会覆盖结果，先运行的 project 产物会消失。这个规则同样适用于 `target`、`schemas` 和 mock 目录。请为每个 project 分配独立的输出目录。
 </Callout>
 
+## skipIfUnchanged
+
+**类型：** `Boolean`
+**默认值：** `false`
+
+如果自上次运行以来没有任何变化，则跳过生成：包括配置、规范以及 Orval 读取过的其他文件，还有已生成的文件。只要有任何变化，就会重新生成整个项目。
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      skipIfUnchanged: true,
+    },
+  },
+});
+```
+
+有些项目始终会重新生成，例如规范是 URL 或配置中包含函数的项目。Orval 会输出未跳过项目的原因。
+
+如需强制运行（例如升级全局安装的 formatter 之后），请传入 [`--no-skip-if-unchanged`](/zh/docs/reference/cli#--skip-if-unchanged)。
+
 ## formatter
 
 **类型：** `'prettier' | 'biome' | 'oxfmt' | undefined`

@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { readGeneratedFile, writeGeneratedFile } from '@orval/core';
+import {
+  readGeneratedFile,
+  trackInputFile,
+  writeGeneratedFile,
+} from '@orval/core';
 
 const RE_EXPORT_LINE =
   /^\s*export\s+(?:type\s+)?\*\s+from\s*['"]([^'"]+)['"]\s*;?\s*$/;
@@ -34,7 +38,11 @@ export async function reExportSpecifierExists(
   candidates.add(path.join(resolved, `index${fileExtension}`));
 
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return true;
+    if (fs.existsSync(candidate)) {
+      // Removing the file prunes its export, also when another project wrote it.
+      trackInputFile(candidate);
+      return true;
+    }
   }
   return false;
 }

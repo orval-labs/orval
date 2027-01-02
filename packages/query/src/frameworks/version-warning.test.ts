@@ -2,7 +2,7 @@ import type { PackageJson } from '@orval/core';
 import { noopReporter, withReporter } from '@orval/core';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
-import { createFrameworkAdapter } from './index';
+import { warnOnUndetectedQueryVersion } from './index';
 
 /**
  * `isQueryV5` answers `false` for a dependency it cannot resolve, so an
@@ -15,14 +15,11 @@ describe('undetected query version warning', () => {
     packageJson?: PackageJson,
     queryVersion?: number,
     outputClient: unknown = 'react-query',
+    output = { packageJson },
   ) => {
     const warn = vi.fn();
     withReporter({ ...noopReporter, warn }, () => {
-      createFrameworkAdapter({
-        outputClient: outputClient as never,
-        packageJson,
-        queryVersion,
-      });
+      warnOnUndetectedQueryVersion(output, outputClient as never, queryVersion);
     });
     // oxlint-disable-next-line typescript/no-unsafe-member-access, typescript/no-unsafe-return
     return warn.mock.calls.map(([event]) => event.message).join('\n');
@@ -70,13 +67,14 @@ describe('undetected query version warning', () => {
     expect(warnings).toBe('');
   });
 
-  it('reports a client once, not once per operation', () => {
-    // react-query is used here so the dedupe set is not shared with the
-    // clients the other cases assert on.
-    const first = build(undefined, undefined, 'react-query');
-    const second = build(undefined, undefined, 'react-query');
+  it('reports a client once per output, not once per operation', () => {
+    const output = { packageJson: undefined };
+    const first = build(undefined, undefined, 'react-query', output);
+    const second = build(undefined, undefined, 'react-query', output);
+    const otherOutput = build(undefined, undefined, 'react-query');
 
     expect(first).toContain('@tanstack/react-query');
     expect(second).toBe('');
+    expect(otherOutput).toContain('@tanstack/react-query');
   });
 });

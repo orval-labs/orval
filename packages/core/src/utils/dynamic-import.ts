@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { createJiti } from 'jiti';
 
 import { isModule, isObject, isString } from './assertion';
+import { reportUntrackedInput } from './run-tracker';
 
 const TS_MODULE_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.jsx']);
 
@@ -18,6 +19,8 @@ export async function dynamicImport<T>(
 
   try {
     if (isString(toImport)) {
+      // A module can read anything, from its own imports to the network.
+      reportUntrackedInput(`the module ${toImport}`);
       const filePath = path.resolve(from, toImport);
       const extension = path.extname(filePath);
 

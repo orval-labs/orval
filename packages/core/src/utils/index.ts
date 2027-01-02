@@ -25,6 +25,7 @@ export * from './package-version';
 export * as upath from './path';
 export * from './required';
 export * from './resolve-version';
+export * from './run-tracker';
 export * from './schema-import-path';
 export * from './schemas-options';
 export * from './sort';

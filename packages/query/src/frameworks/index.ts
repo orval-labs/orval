@@ -6,12 +6,14 @@ import {
   type InfiniteQueryParamLocation,
   isObject,
   isString,
+  type NormalizedOutputOptions,
   type OutputClient,
   OutputClient as OutputClientConst,
   type OutputClientFunc,
   OutputHttpClient,
   type PackageJson,
   toObjectString,
+  warnOncePerOutput,
 } from '@orval/core';
 import { generateRequestFunction as generateFetchRequestFunction } from '@orval/fetch';
 
@@ -39,7 +41,6 @@ import type {
   FrameworkAdapterConfig,
   MutationOnSuccessContext,
 } from '../framework-adapter';
-import { logger } from '../logger';
 import {
   getQueryKeyBodyObject,
   getQueryKeyHeadersObject,
@@ -342,14 +343,8 @@ const asQueryClientType = (
     : undefined;
 
 /**
- * Clients already warned about, so an undetectable version is reported once per
- * run rather than once per operation.
- */
-const undetectedVersionWarnings = new Set<string>();
-
-/**
  * Warn when the installed version could not be determined and none was
- * configured.
+ * configured, once per output rather than once per operation.
  *
  * `isQueryV5` and friends answer `false` for an unresolvable dependency, so the
  * hooks are generated for v4. That is the right guess for a v4 project but
@@ -359,9 +354,9 @@ const undetectedVersionWarnings = new Set<string>();
  * `package.json` (a monorepo root, a catalog reference), which is exactly when
  * the user needs telling.
  */
-const warnOnUndetectedQueryVersion = (
+export const warnOnUndetectedQueryVersion = (
+  output: Pick<NormalizedOutputOptions, 'packageJson'>,
   outputClient: OutputClient | OutputClientFunc,
-  packageJson: PackageJson | undefined,
   queryVersion: number | undefined,
 ) => {
   // A custom client has no package to name, so there is no advice to give.
@@ -372,14 +367,13 @@ const warnOnUndetectedQueryVersion = (
     queryVersion !== undefined ||
     // Angular Query is v5-only, so there is nothing to detect.
     clientType === 'angular-query' ||
-    getPackageByQueryClient(packageJson, clientType) ||
-    undetectedVersionWarnings.has(clientType)
+    getPackageByQueryClient(output.packageJson, clientType)
   ) {
     return;
   }
 
-  undetectedVersionWarnings.add(clientType);
-  logger.warn(
+  warnOncePerOutput(
+    output,
     `Could not determine the installed @tanstack/${clientType} version, so hooks are generated for v4.\n` +
       `If the project is on v5, set \`override.query.version: 5\` (or point \`output.packageJson\` at the package.json that declares the dependency) — otherwise the generated option types will not accept a partial \`query\` object.`,
   );
@@ -399,8 +393,6 @@ export const createFrameworkAdapter = ({
   queryVersion?: number;
 }): FrameworkAdapter => {
   const clientType = outputClient as QueryClientType;
-
-  warnOnUndetectedQueryVersion(outputClient, packageJson, queryVersion);
 
   const _hasQueryV5 = queryVersion === 5 || isQueryV5(packageJson, clientType);
 

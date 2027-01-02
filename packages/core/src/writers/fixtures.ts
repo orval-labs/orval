@@ -14,6 +14,7 @@ import {
   getImportExtension,
   logger,
 } from '../utils';
+import { trackInputFile } from '../utils/run-tracker';
 import { writeGeneratedFile } from './file';
 import { generateImportsForBuilder } from './generate-imports-for-builder';
 import { generateOrvalHelperTypes } from './implementation-parts';
@@ -778,6 +779,8 @@ export async function writeFixtures(
   const fileInfo = getTargetFileInfo(builder, output);
   const mockDir = getMockDir(faker, output.mock) ?? fileInfo.dirname;
   const fakerIndex = path.join(mockDir, `index.faker${fileInfo.extension}`);
+  // Another project may write it.
+  trackInputFile(fakerIndex);
   if (!fs.existsSync(fakerIndex)) {
     logger.warn(
       `Fixtures: no faker mock index at ${fakerIndex}, so no fixtures were written. Fixtures need \`mock.indexMockFiles\` and mock files that aren't inlined.`,
