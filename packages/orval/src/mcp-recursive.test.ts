@@ -1481,6 +1481,47 @@ export const NodeSchema = models;
     },
   );
 
+  it.each<[string, OutputOptions['override']]>([
+    ['classic', { useDates: true, zod: { version: 4 } }],
+    ['mini', { useDates: true, zod: { version: 4, variant: 'mini' } }],
+  ])(
+    'sets the dates of a recursive default in Zod 4 %s',
+    async (variant, override) => {
+      const name = `date-default-${variant}`;
+      const day = '2024-01-02T00:00:00Z';
+      const date = { type: 'string', format: 'date-time' };
+      await generateServer(
+        name,
+        { override, schemas: `./${name}/models` },
+        {
+          ...spec,
+          paths: { '/tree': operation('saveTree', ref('Tree')) },
+          components: {
+            schemas: {
+              Tree: {
+                type: 'object',
+                properties: {
+                  at: { ...date, default: day },
+                  until: date,
+                  child: { ...ref('Tree'), default: { until: day } },
+                },
+              },
+            },
+          },
+        },
+      );
+
+      expect(check([`${name}/tool-schemas.zod.ts`])).toEqual([]);
+      const { SaveTreeBody } = (await import(
+        /* @vite-ignore */ pathToFileURL(
+          path.join(root, name, 'tool-schemas.zod.ts'),
+        ).href
+      )) as { SaveTreeBody: { parse: (data: unknown) => unknown } };
+      const at = new Date(day);
+      expect(SaveTreeBody.parse({})).toEqual({ at, child: { at, until: at } });
+    },
+  );
+
   it('requires the keys of a union beside properties in strict Zod 3 input types', async () => {
     await generateServer('type-assertions-v3-strict', {
       override: {

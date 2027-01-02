@@ -1002,6 +1002,32 @@ describe.each([
         },
         { child: { config: { kind: 'a' } } },
       ],
+      ...[false, true].map((isReversed): [string, object, unknown] => {
+        const payload = (...members: object[]) => ({
+          anyOf: [object({ payload: { anyOf: members } })],
+        });
+        const number = (value: number) => ({ type: 'number', default: value });
+        const unions = [
+          payload(object({ kind: { type: 'string', default: 'b' } })),
+          payload(
+            object({ size: number(1) }, { required: ['size'] }),
+            object(
+              { kind: { type: 'string', enum: ['b'] }, other: number(2) },
+              { required: ['kind', 'other'] },
+            ),
+          ),
+        ];
+        return [
+          `two unions in \`allOf\`${isReversed ? ', reversed' : ''}`,
+          {
+            Tree: object({
+              config: { allOf: isReversed ? unions.toReversed() : unions },
+              child: { ...ref('Tree'), default: { config: { payload: {} } } },
+            }),
+          },
+          { child: { config: { payload: { kind: 'b', size: 1 } } } },
+        ];
+      }),
       [
         'a recursive union in `allOf`',
         {

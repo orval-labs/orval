@@ -1741,7 +1741,7 @@ const canBeBigInt = (
  * takes, and with `renamesKeys` its keys as the model names them. A default
  * that Zod parses, as `.prefault()` and all of Zod 3 do, keeps its keys.
  *
- * `isChanged` tells whether either changed the default. `hasTuple` tells whether
+ * `changes` counts the values and keys that changed. `hasTuple` tells whether
  * it sets a tuple, which widens to an array in a named const, or a value of
  * which the schema is not known.
  *
@@ -1757,7 +1757,7 @@ const formatModelDefault = (
   isOpen = false,
   // Also count what the model types as a `bigint` or a `Blob`.
   countsEncoded = false,
-): { literal: string; isChanged: boolean; hasTuple: boolean } => {
+): { literal: string; changes: number; hasTuple: boolean } => {
   let changes = 0;
   let hasTuple = false;
 
@@ -1868,7 +1868,7 @@ const formatModelDefault = (
   };
 
   const literal = format(defaultValue, defaultSchema);
-  return { literal, isChanged: changes > 0, hasTuple };
+  return { literal, changes, hasTuple };
 };
 
 // Whether a default holds date strings, `bigint`s or binary strings that the
@@ -1888,7 +1888,46 @@ const hasEncodedValue = (
     false,
     false,
     true,
-  ).isChanged;
+  ).changes > 0;
+
+// Whether a default can be written as the value that a parse of it returns. That
+// works for a date string, but not for other values that the schema decodes.
+const canWriteDecoded = (
+  defaultValue: unknown,
+  defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
+  name: string,
+  context: ContextSpec,
+): boolean => {
+  const isEmpty =
+    (isObject(defaultValue) || Array.isArray(defaultValue)) &&
+    !isFilledDefault(defaultValue);
+  if (!isEmpty && findCustomFormatType(defaultSchema, context)) return false;
+  if (!context.jsonInput) return true;
+  const countChanges = (countsEncoded: boolean) =>
+    formatModelDefault(
+      defaultValue,
+      defaultSchema,
+      name,
+      { ...context, jsonInput: undefined },
+      false,
+      false,
+      countsEncoded,
+    ).changes;
+  return countChanges(true) === countChanges(false);
+};
+
+/** Combines values filled in from the same one, as an intersection does. */
+const mergeFilled = (left: unknown, right: unknown): unknown => {
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.map((item, index) => mergeFilled(item, right[index] ?? item));
+  }
+  if (!isObject(left) || !isObject(right)) return left;
+  const merged: Record<string, unknown> = { ...right, ...left };
+  for (const [key, entry] of Object.entries(left)) {
+    if (Object.hasOwn(right, key)) merged[key] = mergeFilled(entry, right[key]);
+  }
+  return merged;
+};
 
 /**
  * Adds the defaults that a parse of a default would fill in, without those that
@@ -1906,7 +1945,8 @@ const fillNestedDefaults = (
   const own = resolveDefaultSchema(node, context);
   if (!own || (!isObject(value) && !Array.isArray(value))) return value;
 
-  // A union fills in the defaults of the member that accepts the value.
+  // Each part of the schema fills in the value itself, not what another part made
+  // of it. A union does so with the member that accepts the value.
   let memberValue: unknown = value;
   for (const { members } of collectUnions(node, context)) {
     const fitting = members.filter(({ resolved }) =>
@@ -1916,7 +1956,9 @@ const fillNestedDefaults = (
       fitting.length === 1 ||
       surelyAccepts(value, fitting.at(0)?.resolved, context)
     ) {
-      memberValue = fill(memberValue, fitting[0].raw);
+      const filled = fill(value, fitting[0].raw);
+      if (filled === undefined) return undefined;
+      memberValue = mergeFilled(memberValue, filled);
     } else if (
       fitting.length > 0 &&
       !fitting.some(({ resolved }) =>
@@ -1926,31 +1968,33 @@ const fillNestedDefaults = (
       // Each member needs a default, and it is not known which one applies.
       return undefined;
     }
-    if (memberValue === undefined) return undefined;
   }
 
-  if (Array.isArray(memberValue)) {
+  if (Array.isArray(value)) {
     const layer = findArrayLayer(node, context);
     const prefixItems = (layer?.prefixItems ?? []) as unknown[];
-    const items = memberValue.map((item, index) =>
+    const items = value.map((item, index) =>
       fill(item, prefixItems[index] ?? layer?.items),
     );
-    return items.includes(undefined) ? undefined : items;
+    return items.includes(undefined)
+      ? undefined
+      : mergeFilled(memberValue, items);
   }
 
-  const filled: Record<string, unknown> = {
-    ...(memberValue as Record<string, unknown>),
-  };
+  const filled: Record<string, unknown> = {};
   const { properties, required } = getObjectLevel(own, name, context);
   const removedFlag = getCircularDirectionalFlag(context);
+  for (const [key, entry] of Object.entries(value)) {
+    const property = Object.hasOwn(properties, key)
+      ? properties[key]
+      : own.additionalProperties;
+    filled[key] = fill(entry, property);
+    if (filled[key] === undefined) return undefined;
+  }
   for (const [key, property] of Object.entries(properties)) {
     const resolved = resolveDefaultSchema(property, context);
-    if (Object.hasOwn(filled, key)) {
-      filled[key] = fill(filled[key], property);
-      if (filled[key] === undefined) return undefined;
-      continue;
-    }
     if (
+      Object.hasOwn(value, key) ||
       !resolved ||
       !hasEmittedZod3Default(resolved, context) ||
       (removedFlag && hasDirectionalFlag(resolved, removedFlag))
@@ -1960,21 +2004,18 @@ const fillNestedDefaults = (
     const schema = property as OpenApiSchemaObject;
     const canSet =
       !isEndlessDefault(schema, name, context, isZodV4) &&
-      !hasEncodedValue(resolved.default, schema, name, context) &&
-      !findCustomFormatType(schema, context);
+      canWriteDecoded(resolved.default, schema, name, context);
     const added = canSet ? fill(resolved.default, property) : undefined;
     if (added !== undefined) {
       filled[key] = added;
-    } else if (required.includes(key)) {
+    } else if (
+      required.includes(key) &&
+      !Object.hasOwn(memberValue as object, key)
+    ) {
       return undefined;
     }
   }
-  for (const [key, entry] of Object.entries(filled)) {
-    if (Object.hasOwn(properties, key)) continue;
-    filled[key] = fill(entry, own.additionalProperties);
-    if (filled[key] === undefined) return undefined;
-  }
-  return filled;
+  return mergeFilled(memberValue, filled);
 };
 
 /**
@@ -1990,8 +2031,7 @@ const getUnparsedDefault = (
   isZodV4: boolean,
 ): unknown =>
   isEndlessDefault(schema, name, context, isZodV4) &&
-  !hasEncodedValue(schema.default, schema, name, context) &&
-  !(isFilledDefault(schema.default) && findCustomFormatType(schema, context))
+  canWriteDecoded(schema.default, schema, name, context)
     ? fillNestedDefaults(schema.default, schema, name, context, isZodV4)
     : undefined;
 
@@ -2699,12 +2739,12 @@ export const generateZodValidationSchemaDefinition = (
         siblingSchema.default,
         siblingSchema,
         name,
-        context,
+        skipsParsing ? { ...context, jsonInput: undefined } : context,
         skipsParsing || (isZodV4 && defaultFn === 'default'),
         isOpen,
       );
       const defaultLiteral =
-        isOpen || formatted.isChanged
+        isOpen || formatted.changes > 0
           ? formatted.literal
           : stringify(siblingSchema.default);
       if (defaultLiteral !== undefined) {
@@ -3694,12 +3734,12 @@ export const generateZodValidationSchemaDefinition = (
         schema.default,
         schema,
         name,
-        context,
+        skipsParsing ? { ...context, jsonInput: undefined } : context,
         !isWireDefault,
         isOpen,
       );
     const formatted = formatDefault(false);
-    const datedDefault = formatted.isChanged ? formatted.literal : undefined;
+    const datedDefault = formatted.changes > 0 ? formatted.literal : undefined;
 
     // Zod 3 returns an unparsed default itself, so each parse needs its own.
     if ((isCircular && formatted.hasTuple) || (skipsParsing && !isZodV4)) {
