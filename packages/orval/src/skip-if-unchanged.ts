@@ -25,12 +25,11 @@ import { getDefaultFilesHeader } from './utils/options';
  * A hash per part of what is known before the run: Orval's version and the
  * options. The keys name the part in the log.
  */
-type Fingerprint = Record<string, string>;
+type Setup = Record<string, string>;
 
 /** What the last run of a project depended on and produced. */
 interface RunRecord {
-  fingerprint: Fingerprint;
-  formatterConfig: string;
+  setup: Setup;
   /** Content hash per input file. */
   inputs: Record<string, string>;
   /**
@@ -38,6 +37,7 @@ interface RunRecord {
    * every file, which for thousands of files costs many times more.
    */
   outputs: Record<string, string>;
+  formatterConfig: string;
   warnings: RunWarning[];
 }
 
@@ -72,15 +72,15 @@ export async function skipRunIfUnchanged(
     return generateAlways('there is no node_modules to keep the cache in');
   }
   // Taken before the run, which may change the options.
-  const fingerprint = getFingerprint(workspace, options);
-  if (!fingerprint) {
+  const setup = getSetup(workspace, options);
+  if (!setup) {
     return generateAlways('the config holds a function');
   }
 
   const { formatter } = options.output;
   const record = readRecord(recordPath);
   if (record) {
-    const changes = await getChanges(record, fingerprint, options);
+    const changes = await getChanges(record, setup, options);
     if (changes.length === 0) {
       // They still apply, and `failOnWarnings` has to fail again.
       for (const { packageName, message } of record.warnings) {
@@ -100,7 +100,7 @@ export async function skipRunIfUnchanged(
       `Cannot be skipped: ${tracker.untrackedInput} can change unnoticed`,
     );
   } else {
-    writeRecord(recordPath, createRecord(tracker, fingerprint, formatter));
+    writeRecord(recordPath, createRecord(tracker, setup, formatter));
   }
 }
 
@@ -138,10 +138,10 @@ const ORVAL_VERSION = 'the Orval version';
  * tsconfig, the package.json and the installed versions. `undefined` when they
  * hold a function, as the values it closes over cannot be compared.
  */
-function getFingerprint(
+function getSetup(
   workspace: string,
   options: NormalizedOptions,
-): Fingerprint | undefined {
+): Setup | undefined {
   const replaceValue = (_key: string, value: unknown): unknown => {
     // The default is a function too, but only changes with Orval's version.
     if (value === getDefaultFilesHeader) return 'default';
@@ -182,11 +182,11 @@ function getFingerprint(
 /** What changed since the recorded run, each as a sentence for the log. */
 async function getChanges(
   record: RunRecord,
-  fingerprint: Fingerprint,
+  setup: Setup,
   options: NormalizedOptions,
 ): Promise<string[]> {
-  const changedParts = Object.keys(fingerprint).filter(
-    (name) => record.fingerprint[name] !== fingerprint[name],
+  const changedParts = Object.keys(setup).filter(
+    (name) => record.setup[name] !== setup[name],
   );
   // Another version may have written the rest of the record differently.
   if (changedParts.includes(ORVAL_VERSION)) return [`${ORVAL_VERSION} changed`];
@@ -239,12 +239,11 @@ async function getFilesToClean(
 
 function createRecord(
   { inputs, outputs, warnings }: RunTracker,
-  fingerprint: Fingerprint,
+  setup: Setup,
   formatter: string | undefined,
 ): RunRecord {
   return {
-    fingerprint,
-    formatterConfig: hashFormatterConfig(formatter, [...outputs]),
+    setup,
     // A file the run also wrote, such as a shared barrel, is compared as output.
     inputs: Object.fromEntries(
       [...inputs].filter(([file]) => !outputs.has(file)),
@@ -252,6 +251,7 @@ function createRecord(
     outputs: Object.fromEntries(
       [...outputs].map((file) => [file, getFileState(file)]),
     ),
+    formatterConfig: hashFormatterConfig(formatter, [...outputs]),
     warnings,
   };
 }
@@ -306,7 +306,11 @@ function listFileNames(directory: string): string[] {
 
 function readRecord(recordPath: string): RunRecord | undefined {
   try {
-    return JSON.parse(fs.readFileSync(recordPath, 'utf8')) as RunRecord;
+    const record = JSON.parse(
+      fs.readFileSync(recordPath, 'utf8'),
+    ) as RunRecord | null;
+    // Another version may have written it differently.
+    return record?.setup ? record : undefined;
   } catch {
     return undefined;
   }

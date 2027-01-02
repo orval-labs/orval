@@ -315,11 +315,22 @@ describe('output.skipIfUnchanged', () => {
       await run();
       const cache = file('node_modules/.cache/orval');
       const [record] = fs.readdirSync(cache);
-      fs.writeFileSync(path.join(cache, record), '{"fingerprint":"old"}');
+      fs.writeFileSync(path.join(cache, record), '{"setup":"old"}');
       await run();
       expect(reasons()).toEqual([
         'Generating again: the Orval version changed',
       ]);
+    });
+
+    it('nothing for a record it cannot use', async () => {
+      await run();
+      const cache = file('node_modules/.cache/orval');
+      const [record] = fs.readdirSync(cache);
+      for (const content of ['{"fingerprint":{}}', 'null', '{']) {
+        fs.writeFileSync(path.join(cache, record), content);
+        await run();
+      }
+      expect(reasons()).toEqual([]);
     });
 
     it('and that there is more than one change', async () => {
