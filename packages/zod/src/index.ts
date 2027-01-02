@@ -1596,11 +1596,20 @@ const canParseAllMembers = (
       return !!(resolved?.oneOf ?? resolved?.anyOf);
     }));
 
-/** The unions that parse the value of a node: its own and those in its `allOf`. */
-const collectUnions = (node: unknown, context: ContextSpec) => {
+/**
+ * The unions that parse the value of a node: its own and those in its `allOf`.
+ * Pass the `parents` of a union on when reading the same value with a member of
+ * it. A member can hold that union again, which would never end.
+ */
+const collectUnions = (
+  node: unknown,
+  context: ContextSpec,
+  parents: readonly unknown[] = [],
+) => {
   const unions: {
     schema: OpenApiNonBooleanSchemaObject;
     members: ReturnType<typeof collectUnionMembers>;
+    parents: readonly unknown[];
   }[] = [];
   const seen = new Set<unknown>();
   // A stack, as a long `allOf` chain is too deep for recursion.
@@ -1613,10 +1622,11 @@ const collectUnions = (node: unknown, context: ContextSpec) => {
     if (!schema || seen.has(key)) continue;
     seen.add(key);
     const members = schema.oneOf ?? schema.anyOf;
-    if (members) {
+    if (members && !parents.includes(members)) {
       unions.push({
         schema,
         members: collectUnionMembers(members, context, new Set([key])),
+        parents: [...parents, members],
       });
     }
     pending.push(...(schema.allOf ?? []).toReversed());
@@ -1651,14 +1661,22 @@ const isEndlessDefault = (
     return reachesStart(value, node);
   };
 
-  const reachesStart = (value: unknown, node: unknown): boolean => {
+  const reachesStart = (
+    value: unknown,
+    node: unknown,
+    unionParents: readonly unknown[] = [],
+  ): boolean => {
     const own = resolveDefaultSchema(node, context);
     if (!own) return false;
-    for (const { schema: union, members } of collectUnions(node, context)) {
+    for (const { schema: union, members, parents } of collectUnions(
+      node,
+      context,
+      unionParents,
+    )) {
       const stopsEarly = !canParseAllMembers(union, context, isZodV4);
       for (const { raw, resolved } of members) {
         if (!canBeUnionMember(value, resolved, name, context, true)) continue;
-        if (reachesStart(value, raw)) return true;
+        if (reachesStart(value, raw, parents)) return true;
         if (stopsEarly && surelyAccepts(value, resolved, context)) break;
       }
     }
@@ -1951,15 +1969,19 @@ const fillNestedDefaults = (
   name: string,
   context: ContextSpec,
   isZodV4: boolean,
+  unionParents: readonly unknown[] = [],
 ): unknown => {
-  const fill = (entry: unknown, entryNode: unknown) =>
-    fillNestedDefaults(entry, entryNode, name, context, isZodV4);
+  const fill = (
+    entry: unknown,
+    entryNode: unknown,
+    parents?: readonly unknown[],
+  ) => fillNestedDefaults(entry, entryNode, name, context, isZodV4, parents);
   const own = resolveDefaultSchema(node, context);
   if (!own) return value;
-  const unions = collectUnions(node, context);
+  const unions = collectUnions(node, context, unionParents);
 
   if (!isObject(value) && !Array.isArray(value)) {
-    for (const { members } of unions) {
+    for (const { members, parents } of unions) {
       const fitting = members.filter(
         ({ resolved }) =>
           canBeUnionMember(value, resolved, name, context) &&
@@ -1973,7 +1995,7 @@ const fillNestedDefaults = (
         isDateSchema(first.resolved, context) &&
         !Number.isNaN(Date.parse(String(value)));
       if (first && (fitting.length === 1 || isFirstDate)) {
-        return fill(value, first.raw);
+        return fill(value, first.raw, parents);
       }
     }
     if (findCustomFormatType(node as OpenApiSchemaObject, context)) {
@@ -1994,7 +2016,7 @@ const fillNestedDefaults = (
   // Each part of the schema fills in the value itself, not what another part made
   // of it. A union does so with the member that accepts the value.
   let memberValue: unknown = value;
-  for (const { members } of unions) {
+  for (const { members, parents } of unions) {
     const fitting = members.filter(({ resolved }) =>
       canBeUnionMember(value, resolved, name, context, true),
     );
@@ -2002,7 +2024,7 @@ const fillNestedDefaults = (
       fitting.length === 1 ||
       surelyAccepts(value, fitting.at(0)?.resolved, context)
     ) {
-      const filled = fill(value, fitting[0].raw);
+      const filled = fill(value, fitting[0].raw, parents);
       if (filled === undefined) return undefined;
       memberValue = mergeFilled(memberValue, filled);
     } else if (

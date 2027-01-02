@@ -1120,6 +1120,25 @@ describe.each([
       }
     });
 
+    it('generates a default of a union that holds itself', async () => {
+      const components = {
+        Tree: object({
+          union: { ...ref('Outer'), default: {} },
+          child: { ...ref('Tree'), default: { union: {} } },
+        }),
+        Outer: object(
+          { name: { type: 'string', default: 'a' } },
+          { anyOf: [ref('Inner'), object({ size: { type: 'number' } })] },
+        ),
+        Inner: object({ text: name }, { anyOf: [ref('Again')] }),
+        Again: { type: 'object', allOf: [ref('Outer')] },
+      } as unknown as typeof schemas;
+
+      const { request } = await generate('Tree', options, true, components);
+
+      expect(request).toContain('"union"');
+    });
+
     it.each(['anyOf', 'oneOf', 'nested'])(
       'parses the default of a union with `generateXor`, %s',
       async (keyword) => {
