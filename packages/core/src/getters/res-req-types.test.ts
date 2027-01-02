@@ -5616,7 +5616,7 @@ describe.each([
     });
 
     it('deduplicates shared diamond allOf composition without exponential blowup', () => {
-      const levels = 18; // 1 Leaf + 18 * 2 = 37 components
+      const levels = 24; // 1 Leaf + 24 * 2 = 49 components (exponential 2^24 would hang)
       const schemas: Record<string, OpenApiSchemaObject> = {
         Leaf: {
           type: 'object',
@@ -5640,7 +5640,7 @@ describe.each([
       const elapsedMs = performance.now() - start;
 
       expect(getFields(code, { name: 'alice' })).toEqual([['name', 'alice']]);
-      expect(elapsedMs).toBeLessThan(200);
+      expect(elapsedMs).toBeLessThan(2000);
     });
   },
 );
