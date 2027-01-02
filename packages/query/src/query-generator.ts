@@ -567,11 +567,21 @@ export const makeOptionalParam = (impl: string) => {
  * signatures are normalized to required-with-undefined. A default value or a
  * function type passes through, so `| undefined` cannot widen a return type.
  */
+const IDENTIFIER_PATTERN = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$]*`;
+const OPTIONAL_PARAM_REGEX = new RegExp(
+  `^(${IDENTIFIER_PATTERN})\\?:\\s*(.+)$`,
+  'u',
+);
+const REQUIRED_PARAM_REGEX = new RegExp(
+  `^(${IDENTIFIER_PATTERN}):\\s*(.+)$`,
+  'u',
+);
+
 export const allowUndefinedParam = (impl: string) => {
   if (hasEqualsOutsideLiterals(impl)) return impl;
-  const optional = /^(\w+)\?:\s*(.+)$/.exec(impl);
+  const optional = OPTIONAL_PARAM_REGEX.exec(impl);
   if (optional) return `${optional[1]}: ${optional[2]} | undefined`;
-  return impl.replace(/^(\w+):\s*(.+)$/, '$1: $2 | undefined');
+  return impl.replace(REQUIRED_PARAM_REGEX, '$1: $2 | undefined');
 };
 
 /**

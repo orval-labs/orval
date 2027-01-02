@@ -1882,4 +1882,87 @@ describe('angular-query useSkipToken (#4934)', () => {
       rmSync(workspace, { recursive: true, force: true });
     }
   });
+
+  it('widens non-ASCII path params while keeping HTTP params strict', async () => {
+    const queryBuilder = builder({
+      type: 'angular-query',
+      options: {
+        useQuery: true,
+        usePrefetch: true,
+        shouldExportKeys: true,
+        useSkipToken: true,
+      },
+    })();
+    const { implementation } = await queryBuilder.client(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/pets/${编号}',
+        pathRoute: '/pets/{编号}',
+        operationId: 'showPetById',
+        operationName: 'showPetById',
+        params: [
+          {
+            name: '编号',
+            definition: '编号: string',
+            implementation: '编号: string',
+            default: undefined,
+            required: true,
+            imports: [],
+          },
+        ],
+        props: [
+          {
+            name: '编号',
+            definition: '编号: string',
+            implementation: '编号: string',
+            default: undefined,
+            required: true,
+            type: GetterPropType.PARAM,
+          },
+        ],
+        override: {
+          requestOptions: true,
+          query: {
+            useQuery: true,
+            usePrefetch: true,
+            shouldExportKeys: true,
+            useSkipToken: true,
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: '/pets/${编号}',
+        pathRoute: '/pets/{编号}',
+        context: {
+          output: {
+            client: OutputClient.ANGULAR_QUERY,
+            httpClient: OutputHttpClient.ANGULAR,
+            packageJson: {
+              dependencies: { '@tanstack/angular-query': '5.108.0' },
+            },
+          },
+        },
+      }),
+      OutputClient.ANGULAR_QUERY,
+    );
+
+    expect(implementation).toContain(
+      'const showPetById = (\n    http: HttpClient,\n    编号: string\n  ): Promise<unknown> => {',
+    );
+    expect(implementation).toContain(
+      'export const getShowPetByIdQueryKey = (编号: string | undefined,)',
+    );
+    expect(implementation).toContain(
+      'getShowPetByIdQueryOptions = <TData = Awaited<ReturnType<typeof showPetById>>, TError = unknown>(http: HttpClient, 编号: string | undefined,',
+    );
+    expect(implementation).toContain(
+      '编号: string | undefined | (() => string | undefined)',
+    );
+    expect(implementation).toContain(
+      'prefetchShowPetByIdQuery = async <TData = Awaited<ReturnType<typeof showPetById>>, TError = unknown>(\n queryClient: QueryClient, http: HttpClient, 编号: string | undefined,',
+    );
+    expect(implementation).toContain(
+      'queryFn: 编号 === null || 编号 === undefined ? skipToken : (() => showPetById(http, 编号)) satisfies QueryFunction<',
+    );
+  });
 });

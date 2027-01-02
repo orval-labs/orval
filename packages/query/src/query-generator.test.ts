@@ -831,6 +831,15 @@ describe('allowUndefinedParam', () => {
     );
   });
 
+  it('widens required and optional non-ASCII identifiers', () => {
+    expect(allowUndefinedParam('编号: string')).toBe(
+      '编号: string | undefined',
+    );
+    expect(allowUndefinedParam('编号?: string')).toBe(
+      '编号: string | undefined',
+    );
+  });
+
   it('leaves destructured params without a default unchanged', () => {
     expect(allowUndefinedParam('{ a }: T')).toBe('{ a }: T');
   });

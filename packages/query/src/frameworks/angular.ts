@@ -74,7 +74,7 @@ export const createAngularAdapter = ({
       return toObjectString(
         props.map((prop) => {
           const getterType = prop.definition.replace(
-            /^(\w+)(\??): (.+)$/,
+            /^([\p{ID_Start}$_][\p{ID_Continue}$]*)(\??): (.+)$/u,
             (
               _match: string,
               name: string,
