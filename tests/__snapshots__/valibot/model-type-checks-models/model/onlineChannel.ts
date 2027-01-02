@@ -4,7 +4,11 @@
  * Valibot schemas checked against the models
  * OpenAPI spec version: 0.0.0
  */
-import type { EmailChannel } from './emailChannel';
-import type { PushChannel } from './pushChannel';
 
-export type OnlineChannel = EmailChannel | PushChannel;
+export type OnlineChannel =
+  | {
+      id?: string;
+    }
+  | {
+      device: string;
+    };

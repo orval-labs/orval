@@ -130,6 +130,10 @@ const spec = {
       'saveUnionOwnRequired',
       ref('UnionOwnRequired'),
     ),
+    '/union-required-default': operation(
+      'saveUnionRequiredDefault',
+      ref('UnionRequiredDefault'),
+    ),
     '/required-in-union': operation(
       'saveRequiredInUnion',
       ref('RequiredInUnion'),
@@ -1161,6 +1165,24 @@ const spec = {
               code: { type: 'string' },
               other: { type: 'string' },
             },
+          },
+        ],
+      },
+      // The union requires a key that has a default in its members.
+      DefaultIdNode: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', default: 'x' },
+          next: ref('UnionRequiredDefault'),
+        },
+      },
+      UnionRequiredDefault: {
+        required: ['id'],
+        oneOf: [
+          ref('DefaultIdNode'),
+          {
+            type: 'object',
+            properties: { id: { type: 'number', default: 1 } },
           },
         ],
       },

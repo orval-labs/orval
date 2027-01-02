@@ -4087,6 +4087,7 @@ export const generateZodValidationSchemaDefinition = (
             required: true,
             defaultOnUnion: true,
             path,
+            additionalRequired: rules?.additionalRequired,
             formatChecked: true,
             inlinedRefs,
             constNameRegistry,
@@ -9622,6 +9623,36 @@ const allowsAnyExtraKey = (
   });
 };
 
+/** Inlines the recursive members of a union where the validator does so. */
+const inlineUnionMembers = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): { schema: OpenApiNonBooleanSchemaObject; context: ContextSpec } => {
+  const inlined = schema.allOf
+    ? schema
+    : inlineCircularMembers(schema, context, '', false);
+  return inlined === schema
+    ? { schema, context }
+    : {
+        schema: inlined,
+        context: {
+          ...context,
+          circularRefs: { ...context.circularRefs, isInlined: true },
+        },
+      };
+};
+
+/** The keys that a union, or an `allOf` around it, requires in each member. */
+const getUnionRequired = (
+  schema: OpenApiNonBooleanSchemaObject,
+  extraRequired: readonly string[],
+): string[] => [
+  ...new Set([
+    ...(Array.isArray(schema.required) ? schema.required : []),
+    ...extraRequired,
+  ]),
+];
+
 /**
  * Whether a Zod 3 recursive schema node's input type differs from its output
  * type due to a default (a default on a required position or component root, or
@@ -9634,13 +9665,12 @@ const schemaNeedsZod3Input = (
   context: ContextSpec,
   entries: readonly RenderedCircularEntry[],
   affected: ReadonlySet<string>,
-  // A node reached as optional can be reached again as required.
-  seen: Record<'required' | 'optional', Set<object>> = {
-    required: new Set(),
-    optional: new Set(),
-  },
+  // A node can be reached again with other keys required, or as required itself.
+  seen = new Map<string, Set<object>>(),
 ): boolean => {
-  const visited = seen[isRequiredPosition ? 'required' : 'optional'];
+  const seenKey = JSON.stringify([isRequiredPosition, ...extraRequired]);
+  const visited = seen.get(seenKey) ?? new Set();
+  seen.set(seenKey, visited);
   if (!isObject(node) || visited.has(node)) return false;
   if (isRequiredPosition && hasEmittedZod3Default(node, context)) return true;
   const circularRef = getCircularRef(node);
@@ -9650,7 +9680,8 @@ const schemaNeedsZod3Input = (
   }
   visited.add(node);
 
-  const schema = node as OpenApiNonBooleanSchemaObject;
+  let schema = node as OpenApiNonBooleanSchemaObject;
+  ({ schema, context } = inlineUnionMembers(schema, context));
   if (
     schema.items !== undefined &&
     schemaNeedsZod3Input(
@@ -9698,7 +9729,7 @@ const schemaNeedsZod3Input = (
       members.some((member) =>
         schemaNeedsZod3Input(
           member,
-          [],
+          getUnionRequired(schema, extraRequired),
           isRequiredPosition,
           context,
           entries,
@@ -9756,7 +9787,7 @@ const schemaNeedsZod3Input = (
       getAllOfUnionMembers(schema, context).some((member) =>
         schemaNeedsZod3Input(
           member,
-          [],
+          [...reqSet],
           false,
           context,
           entries,
@@ -9831,7 +9862,7 @@ const renderZod3InputType = (
   if (node === false) return 'never';
   if (!isObject(node)) return baseModelType ?? 'unknown';
   if (isObject(node.not) && Object.keys(node.not).length === 0) return 'never';
-  const schema = node as OpenApiNonBooleanSchemaObject;
+  let schema = node as OpenApiNonBooleanSchemaObject;
   const hasDefault = hasEmittedZod3Default(node, context);
   const isNullable =
     schema.nullable === true ||
@@ -10111,17 +10142,11 @@ const renderZod3InputType = (
     return withWrappers(arrType);
   }
 
+  ({ schema, context } = inlineUnionMembers(schema, context));
   const additionalSchema = getObjectAdditionalProperties(schema, context);
   const unionMembers = schema.oneOf ?? schema.anyOf;
   if (Array.isArray(unionMembers)) {
-    // The keys that an outer `allOf` or the union itself requires apply to each
-    // member, as in the validator.
-    const memberRequired = [
-      ...new Set([
-        ...(Array.isArray(schema.required) ? schema.required : []),
-        ...extraRequired,
-      ]),
-    ];
+    const memberRequired = getUnionRequired(schema, extraRequired);
     const parts = unionMembers.map((member) =>
       renderZod3InputType(
         member,
@@ -10204,8 +10229,16 @@ const renderZod3InputType = (
     // The input type of a union in the `allOf` differs from the model, so the
     // object is rebuilt beside it.
     const allOfUnions = getAllOfUnionMembers(schema, context);
+    const reqSet = new Set([...required, ...extraRequired]);
     const hasChangedUnion = allOfUnions.some((member) =>
-      schemaNeedsZod3Input(member, [], false, context, entries, affected),
+      schemaNeedsZod3Input(
+        member,
+        [...reqSet],
+        false,
+        context,
+        entries,
+        affected,
+      ),
     );
     const additionalNeedsCustom =
       additionalSchema !== undefined &&
@@ -10241,7 +10274,6 @@ const renderZod3InputType = (
       return withWrappers(nonNullBase ?? '{ [key: string]: unknown }');
     }
 
-    const reqSet = new Set([...required, ...extraRequired]);
     const ownRenames = renames ?? getModelRenames(schema, context);
     const rebuildAll = !nonNullBase || additionalNeedsCustom || hasChangedUnion;
     const changedKeys: string[] = [];

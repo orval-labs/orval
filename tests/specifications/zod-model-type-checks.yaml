@@ -394,45 +394,23 @@ components:
           properties:
             name:
               type: string
-    # The required key applies to each member of the unions that are referenced.
-    EmailChannel:
-      type: object
-      properties:
-        id:
-          type: string
-        email:
-          type: string
-    PushChannel:
-      type: object
-      required: [device]
-      properties:
-        device:
-          type: string
-    PhoneChannel:
-      type: object
-      properties:
-        id:
-          type: number
-        phone:
-          type: string
+    # The required key applies to each member of the union that is referenced.
     OnlineChannel:
       oneOf:
-        - $ref: '#/components/schemas/EmailChannel'
-        - $ref: '#/components/schemas/PushChannel'
-    NamedOnlineChannel:
-      allOf:
-        - $ref: '#/components/schemas/OnlineChannel'
         - type: object
           properties:
-            name:
+            id:
+              type: string
+        - type: object
+          required: [device]
+          properties:
+            device:
               type: string
     Channel:
       required: [id]
       oneOf:
         - $ref: '#/components/schemas/OnlineChannel'
-        - $ref: '#/components/schemas/PhoneChannel'
-    NamedChannel:
-      required: [id]
-      oneOf:
-        - $ref: '#/components/schemas/NamedOnlineChannel'
-        - $ref: '#/components/schemas/PhoneChannel'
+        - type: object
+          properties:
+            id:
+              type: number

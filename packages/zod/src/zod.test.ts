@@ -1829,6 +1829,21 @@ describe('generateZodValidationSchemaDefinition`', () => {
         },
       );
 
+      it('applies the required array of a union to the object of a type array', () => {
+        const zod = render({
+          required: ['a'],
+          anyOf: [
+            {
+              type: ['object', 'string'],
+              properties: { a: { type: 'string' } },
+            },
+            { type: 'number' },
+          ],
+        });
+        expect(zod).toContain('"a": zod.string()');
+        expect(zod).not.toContain('.optional()');
+      });
+
       it('applies a required array nested in an allOf member to a sibling', () => {
         const zod = render({
           allOf: [

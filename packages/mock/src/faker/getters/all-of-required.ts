@@ -287,7 +287,8 @@ export function collectOptionalKeys(
   schema: MockSchema,
   context: ContextSpec,
 ): Set<string> {
-  return getOptionalKeys(schema, (member) =>
-    derefAllOfMember(member as MockSchema, context, new Set()),
-  );
+  const resolve = (member: unknown) =>
+    derefAllOfMember(member as MockSchema, context, new Set());
+  const target = resolve(schema);
+  return target ? getOptionalKeys(target, resolve) : new Set();
 }

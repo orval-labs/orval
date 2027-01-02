@@ -5,7 +5,6 @@
  * OpenAPI spec version: 0.0.0
  */
 import type { OnlineChannel } from './onlineChannel';
-import type { PhoneChannel } from './phoneChannel';
 
 export type Channel =
   | (OnlineChannel extends infer T
@@ -13,4 +12,6 @@ export type Channel =
         ? T & Required<Pick<T, Extract<keyof T, 'id'>>>
         : T
       : never)
-  | (PhoneChannel & Required<Pick<PhoneChannel, 'id'>>);
+  | {
+      id: number;
+    };
