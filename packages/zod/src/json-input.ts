@@ -26,6 +26,7 @@ import {
   resolveCircularRef,
 } from './circular-refs';
 import {
+  copyEntry,
   type DecodeArgs,
   decodeDiscriminatorSeparator,
   isFunction,
@@ -320,29 +321,29 @@ export const mapDefinitions = (
     isFunction(entry, 'tuple') ||
     isUnionEntry(entry)
   ) {
-    return [fn, entry[1].map((item) => map(item))];
+    return copyEntry(entry, [fn, entry[1].map((item) => map(item))]);
   }
   if (isAnyObjectEntry(entry)) {
     const properties = Object.entries(entry[1] ?? {});
-    return [
+    return copyEntry(entry, [
       fn,
       Object.fromEntries(properties.map(([key, value]) => [key, map(value)])),
-    ];
+    ]);
   }
   if (isSingleChildEntry(entry)) {
     const child = map(entry[1]);
     if (isFunction(entry, 'additionalProperties') && entry[1].propertyNames) {
-      return [
+      return copyEntry(entry, [
         fn,
         {
           ...(child as ZodValidationSchemaDefinition),
           propertyNames: map(entry[1].propertyNames),
         },
-      ];
+      ]);
     }
-    return [fn, child];
+    return copyEntry(entry, [fn, child]);
   }
-  return [fn, args];
+  return copyEntry(entry, [fn, args]);
 };
 
 /** The definitions that a function holds. */

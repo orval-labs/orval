@@ -4,6 +4,7 @@ import { isObject, isString, type ZodVariantOption } from '@orval/core';
 
 import { zodMiniCall } from './export-emitter';
 import {
+  copyEntry,
   decodeDiscriminatorSeparator,
   getBaseArgs,
   getFunctionArgs,
@@ -113,9 +114,13 @@ const mayAccept = (
   if (value === null && hasAnyFunction(definition, ['nullable', 'nullish'])) {
     return true;
   }
-  const key = isString(value) ? `s:${value}` : `v:${String(value)}`;
   const functions = constraints(definition);
   const literals = literalValuesOf(functions);
+  if (typeof value === 'object' && value !== null) {
+    if (literals) return false;
+    return !isPlainType(functions[0]?.[0]);
+  }
+  const key = isString(value) ? `s:${value}` : `v:${String(value)}`;
   if (literals) return literals.includes(key);
   const type = functions[0]?.[0];
   return !isPlainType(type) || fitsType(type, key);
@@ -1326,7 +1331,7 @@ const withLaterAnnotations = (earlier: unknown, later: unknown): unknown => {
   }
   if (!isObject(earlier) || !isObject(later)) return earlier;
   const isDefinition = Array.isArray(earlier.functions);
-  return Object.fromEntries(
+  const rebuilt = Object.fromEntries(
     Object.entries(earlier).map(([key, value]) => {
       const other = later[key];
       if (
@@ -1345,16 +1350,25 @@ const withLaterAnnotations = (earlier: unknown, later: unknown): unknown => {
         (entry) => !isBoundEntry(entry) && !isAnnotationEntry(entry),
       );
       let position = 0;
-      const kept = (value as unknown[])
+      const kept = (value as [string, unknown][])
         .filter((entry) => !isAnnotationEntry(entry))
-        .map((entry): unknown =>
-          isBoundEntry(entry)
-            ? entry
-            : withLaterAnnotations(entry, laterRest[position++]),
-        );
+        .map((entry): [string, unknown] => {
+          if (isBoundEntry(entry)) return entry;
+          const next = withLaterAnnotations(entry, laterRest[position++]);
+          return Array.isArray(next) && next !== entry
+            ? copyEntry(entry, next as [string, unknown])
+            : entry;
+        });
       return [key, [...kept, ...other.filter(isAnnotationEntry)]];
     }),
   );
+  if (
+    isDefinition &&
+    isExplicitlyClosed(earlier as unknown as ZodValidationSchemaDefinition)
+  ) {
+    markExplicitlyClosed(rebuilt as unknown as ZodValidationSchemaDefinition);
+  }
+  return rebuilt;
 };
 
 // The definition a merge keeps for a property or rule two members declare. The

@@ -149,6 +149,20 @@ export const markUnparsedDefault = (
 export const isUnparsedDefault = (entry: readonly [string, unknown]): boolean =>
   unparsedDefaults.has(entry);
 
+/**
+ * Copies an entry and everything recorded about it. Use it wherever an entry
+ * is rebuilt, so the copy keeps its default value and its unparsed mark.
+ */
+export const copyEntry = (
+  entry: readonly [string, unknown],
+  next: [string, unknown],
+): [string, unknown] => {
+  const value = getObjectDefault(entry);
+  if (value) setObjectDefault(next, value);
+  if (isUnparsedDefault(entry)) markUnparsedDefault(next);
+  return next;
+};
+
 /** An object key renamed by `override.namingConvention.properties`. */
 export interface PropertyRename {
   /** The key as the spec (and the wire) spells it. */

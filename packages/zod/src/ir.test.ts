@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
+  copyEntry,
   getBaseArgs,
   getFunctionArgs,
+  getObjectDefault,
   hasAnyFunction,
   hasBaseFunction,
   isFunction,
   isNamed,
+  isUnparsedDefault,
+  markUnparsedDefault,
+  setObjectDefault,
   type ZodFunctionEntry,
   type ZodValidationSchemaDefinition,
 } from './ir';
@@ -140,5 +145,45 @@ describe('getBaseArgs', () => {
 
   it('should return undefined when only a later function matches', () => {
     expect(getBaseArgs(definition, 'min')).toBeUndefined();
+  });
+});
+
+describe('copyEntry', () => {
+  it('should keep the object default and the unparsed mark', () => {
+    const entry: [string, unknown] = ['default', '{ ...{ a: 1 } }'];
+    setObjectDefault(entry, { a: 1 });
+    markUnparsedDefault(entry);
+
+    const next: [string, unknown] = ['default', entry[1]];
+    const copy = copyEntry(entry, next);
+
+    expect(copy).toBe(next);
+    expect(getObjectDefault(copy)).toEqual({ a: 1 });
+    expect(isUnparsedDefault(copy)).toBe(true);
+  });
+
+  it.each([
+    { object: true, unparsed: false },
+    { object: false, unparsed: true },
+  ])(
+    'should keep one mark alone: object $object, unparsed $unparsed',
+    ({ object, unparsed }) => {
+      const entry: [string, unknown] = ['default', 'nameDefault'];
+      if (object) setObjectDefault(entry, { a: 1 });
+      if (unparsed) markUnparsedDefault(entry);
+
+      const copy = copyEntry(entry, ['default', entry[1]]);
+
+      expect(getObjectDefault(copy)).toEqual(object ? { a: 1 } : undefined);
+      expect(isUnparsedDefault(copy)).toBe(unparsed);
+    },
+  );
+
+  it('should not add marks to an entry without any', () => {
+    const copy = copyEntry(['default', 'nameDefault'], ['default', 'other']);
+
+    expect(copy).toEqual(['default', 'other']);
+    expect(getObjectDefault(copy)).toBeUndefined();
+    expect(isUnparsedDefault(copy)).toBe(false);
   });
 });

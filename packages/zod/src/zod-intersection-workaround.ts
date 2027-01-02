@@ -17,6 +17,7 @@ import type { DecodeStep, ZodVariantOption } from '@orval/core';
 
 import { getZodTypeName } from './compatible-v4';
 import {
+  copyEntry,
   type DecodeArgs,
   hasAnyFunction,
   isExplicitlyClosed,
@@ -328,8 +329,11 @@ export const toOpenDefinition = (
           : entry;
       }
       const [, opened] = mapDefinitions(entry, toOpenDefinition);
-      return isFunction(entry, 'object') || isFunction(entry, 'strictObject')
-        ? ['openObject', opened]
-        : [fn, opened];
+      return copyEntry(
+        entry,
+        isFunction(entry, 'object') || isFunction(entry, 'strictObject')
+          ? ['openObject', opened]
+          : [fn, opened],
+      );
     }),
 });

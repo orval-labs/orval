@@ -86,6 +86,7 @@ import {
   tryResolveRefSchema,
 } from './dereference';
 import {
+  copyEntry,
   type DateTimeOptions,
   type DecodeArgs,
   decodeDiscriminatorSeparator,
@@ -2440,10 +2441,12 @@ export const generateZodValidationSchemaDefinition = (
   if (context.jsonInput && hasNumberBase && isBigIntModel(schema, context)) {
     const integer = functions
       .splice(0)
-      .map((entry): [string, unknown] => [
-        isFunction(entry, 'number') ? 'int' : entry[0],
-        entry[1],
-      ]);
+      .map((entry) =>
+        copyEntry(entry, [
+          isFunction(entry, 'number') ? 'int' : entry[0],
+          entry[1],
+        ]),
+      );
     functions.push(
       ...getBigIntFunctions(
         integer,
