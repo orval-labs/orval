@@ -1,7 +1,10 @@
 import type {
+  BoundRefinement,
   GeneratorMutator,
   OpenApiNonBooleanSchemaObject,
 } from '@orval/core';
+
+import type { DecodeArgs, NamedRefArgs } from './json-input';
 
 export interface ZodValidationSchemaDefinition {
   functions: [string, unknown][];
@@ -153,3 +156,147 @@ export const DECODE_JSON = `(value) => {
       return value;
     }
   }`;
+
+/**
+ * The arguments each function of a definition carries. A new function has to be
+ * listed here, so that a misspelled name does not compile.
+ */
+export interface ZodFunctionArgs {
+  // Functions that hold definitions. A discriminated union carries its property
+  // in its name, see `encodeDiscriminatorSeparator`.
+  allOf: ZodValidationSchemaDefinition[];
+  anyOf: ZodValidationSchemaDefinition[];
+  oneOf: ZodValidationSchemaDefinition[];
+  tuple: ZodValidationSchemaDefinition[];
+  [
+    anyOf: `anyOf${typeof DISCRIMINATOR_MARK}${string}`
+  ]: ZodValidationSchemaDefinition[];
+  [
+    oneOf: `oneOf${typeof DISCRIMINATOR_MARK}${string}`
+  ]: ZodValidationSchemaDefinition[];
+  additionalProperties: ZodValidationSchemaDefinition;
+  array: ZodValidationSchemaDefinition;
+  catchall: ZodValidationSchemaDefinition;
+  rest: ZodValidationSchemaDefinition;
+  // The properties by key. `object` and `strictObject` also name a schema type,
+  // which is pushed without any when it declares no properties.
+  looseObject: Record<string, ZodValidationSchemaDefinition>;
+  object: Record<string, ZodValidationSchemaDefinition> | undefined;
+  openObject: Record<string, ZodValidationSchemaDefinition>;
+  strictObject: Record<string, ZodValidationSchemaDefinition> | undefined;
+  // References, conversions and metadata.
+  codec: string;
+  componentBrand: string;
+  decode: DecodeArgs;
+  describe: string;
+  meta: ZodMetaArgs;
+  namedRef: NamedRefArgs;
+  refine: BoundRefinement | BoundRefinement[];
+  renameKeys: PropertyRename[];
+  transform: string;
+  // Rendered code, mostly the name of a constant.
+  default: string;
+  enum: string;
+  enumObject: string;
+  fileOrString: string;
+  gt: string;
+  instanceof: string;
+  /** Only hand-written definitions use it. */
+  length: string;
+  lt: string;
+  max: string;
+  min: string;
+  multipleOf: string;
+  numberEnumObject: string;
+  prefault: string;
+  regex: string;
+  stringFormat: [format: string, regexpName: string];
+  /** A string is quoted code, any other value is itself. */
+  literal: string | number | boolean | null;
+  // Rendered options.
+  datetime: string;
+  ip: string;
+  'iso.datetime': string;
+  'iso.time': string;
+  time: string;
+  // Functions without arguments.
+  any: undefined;
+  base64: undefined;
+  boolean: undefined;
+  date: undefined;
+  email: undefined;
+  hostname: undefined;
+  int: undefined;
+  ipv4: undefined;
+  ipv6: undefined;
+  'iso.date': undefined;
+  never: undefined;
+  null: undefined;
+  nullable: undefined;
+  nullish: undefined;
+  number: undefined;
+  optional: undefined;
+  passthrough: undefined;
+  strict: undefined;
+  string: undefined;
+  undefined: undefined;
+  unknown: undefined;
+  url: undefined;
+  uuid: undefined;
+}
+
+export type ZodFunctionName = keyof ZodFunctionArgs;
+
+/** The names of the functions that always have arguments. */
+export type ZodFunctionNameWithArgs = {
+  [Name in ZodFunctionName]: undefined extends ZodFunctionArgs[Name]
+    ? never
+    : Name;
+}[ZodFunctionName];
+
+export type ZodFunctionEntry<Name extends ZodFunctionName = ZodFunctionName> =
+  readonly [Name, ZodFunctionArgs[Name]];
+
+/** Narrows an entry to the function `name`. */
+export const isFunction = <Name extends ZodFunctionName>(
+  entry: readonly [string, unknown],
+  name: Name,
+): entry is ZodFunctionEntry<Name> => entry[0] === name;
+
+/** Whether a definition contains any function in `names`. */
+export const hasAnyFunction = (
+  { functions }: Pick<ZodValidationSchemaDefinition, 'functions'>,
+  names: readonly ZodFunctionName[],
+): boolean => {
+  const wanted: readonly string[] = names;
+  return functions.some(([fn]) => wanted.includes(fn));
+};
+
+/** Whether the base function (`functions[0]`) is `name`. */
+export const hasBaseFunction = (
+  { functions }: Pick<ZodValidationSchemaDefinition, 'functions'>,
+  name: ZodFunctionName,
+): boolean => functions.at(0)?.[0] === name;
+
+/**
+ * The arguments of the first `name` function of a definition. Only for functions
+ * that always have arguments, so that `undefined` means there is no such
+ * function.
+ */
+export const getFunctionArgs = <Name extends ZodFunctionNameWithArgs>(
+  { functions }: Pick<ZodValidationSchemaDefinition, 'functions'>,
+  name: Name,
+): ZodFunctionArgs[Name] | undefined =>
+  functions.find((entry) => isFunction(entry, name))?.[1] as
+    | ZodFunctionArgs[Name]
+    | undefined;
+
+/**
+ * The arguments of the base function, when it is `name`. Use `hasBaseFunction`
+ * for a function without arguments, such as `string` or `never`.
+ */
+export const getBaseArgs = <Name extends ZodFunctionNameWithArgs>(
+  { functions }: Pick<ZodValidationSchemaDefinition, 'functions'>,
+  name: Name,
+): ZodFunctionArgs[Name] | undefined =>
+  getFunctionArgs({ functions: functions.slice(0, 1) }, name);
