@@ -15,8 +15,8 @@
  */
 import type { DecodeStep, ZodVariantOption } from '@orval/core';
 
-import type { ZodValidationSchemaDefinition } from '.';
 import { getZodTypeName } from './compatible-v4';
+import type { ZodValidationSchemaDefinition } from './ir';
 import {
   type DecodeArgs,
   isUnionFunction,

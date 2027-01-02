@@ -21,12 +21,12 @@ import {
   unwrapNullableSchema,
 } from '@orval/core';
 
-import type { ZodValidationSchemaDefinition } from '.';
 import {
   type CircularRef,
   getCircularRef,
   resolveCircularRef,
 } from './circular-refs';
+import type { ZodValidationSchemaDefinition } from './ir';
 
 /** The arguments of a `decode` function, which gives a string the type `type`. */
 export interface DecodeArgs {
