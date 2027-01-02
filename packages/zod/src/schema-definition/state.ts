@@ -16,6 +16,7 @@ export interface CaseInput {
   rules: ZodSchemaRules | undefined;
   useReusableSchemas: boolean;
   urlEncoded: boolean;
+  inlinedRefs: string[];
   constNameRegistry: Record<string, number>;
   /** The suffix that keeps the constant names of this schema unique. */
   constsCounterValue: string;

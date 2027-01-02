@@ -119,6 +119,8 @@ import {
   isUnionEntry,
 } from './json-input';
 import { logger } from './logger';
+import { generateArrayCase } from './schema-definition/array';
+import type { CaseInput } from './schema-definition/state';
 import {
   buildRegExpLiteral,
   collectDiscriminatorValues,
@@ -1694,6 +1696,21 @@ export const generateZodValidationSchemaDefinition = (
   let isConstLiteral = false;
 
   if (!skipSwitchStatement) {
+    const caseInput: CaseInput = {
+      schema,
+      context,
+      name,
+      path,
+      strict,
+      isZodV4,
+      rules,
+      useReusableSchemas,
+      urlEncoded,
+      inlinedRefs,
+      constNameRegistry,
+      constsCounterValue,
+      generate: generateZodValidationSchemaDefinition,
+    };
     switch (type) {
       case 'tuple': {
         /**
@@ -1814,26 +1831,7 @@ export const generateZodValidationSchemaDefinition = (
         break;
       }
       case 'array': {
-        functions.push([
-          'array',
-          generateZodValidationSchemaDefinition(
-            // An omitted `items` allows any item, like `items: true`.
-            schema.items ?? true,
-            getItemContext(context, schema.items),
-            camel(`${name}-item`),
-            strict,
-            isZodV4,
-            {
-              required: true,
-              path: joinPath(path, 'items'),
-              inlinedRefs,
-              constNameRegistry,
-              useReusableSchemas,
-              schemaExtension: rules?.schemaExtension,
-              urlEncoded,
-            },
-          ),
-        ]);
+        generateArrayCase(caseInput, functions);
         break;
       }
       case 'string': {
