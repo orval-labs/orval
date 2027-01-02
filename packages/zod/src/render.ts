@@ -1,7 +1,6 @@
 /* oxlint-disable unicorn/no-array-reduce */
 
 import {
-  type BoundRefinement,
   type ContextSpec,
   type DecodeStep,
   type GeneratorImport,
@@ -46,17 +45,23 @@ import {
   DECODE_JSON,
   decodeDiscriminatorSeparator,
   explicitlyClosedDefinitions,
+  getBaseArgs,
+  hasAnyFunction,
+  hasBaseFunction,
+  isFunction,
   type PropertyRename,
   unparsedDefaults,
+  type ZodFunctionName,
   type ZodMetaArgs,
   type ZodParamsContext,
   type ZodParamsInjection,
+  type ZodUnionFunctionName,
   type ZodValidationSchemaDefinition,
 } from './ir';
 import {
-  type DecodeArgs,
   decodesInput,
-  isObjectFunction,
+  isAnyObjectEntry,
+  isUnionEntry,
   type NamedRefArgs,
 } from './json-input';
 import {
@@ -108,6 +113,15 @@ const PARAMS_MERGE_INTO_OPTIONS_VALIDATORS = new Set([
   'ip',
 ]);
 
+// The functions that a component brand goes before.
+const BRAND_WRAPPER_FUNCTIONS = new Set<string>([
+  'nullable',
+  'nullish',
+  'optional',
+  'meta',
+  'describe',
+] satisfies ZodFunctionName[]);
+
 // The object literal for a `.meta(...)` call, built explicitly rather than via
 // `stringify` so the strings are JS-escaped and the key order is stable: id,
 // title, description, deprecated. Every key is optional. A schema name (`id`)
@@ -149,12 +163,13 @@ const collectRefinementImports = (
     seen.add(value);
 
     if (Array.isArray(value)) {
+      const entry = value as [string, unknown];
       if (
         value.length === 2 &&
-        value[0] === 'refine' &&
-        Array.isArray(value[1])
+        isFunction(entry, 'refine') &&
+        Array.isArray(entry[1])
       ) {
-        for (const refinement of value[1] as BoundRefinement[]) {
+        for (const refinement of entry[1]) {
           imports.push(...getRefinementImports(refinement));
         }
         return;
@@ -221,7 +236,7 @@ export const parseZodValidationSchemaDefinition = (
   if (componentBrand) {
     const functions = [...input.functions];
     const wrapperIndex = functions.findIndex(([fn]) =>
-      ['nullable', 'nullish', 'optional', 'meta', 'describe'].includes(fn),
+      BRAND_WRAPPER_FUNCTIONS.has(fn),
     );
     functions.splice(wrapperIndex < 0 ? functions.length : wrapperIndex, 0, [
       'componentBrand',
@@ -309,7 +324,8 @@ export const parseZodValidationSchemaDefinition = (
   // `date` also names Zod 3's `zod.string().date()` check, which follows the
   // string it validates; only a `zod.date()` schema coerces.
   const coercesType = (fn: string, isBase: boolean) =>
-    !!shouldCoerce(fn) && (fn !== 'date' || isZodV4 || isBase);
+    !!shouldCoerce(fn) &&
+    (fn !== ('date' satisfies ZodFunctionName) || isZodV4 || isBase);
 
   // `oneOf` is an exclusive union, but `zod.xor` is opt-in: non-strict object
   // branches strip unknown keys, so a subtype payload also matches its
@@ -325,9 +341,9 @@ export const parseZodValidationSchemaDefinition = (
   // checks of both emitters below. A `namedRef` component is rendered
   // elsewhere, so it counts as coerced whenever coercion is enabled.
   const isCoercedFn = (fn: string): boolean =>
-    fn === 'namedRef'
+    fn === ('namedRef' satisfies ZodFunctionName)
       ? !!coerceTypes && (!Array.isArray(coerceTypes) || coerceTypes.length > 0)
-      : fn === 'int'
+      : fn === ('int' satisfies ZodFunctionName)
         ? !!shouldCoerce('number')
         : !!shouldCoerce(fn);
   const containsCoercion = (value: unknown): boolean => {
@@ -341,7 +357,7 @@ export const parseZodValidationSchemaDefinition = (
     return Object.values(value).some(containsCoercion);
   };
   const unionFn = (
-    fn: string,
+    fn: ZodUnionFunctionName,
     members: ZodValidationSchemaDefinition[],
     fieldPath: readonly string[],
   ) => {
@@ -477,7 +493,7 @@ ${Object.entries(objectArgs)
       Array.isArray(coerceTypes) &&
       coerceTypes.includes('array' as ZodCoerceType);
     let expr = rendered.expr;
-    if (coerceArrays && schema.functions.some(([fn]) => fn === 'array')) {
+    if (coerceArrays && hasAnyFunction(schema, ['array'])) {
       expr = zodMiniCall(
         'pipe',
         `${zodMiniCall('transform', '(value) => value === undefined || Array.isArray(value) ? value : [value]')}, ${expr}`,
@@ -558,7 +574,9 @@ ${Object.entries(objectArgs)
       }
       const splitParts = parts.map((part) => {
         const { before, after } = splitFunctionsAtNullable(part.functions);
-        const renameIdx = before.findIndex(([fn]) => fn === 'renameKeys');
+        const renameIdx = before.findIndex((entry) =>
+          isFunction(entry, 'renameKeys'),
+        );
         return {
           beforeRename: renameIdx === -1 ? before : before.slice(0, renameIdx),
           afterRename: renameIdx === -1 ? [] : before.slice(renameIdx + 1),
@@ -636,10 +654,9 @@ ${Object.entries(objectArgs)
     const renderDiscriminatedUnionMemberMini = (
       member: ZodValidationSchemaDefinition,
     ): string => {
-      if (member.functions[0]?.[0] === 'allOf') {
-        const merged = mergeAllOfObjectsMini(
-          member.functions[0][1] as ZodValidationSchemaDefinition[],
-        );
+      const allOfArgs = getBaseArgs(member, 'allOf');
+      if (allOfArgs) {
+        const merged = mergeAllOfObjectsMini(allOfArgs);
         if (merged !== null) {
           let result = appendZodRefinements(
             merged.expr,
@@ -647,14 +664,15 @@ ${Object.entries(objectArgs)
             variant,
             isZodV4 ? 4 : 3,
           );
-          for (const [fn, fnArgs] of member.functions) {
-            if (fn === 'describe') {
+          for (const entry of member.functions) {
+            if (isFunction(entry, 'describe')) {
+              const [fn, fnArgs] = entry;
               const combinedArgs = buildCombinedArgs(fn, fnArgs, fieldPath);
               result = `${result}.check(${zodMiniCall(fn, combinedArgs)})`;
-            } else if (fn === 'meta') {
-              const metaArgs = buildMetaArgs(fnArgs as ZodMetaArgs);
+            } else if (isFunction(entry, 'meta')) {
+              const metaArgs = buildMetaArgs(entry[1]);
               if (metaArgs) {
-                result = `${result}.check(${zodMiniCall(fn, metaArgs)})`;
+                result = `${result}.check(${zodMiniCall(entry[0], metaArgs)})`;
               }
             }
           }
@@ -666,32 +684,36 @@ ${Object.entries(objectArgs)
     };
 
     for (let index = 0; index < definition.functions.length; index++) {
-      const [fn, args = ''] = definition.functions[index];
+      const entry = definition.functions[index];
+      const [fn, args = ''] = entry;
 
-      if (fn === 'componentBrand') {
+      if (isFunction(entry, 'componentBrand')) {
         current = {
-          expr: (current?.expr ?? '') + renderZodBrand(args as string, isZodV4),
+          expr: (current?.expr ?? '') + renderZodBrand(entry[1], isZodV4),
         };
         continue;
       }
 
-      if (fn === 'namedRef') {
-        current = { expr: renderNamedRef(args as NamedRefArgs), kind: 'ref' };
+      if (isFunction(entry, 'namedRef')) {
+        current = { expr: renderNamedRef(entry[1]), kind: 'ref' };
         continue;
       }
 
-      if (fn === 'fileOrString') {
+      if (isFunction(entry, 'fileOrString')) {
         current = {
           expr: zodMiniCall(
             'union',
-            `[${zodMiniCall('instanceof', args as string)}, ${zodMiniCall('string')}]`,
+            `[${zodMiniCall('instanceof', entry[1])}, ${zodMiniCall('string')}]`,
           ),
           kind: 'union',
         };
         continue;
       }
 
-      if (fn === 'enumObject' || fn === 'numberEnumObject') {
+      if (
+        isFunction(entry, 'enumObject') ||
+        isFunction(entry, 'numberEnumObject')
+      ) {
         // Mini's `_enum` has no `const` type parameter, so an object literal
         // would widen to `Record<string, string | number>` and the generated
         // schema would lose its member literal types. Classic v3 already
@@ -703,14 +725,14 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'allOf') {
-        const allOfArgs = args as ZodValidationSchemaDefinition[];
+      if (isFunction(entry, 'allOf')) {
+        const allOfArgs = entry[1];
         const flatParts = flattenAllOf(allOfArgs);
         const hasOpenPart = flatParts.some(
           (part) =>
             isAbsorbedOpenPart(part) ||
-            part.functions[0]?.[0] === 'looseObject' ||
-            part.functions.some(([name]) => name === 'passthrough'),
+            hasBaseFunction(part, 'looseObject') ||
+            hasAnyFunction(part, ['passthrough']),
         );
         const renameMerge =
           hasRenamedKeys(flatParts) &&
@@ -802,8 +824,8 @@ ${Object.entries(objectArgs)
       }
 
       const discriminator = decodeDiscriminatorSeparator(fn);
-      if (discriminator || fn === 'oneOf' || fn === 'anyOf') {
-        const unionArgs = args as ZodValidationSchemaDefinition[];
+      if (isUnionEntry(entry)) {
+        const unionArgs = entry[1];
         if (unionArgs.length === 1) {
           appendConsts(unionArgs[0].consts);
           current = renderMiniDefinition(unionArgs[0], fieldPath);
@@ -823,7 +845,7 @@ ${Object.entries(objectArgs)
         }
         current = {
           expr: zodMiniCall(
-            unionFn(fn, unionArgs, fieldPath),
+            unionFn(entry[0], unionArgs, fieldPath),
             `[${unionArgs
               .map((arg) => {
                 appendConsts(arg.consts);
@@ -836,8 +858,8 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'additionalProperties') {
-        const additionalPropertiesArgs = args as ZodValidationSchemaDefinition;
+      if (isFunction(entry, 'additionalProperties')) {
+        const additionalPropertiesArgs = entry[1];
         let keyExpr = zodMiniCall('string');
         if (additionalPropertiesArgs.propertyNames) {
           const key = renderMiniDefinition(
@@ -861,24 +883,23 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (isObjectFunction(fn, args) || fn === 'looseObject') {
-        const objectType =
-          fn === 'looseObject'
-            ? 'looseObject'
-            : getObjectFunctionName(true, strict && fn !== 'openObject');
-        current = renderObject(
-          args as Record<string, ZodValidationSchemaDefinition>,
-          objectType,
-        );
+      if (isAnyObjectEntry(entry)) {
+        const objectType = isFunction(entry, 'looseObject')
+          ? 'looseObject'
+          : getObjectFunctionName(
+              true,
+              strict && !isFunction(entry, 'openObject'),
+            );
+        current = renderObject(entry[1] ?? {}, objectType);
         continue;
       }
 
-      if (fn === 'passthrough' || fn === 'strict') {
+      if (isFunction(entry, 'passthrough') || isFunction(entry, 'strict')) {
         continue;
       }
 
-      if (fn === 'catchall') {
-        const catchallArgs = args as ZodValidationSchemaDefinition;
+      if (isFunction(entry, 'catchall')) {
+        const catchallArgs = entry[1];
         const rendered = renderMiniDefinition(catchallArgs, fieldPath);
         if (Array.isArray(catchallArgs.consts)) {
           appendConsts(catchallArgs.consts);
@@ -893,12 +914,12 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'renameKeys') {
-        current = renameMiniKeys(requireCurrent(fn), args as PropertyRename[]);
+      if (isFunction(entry, 'renameKeys')) {
+        current = renameMiniKeys(requireCurrent(fn), entry[1]);
         continue;
       }
 
-      if (fn === 'refine') {
+      if (isFunction(entry, 'refine')) {
         const value = requireCurrent(fn);
         current = {
           ...value,
@@ -907,8 +928,8 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'array') {
-        const arrayArgs = args as ZodValidationSchemaDefinition;
+      if (isFunction(entry, 'array')) {
+        const arrayArgs = entry[1];
         const rendered = renderMiniDefinition(arrayArgs, fieldPath);
         if (isString(arrayArgs.consts)) {
           appendConsts([arrayArgs.consts]);
@@ -919,8 +940,8 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'tuple') {
-        const tupleItems = (args as ZodValidationSchemaDefinition[])
+      if (isFunction(entry, 'tuple')) {
+        const tupleItems = entry[1]
           .map((x) => {
             const rendered = renderMiniDefinition(x, fieldPath);
             appendConsts(x.consts);
@@ -929,8 +950,8 @@ ${Object.entries(objectArgs)
           .join(',\n');
         const next = definition.functions[index + 1];
         // oxlint-disable-next-line typescript/no-unnecessary-condition
-        if (next?.[0] === 'rest') {
-          const restDefinition = next[1] as ZodValidationSchemaDefinition;
+        if (next && isFunction(next, 'rest')) {
+          const restDefinition = next[1];
           const rest = renderMiniDefinition(restDefinition, fieldPath).expr;
           appendConsts(restDefinition.consts);
           current = {
@@ -947,14 +968,14 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'codec') {
-        current = { expr: args as string, kind: fn };
+      if (isFunction(entry, 'codec')) {
+        current = { expr: entry[1], kind: fn };
         continue;
       }
 
-      if (fn === 'decode') {
-        const transform = renderDecode(args as DecodeArgs, isPart);
-        const { check } = args as DecodeArgs;
+      if (isFunction(entry, 'decode')) {
+        const transform = renderDecode(entry[1], isPart);
+        const { check } = entry[1];
         const pipe = zodMiniCall(
           'pipe',
           `${requireCurrent(fn).expr}, ${zodMiniCall('transform', transform)}`,
@@ -968,7 +989,7 @@ ${Object.entries(objectArgs)
 
       const combinedArgs = buildCombinedArgs(fn, args, fieldPath);
 
-      if (fn === 'transform') {
+      if (isFunction(entry, 'transform')) {
         const value = requireCurrent(fn);
         current = {
           expr: zodMiniCall(
@@ -980,7 +1001,7 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'int' && shouldCoerce('number')) {
+      if (isFunction(entry, 'int') && shouldCoerce('number')) {
         const numberArgs = buildCombinedArgs('number', undefined, fieldPath);
         current = {
           expr: zodMiniCall(
@@ -992,10 +1013,14 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'optional' || fn === 'nullable' || fn === 'nullish') {
+      if (
+        isFunction(entry, 'optional') ||
+        isFunction(entry, 'nullable') ||
+        isFunction(entry, 'nullish')
+      ) {
         const value = requireCurrent(fn);
         const exact = exactOptional && isZodV4;
-        if (exact && fn === 'nullish') {
+        if (exact && isFunction(entry, 'nullish')) {
           current = {
             expr: zodMiniCall(
               'exactOptional',
@@ -1005,16 +1030,17 @@ ${Object.entries(objectArgs)
           };
           continue;
         }
-        const miniFn = exact && fn === 'optional' ? 'exactOptional' : fn;
+        const miniFn =
+          exact && isFunction(entry, 'optional') ? 'exactOptional' : fn;
         current = { expr: zodMiniCall(miniFn, value.expr), kind: value.kind };
         continue;
       }
 
-      if (fn === 'default' || fn === 'prefault') {
+      if (isFunction(entry, 'default') || isFunction(entry, 'prefault')) {
         const value = requireCurrent(fn);
         current = {
           expr: zodMiniCall(
-            fn === 'default' ? '_default' : fn,
+            isFunction(entry, 'default') ? '_default' : fn,
             `${value.expr}, ${combinedArgs}`,
           ),
           kind: value.kind,
@@ -1025,9 +1051,9 @@ ${Object.entries(objectArgs)
       // Mini has no `.meta()` method, so registry metadata rides in as a
       // check. The argument goes through the same builder as the classic path,
       // so both variants emit the same keys in the same order.
-      if (fn === 'meta') {
+      if (isFunction(entry, 'meta')) {
         const value = requireCurrent(fn);
-        const metaArgs = buildMetaArgs(args as ZodMetaArgs);
+        const metaArgs = buildMetaArgs(entry[1]);
         if (metaArgs) {
           current = {
             expr: `${value.expr}.check(${zodMiniCall(fn, metaArgs)})`,
@@ -1037,7 +1063,7 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'describe') {
+      if (isFunction(entry, 'describe')) {
         const value = requireCurrent(fn);
         current = {
           expr: `${value.expr}.check(${zodMiniCall(fn, combinedArgs)})`,
@@ -1047,25 +1073,24 @@ ${Object.entries(objectArgs)
       }
 
       if (
-        fn === 'min' ||
-        fn === 'max' ||
-        fn === 'gt' ||
-        fn === 'lt' ||
-        fn === 'multipleOf' ||
-        fn === 'regex' ||
-        fn === 'length'
+        isFunction(entry, 'min') ||
+        isFunction(entry, 'max') ||
+        isFunction(entry, 'gt') ||
+        isFunction(entry, 'lt') ||
+        isFunction(entry, 'multipleOf') ||
+        isFunction(entry, 'regex') ||
+        isFunction(entry, 'length')
       ) {
         const value = requireCurrent(fn);
-        const checkName =
-          fn === 'min'
+        const checkName = isFunction(entry, 'min')
+          ? value.kind === 'number'
+            ? 'gte'
+            : 'minLength'
+          : isFunction(entry, 'max')
             ? value.kind === 'number'
-              ? 'gte'
-              : 'minLength'
-            : fn === 'max'
-              ? value.kind === 'number'
-                ? 'lte'
-                : 'maxLength'
-              : fn;
+              ? 'lte'
+              : 'maxLength'
+            : fn;
         current = {
           expr: `${value.expr}.check(${zodMiniCall(checkName, combinedArgs)})`,
           kind: value.kind,
@@ -1083,12 +1108,13 @@ ${Object.entries(objectArgs)
 
       current = {
         expr: zodMiniCall(fn, combinedArgs),
-        kind:
-          fn === 'int'
-            ? 'number'
-            : fn === 'enum' || fn === 'literal' || fn === 'stringFormat'
-              ? 'string'
-              : fn.split('.')[0],
+        kind: isFunction(entry, 'int')
+          ? 'number'
+          : isFunction(entry, 'enum') ||
+              isFunction(entry, 'literal') ||
+              isFunction(entry, 'stringFormat')
+            ? 'string'
+            : fn.split('.')[0],
       };
     }
 
@@ -1153,7 +1179,7 @@ ${Object.entries(mergedProperties)
     const value = parsePropertyChain(schema.functions, [...fieldPath, key]);
     appendConsts(schema.consts);
     let fieldZod = `${value.startsWith('.') ? 'zod' : ''}${value}`;
-    if (coerceArrays && schema.functions.some(([fn]) => fn === 'array')) {
+    if (coerceArrays && hasAnyFunction(schema, ['array'])) {
       fieldZod = `zod.preprocess((value) => value === undefined || Array.isArray(value) ? value : [value], ${fieldZod})`;
     }
     if (schema.decodeJson) {
@@ -1180,7 +1206,9 @@ ${Object.entries(mergedProperties)
     }
     const splitParts = parts.map((part) => {
       const { before, after } = splitFunctionsAtNullable(part.functions);
-      const renameIdx = before.findIndex(([fn]) => fn === 'renameKeys');
+      const renameIdx = before.findIndex((entry) =>
+        isFunction(entry, 'renameKeys'),
+      );
       return {
         beforeRename: renameIdx === -1 ? before : before.slice(0, renameIdx),
         afterRename: renameIdx === -1 ? [] : before.slice(renameIdx + 1),
@@ -1244,11 +1272,9 @@ ${Object.entries(mergedProperties)
     member: ZodValidationSchemaDefinition,
     fieldPath: readonly string[],
   ): string => {
-    if (member.functions[0]?.[0] === 'allOf') {
-      const merged = mergeAllOfObjectsClassic(
-        member.functions[0][1] as ZodValidationSchemaDefinition[],
-        fieldPath,
-      );
+    const allOfArgs = getBaseArgs(member, 'allOf');
+    if (allOfArgs) {
+      const merged = mergeAllOfObjectsClassic(allOfArgs, fieldPath);
       if (merged !== null) {
         let result = appendZodRefinements(
           merged,
@@ -1280,16 +1306,19 @@ ${Object.entries(mergedProperties)
       return renderZod3UnparsedDefault(args as string);
     }
 
-    if (fn === 'componentBrand') {
-      return renderZodBrand(args as string, isZodV4);
+    if (isFunction(property, 'componentBrand')) {
+      return renderZodBrand(property[1], isZodV4);
     }
 
-    if (fn === 'namedRef') {
-      return renderNamedRef(args as NamedRefArgs);
+    if (isFunction(property, 'namedRef')) {
+      return renderNamedRef(property[1]);
     }
 
-    if (fn === 'enumObject' || fn === 'numberEnumObject') {
-      const enumObjectImplementation = args as string;
+    if (
+      isFunction(property, 'enumObject') ||
+      isFunction(property, 'numberEnumObject')
+    ) {
+      const enumObjectImplementation = property[1];
       return isZodV4
         ? `.enum(${enumObjectImplementation})`
         : `.nativeEnum(${enumObjectImplementation} as const)`;
@@ -1298,35 +1327,35 @@ ${Object.entries(mergedProperties)
     // `.meta({ id?, title?, description?, deprecated? })`, registry metadata
     // for zod v4. `id` names a top-level component schema; a `oneOf` const
     // branch has no name and carries only member metadata.
-    if (fn === 'meta') {
-      const metaArgs = buildMetaArgs(args as ZodMetaArgs);
+    if (isFunction(property, 'meta')) {
+      const metaArgs = buildMetaArgs(property[1]);
       return metaArgs ? `.meta(${metaArgs})` : '';
     }
 
-    if (fn === 'refine') {
+    if (isFunction(property, 'refine')) {
       // Refinements need the complete schema expression for contextual typing.
       // They are handled by parsePropertyChain, never as detached suffixes.
       throw new TypeError('Cannot render refinement without its schema');
     }
 
     // formatType codec: emit bare reference instead of zod.xxx() chain
-    if (fn === 'codec') {
-      return args as string;
+    if (isFunction(property, 'codec')) {
+      return property[1];
     }
 
     // File | string for text contentMediaType/encoding (user can pass string, runtime wraps in Blob)
-    if (fn === 'fileOrString') {
-      return `zod.instanceof(${args as string}).or(zod.string())`;
+    if (isFunction(property, 'fileOrString')) {
+      return `zod.instanceof(${property[1]}).or(zod.string())`;
     }
 
-    if (fn === 'allOf') {
-      const allOfArgs = args as ZodValidationSchemaDefinition[];
+    if (isFunction(property, 'allOf')) {
+      const allOfArgs = property[1];
       const flatParts = flattenAllOf(allOfArgs);
       const hasOpenPart = flatParts.some(
         (part) =>
           isAbsorbedOpenPart(part) ||
-          part.functions[0]?.[0] === 'looseObject' ||
-          part.functions.some(([name]) => name === 'passthrough'),
+          hasBaseFunction(part, 'looseObject') ||
+          hasAnyFunction(part, ['passthrough']),
       );
       const renameMerge =
         hasRenamedKeys(flatParts) &&
@@ -1413,8 +1442,8 @@ ${Object.entries(mergedProperties)
       return acc;
     }
     const discriminator = decodeDiscriminatorSeparator(fn);
-    if (discriminator || fn === 'oneOf' || fn === 'anyOf') {
-      const unionArgs = args as ZodValidationSchemaDefinition[];
+    if (isUnionEntry(property)) {
+      const unionArgs = property[1];
       // Can't use zod.union() with a single item
       if (unionArgs.length === 1) {
         appendConsts(unionArgs[0].consts);
@@ -1444,11 +1473,11 @@ ${Object.entries(mergedProperties)
         },
       );
 
-      return `.${unionFn(fn, unionArgs, fieldPath)}([${union.join(',')}])`;
+      return `.${unionFn(property[0], unionArgs, fieldPath)}([${union.join(',')}])`;
     }
 
-    if (fn === 'additionalProperties') {
-      const additionalPropertiesArgs = args as ZodValidationSchemaDefinition;
+    if (isFunction(property, 'additionalProperties')) {
+      const additionalPropertiesArgs = property[1];
       let keyWithZod = 'zod.string()';
       if (additionalPropertiesArgs.propertyNames) {
         const key = parsePropertyChain(
@@ -1471,8 +1500,8 @@ ${Object.entries(mergedProperties)
       return `zod.record(${keyWithZod}, ${valueWithZod})`;
     }
 
-    if (fn === 'catchall') {
-      const catchallArgs = args as ZodValidationSchemaDefinition;
+    if (isFunction(property, 'catchall')) {
+      const catchallArgs = property[1];
       const value = parsePropertyChain(catchallArgs.functions, fieldPath);
       if (Array.isArray(catchallArgs.consts)) {
         appendConsts(catchallArgs.consts);
@@ -1480,14 +1509,16 @@ ${Object.entries(mergedProperties)
       return `.catchall(${value.startsWith('.') ? 'zod' : ''}${value})`;
     }
 
-    if (isObjectFunction(fn, args) || fn === 'looseObject') {
-      const objectArgs = args as Record<string, ZodValidationSchemaDefinition>;
-      const objectType =
-        fn === 'looseObject'
-          ? isZodV4
-            ? 'looseObject'
-            : 'object'
-          : getObjectFunctionName(isZodV4, strict && fn !== 'openObject');
+    if (isAnyObjectEntry(property)) {
+      const objectArgs = property[1] ?? {};
+      const objectType = isFunction(property, 'looseObject')
+        ? isZodV4
+          ? 'looseObject'
+          : 'object'
+        : getObjectFunctionName(
+            isZodV4,
+            strict && !isFunction(property, 'openObject'),
+          );
 
       const parsedObject = `zod.${objectType}({
 ${Object.entries(objectArgs)
@@ -1504,7 +1535,7 @@ ${Object.entries(objectArgs)
     const coerceArrays =
       Array.isArray(coerceTypes) &&
       coerceTypes.includes('array' as ZodCoerceType);
-    if (coerceArrays && schema.functions.some(([fn]) => fn === 'array')) {
+    if (coerceArrays && hasAnyFunction(schema, ['array'])) {
       fieldZod = `zod.preprocess((value) => value === undefined || Array.isArray(value) ? value : [value], ${fieldZod})`;
     }
     if (schema.decodeJson) {
@@ -1519,28 +1550,28 @@ ${Object.entries(objectArgs)
   .join(',\n')}
 })`;
 
-      if (fn === 'looseObject' && !isZodV4) {
+      if (isFunction(property, 'looseObject') && !isZodV4) {
         return `${parsedObject}.passthrough()`;
       }
 
       return parsedObject;
     }
 
-    if (fn === 'decode') {
-      const { check } = args as DecodeArgs;
-      return `.transform(${renderDecode(args as DecodeArgs, isPart)})${check ? `.refine(${check})` : ''}`;
+    if (isFunction(property, 'decode')) {
+      const { check } = property[1];
+      return `.transform(${renderDecode(property[1], isPart)})${check ? `.refine(${check})` : ''}`;
     }
 
-    if (fn === 'passthrough') {
+    if (isFunction(property, 'passthrough')) {
       return '.passthrough()';
     }
 
-    if (fn === 'renameKeys') {
-      return `.transform(${renderRenameTransform(args as PropertyRename[])})`;
+    if (isFunction(property, 'renameKeys')) {
+      return `.transform(${renderRenameTransform(property[1])})`;
     }
 
-    if (fn === 'array') {
-      const arrayArgs = args as ZodValidationSchemaDefinition;
+    if (isFunction(property, 'array')) {
+      const arrayArgs = property[1];
       const value = parsePropertyChain(arrayArgs.functions, fieldPath);
       if (isString(arrayArgs.consts)) {
         appendConsts([arrayArgs.consts]);
@@ -1550,12 +1581,12 @@ ${Object.entries(objectArgs)
       return `.array(${value.startsWith('.') ? 'zod' : ''}${value})`;
     }
 
-    if (fn === 'strict' && !isZodV4) {
+    if (isFunction(property, 'strict') && !isZodV4) {
       return '.strict()';
     }
 
-    if (fn === 'tuple') {
-      return `zod.tuple([${(args as ZodValidationSchemaDefinition[])
+    if (isFunction(property, 'tuple')) {
+      return `zod.tuple([${property[1]
         .map((x) => {
           const value = parsePropertyChain(x.functions, fieldPath);
           // Tuple-item consts (e.g. min/max on prefixItems, #3983) must be
@@ -1568,8 +1599,8 @@ ${Object.entries(objectArgs)
         })
         .join(',\n')}])`;
     }
-    if (fn === 'rest') {
-      const restArgs = args as ZodValidationSchemaDefinition;
+    if (isFunction(property, 'rest')) {
+      const restArgs = property[1];
       const restValue = parsePropertyChain(restArgs.functions, fieldPath);
       if (Array.isArray(restArgs.consts)) {
         appendConsts(restArgs.consts);
@@ -1593,7 +1624,7 @@ ${Object.entries(objectArgs)
       combinedArgs = formattedArgs;
     }
 
-    if (fn === 'int') {
+    if (isFunction(property, 'int')) {
       const numberArgs = buildCombinedArgs('number', undefined, fieldPath);
       if (shouldCoerce('number')) {
         return `.coerce.number(${numberArgs}).int(${combinedArgs})`;
@@ -1612,10 +1643,10 @@ ${Object.entries(objectArgs)
     // for `exactOptionalPropertyTypes` consumers. Zod v3 has no such method, so
     // the flag no-ops there and a plain `.optional()` is emitted. A nullish
     // property becomes `{ x?: T | null }`.
-    if (exactOptional && isZodV4 && fn === 'optional') {
+    if (exactOptional && isZodV4 && isFunction(property, 'optional')) {
       return '.exactOptional()';
     }
-    if (exactOptional && isZodV4 && fn === 'nullish') {
+    if (exactOptional && isZodV4 && isFunction(property, 'nullish')) {
       return '.nullable().exactOptional()';
     }
 
@@ -1635,7 +1666,7 @@ ${Object.entries(objectArgs)
   ): string => {
     let expression = '';
     for (const property of functions) {
-      if (property[0] === 'refine') {
+      if (isFunction(property, 'refine')) {
         expression = renderZodRefine(
           property[1],
           variant,

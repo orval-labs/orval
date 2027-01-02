@@ -277,6 +277,20 @@ export const isUnionEntry = (
   entry: readonly [string, unknown],
 ): entry is ZodFunctionEntry<ZodUnionFunctionName> => isUnionFunction(entry[0]);
 
+/**
+ * Narrows an entry to an object. Unlike `isObjectFunction`, it counts a loose
+ * object without properties.
+ */
+export const isAnyObjectEntry = (
+  entry: readonly [string, unknown],
+): entry is ZodFunctionEntry<
+  'looseObject' | 'object' | 'openObject' | 'strictObject'
+> =>
+  isFunction(entry, 'object') ||
+  isFunction(entry, 'strictObject') ||
+  isFunction(entry, 'openObject') ||
+  isFunction(entry, 'looseObject');
+
 /** The members of a definition whose base function is a union, else none. */
 export const getUnionMembers = ({
   functions,
@@ -295,12 +309,7 @@ export const getUnionMembers = ({
 export const getObjectProperties = (
   entry: readonly [string, unknown],
 ): Record<string, ZodValidationSchemaDefinition> | undefined =>
-  isFunction(entry, 'object') ||
-  isFunction(entry, 'strictObject') ||
-  isFunction(entry, 'openObject') ||
-  isFunction(entry, 'looseObject')
-    ? entry[1]
-    : undefined;
+  isAnyObjectEntry(entry) ? entry[1] : undefined;
 
 export const isObjectFunction = (fn: string, args: unknown): boolean =>
   fn === 'object' ||
