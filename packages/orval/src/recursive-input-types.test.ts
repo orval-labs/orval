@@ -198,6 +198,30 @@ export const wrong: Holder = { node: { name: 1 } };`,
                 prefixItems: [{ type: 'string' }, { type: 'number' }],
                 default: ['a', 1],
               },
+              // Zod 4 does not fill in the defaults of a union member.
+              ...(options.zod.version === 3 && {
+                config: {
+                  default: {},
+                  allOf: [
+                    {
+                      anyOf: [
+                        {
+                          type: 'object',
+                          required: ['mode'],
+                          properties: {
+                            mode: { type: 'string', enum: ['a'], default: 'a' },
+                          },
+                        },
+                        {
+                          type: 'object',
+                          required: ['n'],
+                          properties: { n: { type: 'number' } },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              }),
               child: { allOf: [ref('Tree')], default: { name: 'a' } },
             },
           },

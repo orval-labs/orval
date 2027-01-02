@@ -981,6 +981,40 @@ describe.each([
         },
       ],
       [
+        'nested defaults of a union in `allOf`',
+        {
+          Tree: object({
+            config: {
+              allOf: [
+                {
+                  anyOf: [
+                    object(
+                      { kind: { type: 'string', enum: ['a'], default: 'a' } },
+                      { required: ['kind'] },
+                    ),
+                    object({ n: { type: 'number' } }, { required: ['n'] }),
+                  ],
+                },
+              ],
+            },
+            child: { ...ref('Tree'), default: { config: {} } },
+          }),
+        },
+        { child: { config: { kind: 'a' } } },
+      ],
+      [
+        'a recursive union in `allOf`',
+        {
+          Tree: object({
+            child: {
+              allOf: [{ anyOf: [ref('Tree'), { type: 'null' }] }],
+              default: {},
+            },
+          }),
+        },
+        { child: {} },
+      ],
+      [
         'additional properties',
         {
           Tree: object({
@@ -1018,12 +1052,14 @@ describe.each([
           Tree: object({ child: { anyOf: members, default: value } }),
         }) as unknown as typeof schemas;
 
-      const ends = components([sized, ref('Tree')], {});
-      for (const schema of await load('Tree', true, ends)) {
-        // Zod 4 does not parse this default, as it takes an output value.
-        expect(schema.safeParse({}).data).toEqual({
-          child: options.version === 3 ? { size: 1 } : {},
-        });
+      for (const first of [sized, { ...sized, required: ['size'] }]) {
+        const ends = components([first, ref('Tree')], {});
+        for (const schema of await load('Tree', true, ends)) {
+          // Zod 4 does not parse this default, as it takes an output value.
+          expect(schema.safeParse({}).data).toEqual({
+            child: options.version === 3 ? { size: 1 } : {},
+          });
+        }
       }
       if (options.version === 4) {
         // It does parse one with a key to rename.

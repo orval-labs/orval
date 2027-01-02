@@ -1373,12 +1373,14 @@ const isBinarySchema = (schema: OpenApiNonBooleanSchemaObject): boolean =>
     !schema.contentEncoding);
 
 // Whether a default can belong to a union member, going by its type and, for an
-// object, by the member's required keys and enum properties.
+// object, by the member's required keys and enum properties. With `fillsDefaults`
+// a required key can also come from the default of its property.
 const canBeUnionMember = (
   value: unknown,
   member: OpenApiNonBooleanSchemaObject | undefined,
   name: string,
   context: ContextSpec,
+  fillsDefaults = false,
 ): boolean => {
   const valueType = Array.isArray(value) ? 'array' : typeof value;
   if (!member || ![member.type].flat().some((type) => type === valueType)) {
@@ -1387,7 +1389,13 @@ const canBeUnionMember = (
   if (!isObject(value)) return true;
   const { properties, required } = getObjectLevel(member, name, context);
   return (
-    required.every((key) => Object.hasOwn(value, key)) &&
+    required.every(
+      (key) =>
+        Object.hasOwn(value, key) ||
+        (fillsDefaults &&
+          resolveDefaultSchema(properties[key], context)?.default !==
+            undefined),
+    ) &&
     Object.entries(properties).every(([key, property]) => {
       const schema = resolveDefaultSchema(property, context);
       const allowed =
@@ -1542,7 +1550,14 @@ const surelyAccepts = (
   return (
     [type].flat().includes('object') &&
     acceptsEnumValues(others, [value]) &&
-    (required as string[]).every((key) => Object.hasOwn(value, key)) &&
+    (required as string[]).every(
+      (key) =>
+        Object.hasOwn(value, key) ||
+        resolveDefaultSchema(
+          (properties as Record<string, unknown>)[key],
+          context,
+        )?.default !== undefined,
+    ) &&
     Object.keys(value).every((key) => Object.hasOwn(properties, key)) &&
     Object.entries(properties as Record<string, unknown>).every(
       ([key, property]) => {
@@ -1581,6 +1596,34 @@ const canParseAllMembers = (
       return !!(resolved?.oneOf ?? resolved?.anyOf);
     }));
 
+/** The unions that parse the value of a node: its own and those in its `allOf`. */
+const collectUnions = (node: unknown, context: ContextSpec) => {
+  const unions: {
+    schema: OpenApiNonBooleanSchemaObject;
+    members: ReturnType<typeof collectUnionMembers>;
+  }[] = [];
+  const seen = new Set<unknown>();
+  // A stack, as a long `allOf` chain is too deep for recursion.
+  const pending = [node];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!isObject(current)) continue;
+    const key = getSchemaNodeKey(current);
+    const schema = resolveDefaultSchema(current, context);
+    if (!schema || seen.has(key)) continue;
+    seen.add(key);
+    const members = schema.oneOf ?? schema.anyOf;
+    if (members) {
+      unions.push({
+        schema,
+        members: collectUnionMembers(members, context, new Set([key])),
+      });
+    }
+    pending.push(...(schema.allOf ?? []).toReversed());
+  }
+  return unions;
+};
+
 /**
  * Whether parsing the default of a schema applies that same default again, so
  * that a parse of it never ends. That is the case for a property that refers to
@@ -1611,19 +1654,12 @@ const isEndlessDefault = (
   const reachesStart = (value: unknown, node: unknown): boolean => {
     const own = resolveDefaultSchema(node, context);
     if (!own) return false;
-    const members = collectUnionMembers(
-      own.oneOf ?? own.anyOf ?? [],
-      context,
-      new Set<unknown>(isObject(node) ? [getSchemaNodeKey(node)] : []),
-    );
-    for (const { raw, resolved } of members) {
-      if (!canBeUnionMember(value, resolved, name, context)) continue;
-      if (reachesStart(value, raw)) return true;
-      if (
-        !canParseAllMembers(own, context, isZodV4) &&
-        surelyAccepts(value, resolved, context)
-      ) {
-        break;
+    for (const { schema: union, members } of collectUnions(node, context)) {
+      const stopsEarly = !canParseAllMembers(union, context, isZodV4);
+      for (const { raw, resolved } of members) {
+        if (!canBeUnionMember(value, resolved, name, context, true)) continue;
+        if (reachesStart(value, raw)) return true;
+        if (stopsEarly && surelyAccepts(value, resolved, context)) break;
       }
     }
     if (Array.isArray(value)) {
@@ -1856,7 +1892,7 @@ const hasEncodedValue = (
 
 /**
  * Adds the defaults that a parse of a default would fill in, without those that
- * never end. Returns `undefined` if that leaves out a required property.
+ * never end. Returns `undefined` if that can leave out a required property.
  */
 const fillNestedDefaults = (
   value: unknown,
@@ -1871,16 +1907,27 @@ const fillNestedDefaults = (
   if (!own || (!isObject(value) && !Array.isArray(value))) return value;
 
   // A union fills in the defaults of the member that accepts the value.
-  const members = collectUnionMembers(
-    own.oneOf ?? own.anyOf ?? [],
-    context,
-    new Set<unknown>(isObject(node) ? [getSchemaNodeKey(node)] : []),
-  ).filter(({ resolved }) => canBeUnionMember(value, resolved, name, context));
-  const isCertain =
-    members.length === 1 ||
-    surelyAccepts(value, members.at(0)?.resolved, context);
-  const memberValue = isCertain ? fill(value, members[0].raw) : value;
-  if (memberValue === undefined) return undefined;
+  let memberValue: unknown = value;
+  for (const { members } of collectUnions(node, context)) {
+    const fitting = members.filter(({ resolved }) =>
+      canBeUnionMember(value, resolved, name, context, true),
+    );
+    if (
+      fitting.length === 1 ||
+      surelyAccepts(value, fitting.at(0)?.resolved, context)
+    ) {
+      memberValue = fill(memberValue, fitting[0].raw);
+    } else if (
+      fitting.length > 0 &&
+      !fitting.some(({ resolved }) =>
+        canBeUnionMember(value, resolved, name, context),
+      )
+    ) {
+      // Each member needs a default, and it is not known which one applies.
+      return undefined;
+    }
+    if (memberValue === undefined) return undefined;
+  }
 
   if (Array.isArray(memberValue)) {
     const layer = findArrayLayer(node, context);
@@ -1933,8 +1980,8 @@ const fillNestedDefaults = (
 /**
  * The value to set for a default that never ends, see `isEndlessDefault`. Is
  * `undefined` for other defaults, and for one that cannot be set without
- * parsing it: the schema has to decode a value in it, or requires a property
- * of which the default never ends.
+ * parsing it: the schema has to decode a value in it, or `fillNestedDefaults`
+ * cannot complete it.
  */
 const getUnparsedDefault = (
   schema: OpenApiSchemaObject & { default?: unknown },
