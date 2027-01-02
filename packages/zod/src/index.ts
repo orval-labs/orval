@@ -1780,17 +1780,99 @@ const hasEncodedValue = (
     true,
   ).isChanged;
 
-// Whether a default has to be set as it is, as parsing it never ends. A value
-// that the schema has to decode first cannot be set without parsing it.
-const skipsDefaultParsing = (
+/**
+ * Adds the defaults that a parse of a default would fill in, without those that
+ * never end. Returns `undefined` if that leaves out a required property.
+ */
+const fillNestedDefaults = (
+  value: unknown,
+  node: unknown,
+  name: string,
+  context: ContextSpec,
+  isZodV4: boolean,
+): unknown => {
+  const fill = (entry: unknown, entryNode: unknown) =>
+    fillNestedDefaults(entry, entryNode, name, context, isZodV4);
+  const own = resolveDefaultSchema(node, context);
+  if (!own || (!isObject(value) && !Array.isArray(value))) return value;
+
+  // A union fills in the defaults of the member that accepts the value.
+  const members = collectUnionMembers(
+    own.oneOf ?? own.anyOf ?? [],
+    context,
+    new Set<unknown>(isObject(node) ? [getSchemaNodeKey(node)] : []),
+  ).filter(({ resolved }) => canBeUnionMember(value, resolved, name, context));
+  const isCertain =
+    members.length === 1 ||
+    surelyAccepts(value, members.at(0)?.resolved, context);
+  const memberValue = isCertain ? fill(value, members[0].raw) : value;
+  if (memberValue === undefined) return undefined;
+
+  if (Array.isArray(memberValue)) {
+    const layer = findArrayLayer(node, context);
+    const prefixItems = (layer?.prefixItems ?? []) as unknown[];
+    const items = memberValue.map((item, index) =>
+      fill(item, prefixItems[index] ?? layer?.items),
+    );
+    return items.includes(undefined) ? undefined : items;
+  }
+
+  const filled: Record<string, unknown> = {
+    ...(memberValue as Record<string, unknown>),
+  };
+  const { properties, required } = getObjectLevel(own, name, context);
+  const removedFlag = getCircularDirectionalFlag(context);
+  for (const [key, property] of Object.entries(properties)) {
+    const resolved = resolveDefaultSchema(property, context);
+    if (Object.hasOwn(filled, key)) {
+      filled[key] = fill(filled[key], property);
+      if (filled[key] === undefined) return undefined;
+      continue;
+    }
+    if (
+      !resolved ||
+      !hasEmittedZod3Default(resolved, context) ||
+      (removedFlag && hasDirectionalFlag(resolved, removedFlag))
+    ) {
+      continue;
+    }
+    const schema = property as OpenApiSchemaObject;
+    const canSet =
+      !isEndlessDefault(schema, name, context, isZodV4) &&
+      !hasEncodedValue(resolved.default, schema, name, context) &&
+      !findCustomFormatType(schema, context);
+    const added = canSet ? fill(resolved.default, property) : undefined;
+    if (added !== undefined) {
+      filled[key] = added;
+    } else if (required.includes(key)) {
+      return undefined;
+    }
+  }
+  for (const [key, entry] of Object.entries(filled)) {
+    if (Object.hasOwn(properties, key)) continue;
+    filled[key] = fill(entry, own.additionalProperties);
+    if (filled[key] === undefined) return undefined;
+  }
+  return filled;
+};
+
+/**
+ * The value to set for a default that never ends, see `isEndlessDefault`. Is
+ * `undefined` for other defaults, and for one that cannot be set without
+ * parsing it: the schema has to decode a value in it, or requires a property
+ * of which the default never ends.
+ */
+const getUnparsedDefault = (
   schema: OpenApiSchemaObject & { default?: unknown },
   name: string,
   context: ContextSpec,
   isZodV4: boolean,
-): boolean =>
+): unknown =>
   isEndlessDefault(schema, name, context, isZodV4) &&
   !hasEncodedValue(schema.default, schema, name, context) &&
-  !(isFilledDefault(schema.default) && findCustomFormatType(schema, context));
+  !(isFilledDefault(schema.default) && findCustomFormatType(schema, context))
+    ? fillNestedDefaults(schema.default, schema, name, context, isZodV4)
+    : undefined;
 
 // A schema that renders to a single `zod.object({...})` — i.e. not a union,
 // not an intersection (`allOf`), and shaped like an object.
@@ -2457,12 +2539,19 @@ export const generateZodValidationSchemaDefinition = (
         );
       // Zod 4 defaults take output values; wire values must pass through
       // transforms and acquire the reusable component's output brand.
-      const skipsParsing = skipsDefaultParsing(
+      const unparsedDefault = getUnparsedDefault(
         siblingSchema,
         name,
         context,
         isZodV4,
       );
+      const skipsParsing = unparsedDefault !== undefined;
+      if (skipsParsing) {
+        siblingSchema = {
+          ...(siblingSchema as OpenApiNonBooleanSchemaObject),
+          default: unparsedDefault,
+        };
+      }
       const defaultFn =
         isZodV4 &&
         !skipsParsing &&
@@ -3454,8 +3543,11 @@ export const generateZodValidationSchemaDefinition = (
   // would skip the key renaming or the formats' conversion and not
   // type-check; `.prefault()` feeds the value through them as input
   // instead. Zod v3 `.default()` already behaves that way.
-  const skipsParsing =
-    hasDefault && skipsDefaultParsing(schema, name, context, isZodV4);
+  const unparsedDefault = hasDefault
+    ? getUnparsedDefault(schema, name, context, isZodV4)
+    : undefined;
+  const skipsParsing = unparsedDefault !== undefined;
+  if (skipsParsing) schema = { ...schema, default: unparsedDefault };
   const isWireDefault =
     hasDefault &&
     !skipsParsing &&

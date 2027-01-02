@@ -1227,7 +1227,9 @@ const spec = {
       },
       EndlessDefault: {
         type: 'object',
+        required: ['kind'],
         properties: {
+          kind: { type: 'string', enum: ['a', 'b'], default: 'a' },
           name: { type: 'string' },
           child: { allOf: [ref('EndlessDefault')], default: {} },
           list: {

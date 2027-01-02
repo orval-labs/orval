@@ -954,6 +954,29 @@ describe.each([
         { other: {} },
       ],
       [
+        'nested defaults that end',
+        {
+          Tree: object(
+            {
+              name: { type: 'string', default: 'a' },
+              config: object(
+                { size: { type: 'number', default: 1 } },
+                { default: {} },
+              ),
+              list: { type: 'array', items: ref('Tree'), default: [] },
+              child: { ...ref('Tree'), default: {} },
+            },
+            { required: ['name'] },
+          ),
+        },
+        {
+          name: 'a',
+          config: { size: 1 },
+          list: [],
+          child: { name: 'a', config: { size: 1 }, list: [] },
+        },
+      ],
+      [
         'additional properties',
         {
           Tree: object({
@@ -1067,6 +1090,43 @@ describe.each([
         }
       },
     );
+
+    it('leaves a readOnly default out of the body', async () => {
+      const components = {
+        Tree: object({
+          id: { type: 'string', readOnly: true, default: 'x' },
+          name: { type: 'string', default: 'a' },
+          child: { ...ref('Tree'), default: {} },
+        }),
+      } as unknown as typeof schemas;
+
+      const [body, response] = await load('Tree', true, components);
+      expect(body.safeParse({}).data).toEqual({
+        name: 'a',
+        child: { name: 'a' },
+      });
+      expect(response.safeParse({}).data).toEqual({
+        id: 'x',
+        name: 'a',
+        child: { id: 'x', name: 'a' },
+      });
+    });
+
+    it('still parses a default that requires itself', async () => {
+      const components = {
+        Tree: object(
+          { child: { ...ref('Tree'), default: {} } },
+          { required: ['child'] },
+        ),
+      } as unknown as typeof schemas;
+
+      // No finite value has the required key at every level.
+      const { request } = await generate('Tree', options, true, components);
+      expect(request).toContain(
+        options.version === 3 ? '.default({' : 'prefault(',
+      );
+      expect(request).not.toContain('.transform(');
+    });
 
     it('sets a new value on each parse', async () => {
       if (options.version !== 3) return;

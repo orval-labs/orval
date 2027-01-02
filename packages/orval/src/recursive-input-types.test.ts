@@ -189,8 +189,15 @@ export const wrong: Holder = { node: { name: 1 } };`,
           Anything: { description: 'y' },
           Tree: {
             type: 'object',
+            required: ['kind', 'pair'],
             properties: {
               name: { type: 'string' },
+              kind: { type: 'string', enum: ['a', 'b'], default: 'a' },
+              pair: {
+                type: 'array',
+                prefixItems: [{ type: 'string' }, { type: 'number' }],
+                default: ['a', 1],
+              },
               child: { allOf: [ref('Tree')], default: { name: 'a' } },
             },
           },
