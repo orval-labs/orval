@@ -5,7 +5,6 @@
  */
 import {
   type ContextSpec,
-  type DecodeStep,
   FormDataArrayHandling,
   getGlobalTypeNames,
   isEffectivelyArraySchema,
@@ -21,35 +20,21 @@ import {
   unwrapNullableSchema,
 } from '@orval/core';
 
-import type { ZodValidationSchemaDefinition } from '.';
 import {
   type CircularRef,
   getCircularRef,
   resolveCircularRef,
 } from './circular-refs';
-
-/** The arguments of a `decode` function, which gives a string the type `type`. */
-export interface DecodeArgs {
-  type: string;
-  /** Converts the string. Without it the value stays a string. */
-  transform?: string;
-  /** Checks the converted value. */
-  check?: string;
-}
-
-/** The arguments of a `namedRef` function. */
-export interface NamedRefArgs {
-  name: string;
-  sourceRef: string;
-  circularRef?: CircularRef;
-  /** Keys that a circular ref has to have on top of its own. */
-  required?: string[];
-  /** Whether the schema around the ref requires keys that it leaves optional. */
-  lacksRequired?: boolean;
-  /** Set for a circular ref in the input of an MCP tool. */
-  input?: JsonInputContext;
-  step?: DecodeStep;
-}
+import {
+  copyEntry,
+  type DecodeArgs,
+  decodeDiscriminatorSeparator,
+  isFunction,
+  type ZodFunctionEntry,
+  type ZodFunctionName,
+  type ZodUnionFunctionName,
+  type ZodValidationSchemaDefinition,
+} from './ir';
 
 /** Checks for a `Blob`, which a JSON input holds as base64. */
 export const getBlobFunctions = (
@@ -102,10 +87,11 @@ export const getBigIntFunctions = (
   multipleOf: number | undefined,
 ): ZodValidationSchemaDefinition['functions'] => {
   // `integer` only checks the limits of a number, so check the result too.
-  const checks = integer.flatMap(([fn, limit]) => {
+  const checks = integer.flatMap((entry) => {
+    const [fn, limit] = entry;
     const operator = LIMIT_OPERATORS.get(fn);
     if (operator) return [`value ${operator} ${String(limit)}`];
-    if (fn !== 'multipleOf') return [];
+    if (!isFunction(entry, 'multipleOf')) return [];
     if (multipleOf === undefined || Number.isInteger(multipleOf)) {
       return [`value % BigInt(${String(limit)}) === BigInt(0)`];
     }
@@ -263,79 +249,120 @@ export const getComponentInput = (
     : { ...input, explodedRefs: unique([...above, ref]) };
 };
 
-// A discriminated union has the property after the name of its keyword.
-export const isUnionFunction = (fn: string): boolean =>
-  fn.startsWith('oneOf') || fn.startsWith('anyOf');
+/** Narrows an entry to a union: `anyOf` or `oneOf`, discriminated or not. */
+export const isUnionEntry = (
+  entry: readonly [string, unknown],
+): entry is ZodFunctionEntry<ZodUnionFunctionName> => {
+  const keyword = decodeDiscriminatorSeparator(entry[0])?.base ?? entry[0];
+  return keyword === 'anyOf' || keyword === 'oneOf';
+};
+
+/**
+ * Narrows an entry to an object. Unlike `isObjectFunction`, it counts a loose
+ * object without properties.
+ */
+export const isAnyObjectEntry = (
+  entry: readonly [string, unknown],
+): entry is ZodFunctionEntry<
+  'looseObject' | 'object' | 'openObject' | 'strictObject'
+> =>
+  isFunction(entry, 'object') ||
+  isFunction(entry, 'strictObject') ||
+  isFunction(entry, 'openObject') ||
+  isFunction(entry, 'looseObject');
+
+/** The members of a definition whose base function is a union, else none. */
+export const getUnionMembers = ({
+  functions,
+}: Pick<
+  ZodValidationSchemaDefinition,
+  'functions'
+>): ZodValidationSchemaDefinition[] => {
+  const base = functions.at(0);
+  return base && isUnionEntry(base) ? base[1] : [];
+};
+
+/**
+ * The properties of an object entry. Undefined for any other entry, and for an
+ * object that is pushed without properties.
+ */
+export const getObjectProperties = (
+  entry: readonly [string, unknown],
+): Record<string, ZodValidationSchemaDefinition> | undefined =>
+  isAnyObjectEntry(entry) ? entry[1] : undefined;
 
 export const isObjectFunction = (fn: string, args: unknown): boolean =>
-  fn === 'object' ||
-  fn === 'strictObject' ||
-  fn === 'openObject' ||
-  (fn === 'looseObject' && isObject(args) && Object.keys(args).length > 0);
+  fn === ('object' satisfies ZodFunctionName) ||
+  fn === ('strictObject' satisfies ZodFunctionName) ||
+  fn === ('openObject' satisfies ZodFunctionName) ||
+  (fn === ('looseObject' satisfies ZodFunctionName) &&
+    isObject(args) &&
+    Object.keys(args).length > 0);
 
-const SINGLE_CHILD_FUNCTIONS = new Set([
-  'array',
-  'rest',
-  'catchall',
-  'additionalProperties',
-]);
+/** Narrows an entry to a function that holds one definition. */
+const isSingleChildEntry = (
+  entry: readonly [string, unknown],
+): entry is ZodFunctionEntry<
+  'additionalProperties' | 'array' | 'catchall' | 'rest'
+> =>
+  isFunction(entry, 'array') ||
+  isFunction(entry, 'rest') ||
+  isFunction(entry, 'catchall') ||
+  isFunction(entry, 'additionalProperties');
 
 /** Applies `map` to each definition that a function holds. */
 export const mapDefinitions = (
-  [fn, args]: [string, unknown],
+  entry: [string, unknown],
   map: (definition: ZodValidationSchemaDefinition) => unknown,
 ): [string, unknown] => {
-  if (fn === 'allOf' || fn === 'tuple' || isUnionFunction(fn)) {
-    const items = args as ZodValidationSchemaDefinition[];
-    return [fn, items.map((item) => map(item))];
+  const [fn, args] = entry;
+  if (
+    isFunction(entry, 'allOf') ||
+    isFunction(entry, 'tuple') ||
+    isUnionEntry(entry)
+  ) {
+    return copyEntry(entry, [fn, entry[1].map((item) => map(item))]);
   }
-  if (isObjectFunction(fn, args) || fn === 'looseObject') {
-    const properties = Object.entries(
-      (args ?? {}) as Record<string, ZodValidationSchemaDefinition>,
-    );
-    return [
+  if (isAnyObjectEntry(entry)) {
+    const properties = Object.entries(entry[1] ?? {});
+    return copyEntry(entry, [
       fn,
       Object.fromEntries(properties.map(([key, value]) => [key, map(value)])),
-    ];
+    ]);
   }
-  if (SINGLE_CHILD_FUNCTIONS.has(fn)) {
-    const child = map(args as ZodValidationSchemaDefinition);
-    if (
-      fn === 'additionalProperties' &&
-      (args as ZodValidationSchemaDefinition).propertyNames
-    ) {
-      return [
+  if (isSingleChildEntry(entry)) {
+    const child = map(entry[1]);
+    if (isFunction(entry, 'additionalProperties') && entry[1].propertyNames) {
+      return copyEntry(entry, [
         fn,
         {
           ...(child as ZodValidationSchemaDefinition),
-          propertyNames: map(
-            (args as ZodValidationSchemaDefinition)
-              .propertyNames as ZodValidationSchemaDefinition,
-          ),
+          propertyNames: map(entry[1].propertyNames),
         },
-      ];
+      ]);
     }
-    return [fn, child];
+    return copyEntry(entry, [fn, child]);
   }
-  return [fn, args];
+  return copyEntry(entry, [fn, args]);
 };
 
 /** The definitions that a function holds. */
-export const childDefinitions = ([fn, args]: [
-  string,
-  unknown,
-]): ZodValidationSchemaDefinition[] => {
-  if (fn === 'allOf' || fn === 'tuple' || isUnionFunction(fn)) {
-    return args as ZodValidationSchemaDefinition[];
+export const childDefinitions = (
+  entry: [string, unknown],
+): ZodValidationSchemaDefinition[] => {
+  if (
+    isFunction(entry, 'allOf') ||
+    isFunction(entry, 'tuple') ||
+    isUnionEntry(entry)
+  ) {
+    return entry[1];
   }
-  if (isObjectFunction(fn, args)) {
-    return Object.values(
-      (args ?? {}) as Record<string, ZodValidationSchemaDefinition>,
-    );
+  if (isAnyObjectEntry(entry)) {
+    return Object.values(entry[1] ?? {});
   }
-  if (SINGLE_CHILD_FUNCTIONS.has(fn)) {
-    const child = args as ZodValidationSchemaDefinition;
-    return fn === 'additionalProperties' && child.propertyNames
+  if (isSingleChildEntry(entry)) {
+    const child = entry[1];
+    return isFunction(entry, 'additionalProperties') && child.propertyNames
       ? [child, child.propertyNames]
       : [child];
   }
@@ -357,11 +384,11 @@ export type GetCircularDefinition = NonNullable<
 >['getDefinition'];
 
 const getDecodingComponent = (
-  [fn, args]: [string, unknown],
+  entry: [string, unknown],
   getDefinition: GetCircularDefinition,
 ): ZodValidationSchemaDefinition | undefined => {
-  if (fn !== 'namedRef') return undefined;
-  const { circularRef, input, step } = args as NamedRefArgs;
+  if (!isFunction(entry, 'namedRef')) return undefined;
+  const { circularRef, input, step } = entry[1];
   return circularRef && getDefinition?.(circularRef, input, step);
 };
 
@@ -374,8 +401,8 @@ export const decodesInput = (
   seen = new Set<ZodValidationSchemaDefinition>(),
 ): boolean =>
   someEntry(definition, (entry) => {
-    if (entry[0] === 'decode') {
-      return includeCasts || !!(entry[1] as DecodeArgs).transform;
+    if (isFunction(entry, 'decode')) {
+      return includeCasts || !!entry[1].transform;
     }
     const component = getDecodingComponent(entry, getDefinition);
     if (!component || seen.has(component)) return false;
