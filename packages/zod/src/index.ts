@@ -8290,7 +8290,10 @@ const strictCircularDereferenceOptions = withCircularRefs(
  * instead of throwing when the ref cannot be found (e.g. external refs
  * not yet bundled). Logs a verbose warning on failure to aid debugging.
  */
-const tryResolveRefSchema = ($ref: string, context: ContextSpec) =>
+const tryResolveRefSchema = (
+  $ref: string,
+  context: ContextSpec,
+): OpenApiSchemaObject | undefined =>
   coreTryResolveRefSchema($ref, context, logResolveError);
 
 const CHAINABLE_SIBLINGS = new Set(['default', 'description']);
