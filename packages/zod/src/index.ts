@@ -1736,6 +1736,11 @@ const canBeBigInt = (
   );
 };
 
+/** A date string in a default that `fillNestedDefaults` decoded. */
+class DecodedDate {
+  constructor(readonly text: string) {}
+}
+
 /**
  * Writes a default with its date strings as `Date`s, which is what `zod.date()`
  * takes, and with `renamesKeys` its keys as the model names them. A default
@@ -1762,6 +1767,10 @@ const formatModelDefault = (
   let hasTuple = false;
 
   const format = (value: unknown, node: unknown): string => {
+    if (value instanceof DecodedDate) {
+      changes += 1;
+      return `new Date(${JSON.stringify(value.text)})`;
+    }
     const container = resolveDefaultSchema(node, context);
     // A union only says how to read the value when a single member fits it.
     const rawMembers = container?.oneOf ?? container?.anyOf;
@@ -1825,10 +1834,24 @@ const formatModelDefault = (
     }
     if (isObject(value)) {
       // The properties beside a union apply along with those of the member.
-      const properties = {
+      const properties: Record<string, unknown> = {
         ...(container && getObjectLevel(container, name, context).properties),
-        ...(schema && getObjectLevel(schema, name, context).properties),
       };
+      for (const { members } of collectUnions(node, context)) {
+        const fitting = members.filter(({ resolved }) =>
+          canBeUnionMember(value, resolved, name, context),
+        );
+        const member = fitting.length === 1 ? fitting[0].resolved : undefined;
+        if (!member) continue;
+        Object.assign(
+          properties,
+          getObjectLevel(member, name, context).properties,
+        );
+      }
+      Object.assign(
+        properties,
+        schema && getObjectLevel(schema, name, context).properties,
+      );
       const renames = [schema, container].map((level) =>
         renamesKeys && level ? getModelRenames(level, context) : undefined,
       );
@@ -1890,34 +1913,21 @@ const hasEncodedValue = (
     true,
   ).changes > 0;
 
-// Whether a default can be written as the value that a parse of it returns. That
-// works for a date string, but not for other values that the schema decodes.
-const canWriteDecoded = (
-  defaultValue: unknown,
-  defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
+// Whether the schema decodes a value in a default, other than a date.
+const decodesDefault = (
+  value: unknown,
+  node: unknown,
   name: string,
   context: ContextSpec,
-): boolean => {
-  const isEmpty =
-    (isObject(defaultValue) || Array.isArray(defaultValue)) &&
-    !isFilledDefault(defaultValue);
-  if (!isEmpty && findCustomFormatType(defaultSchema, context)) return false;
-  if (!context.jsonInput) return true;
-  const countChanges = (countsEncoded: boolean) =>
-    formatModelDefault(
-      defaultValue,
-      defaultSchema,
-      name,
-      { ...context, jsonInput: undefined },
-      false,
-      false,
-      countsEncoded,
-    ).changes;
-  return countChanges(true) === countChanges(false);
-};
+): boolean =>
+  isObject(node) &&
+  (!!findCustomFormatType(node, context) ||
+    hasEncodedValue(value, node, name, context));
 
 /** Combines values filled in from the same one, as an intersection does. */
 const mergeFilled = (left: unknown, right: unknown): unknown => {
+  if (right instanceof DecodedDate) return right;
+  if (left instanceof DecodedDate) return left;
   if (Array.isArray(left) && Array.isArray(right)) {
     return left.map((item, index) => mergeFilled(item, right[index] ?? item));
   }
@@ -1930,8 +1940,10 @@ const mergeFilled = (left: unknown, right: unknown): unknown => {
 };
 
 /**
- * Adds the defaults that a parse of a default would fill in, without those that
- * never end. Returns `undefined` if that can leave out a required property.
+ * The value that a parse of a default would return: with its dates decoded and
+ * nested defaults filled in, without those that never end. Returns `undefined`
+ * if that can leave out a required property, or a value has to be decoded that
+ * cannot be written.
  */
 const fillNestedDefaults = (
   value: unknown,
@@ -1943,12 +1955,35 @@ const fillNestedDefaults = (
   const fill = (entry: unknown, entryNode: unknown) =>
     fillNestedDefaults(entry, entryNode, name, context, isZodV4);
   const own = resolveDefaultSchema(node, context);
-  if (!own || (!isObject(value) && !Array.isArray(value))) return value;
+  if (!own) return value;
+  const unions = collectUnions(node, context);
+
+  if (!isObject(value) && !Array.isArray(value)) {
+    for (const { members } of unions) {
+      const fitting = members.filter(({ resolved }) =>
+        canBeUnionMember(value, resolved, name, context),
+      );
+      if (fitting.length === 1) return fill(value, fitting[0].raw);
+    }
+    if (findCustomFormatType(node as OpenApiSchemaObject, context)) {
+      return undefined;
+    }
+    if (isString(value) && isDateSchema(own, context)) {
+      // An MCP tool input keeps a constant as its literal.
+      const isLiteral =
+        !!context.jsonInput &&
+        [own, ...(own.allOf ?? [])].some(
+          (layer) => resolveDefaultSchema(layer, context)?.const !== undefined,
+        );
+      return isLiteral ? value : new DecodedDate(value);
+    }
+    return decodesDefault(value, node, name, context) ? undefined : value;
+  }
 
   // Each part of the schema fills in the value itself, not what another part made
   // of it. A union does so with the member that accepts the value.
   let memberValue: unknown = value;
-  for (const { members } of collectUnions(node, context)) {
+  for (const { members } of unions) {
     const fitting = members.filter(({ resolved }) =>
       canBeUnionMember(value, resolved, name, context, true),
     );
@@ -1961,11 +1996,14 @@ const fillNestedDefaults = (
       memberValue = mergeFilled(memberValue, filled);
     } else if (
       fitting.length > 0 &&
-      !fitting.some(({ resolved }) =>
+      (!fitting.some(({ resolved }) =>
         canBeUnionMember(value, resolved, name, context),
-      )
+      ) ||
+        (isFilledDefault(value) &&
+          fitting.some(({ raw }) => decodesDefault(value, raw, name, context))))
     ) {
-      // Each member needs a default, and it is not known which one applies.
+      // It is not known which member applies, and each one needs a default or
+      // one of them decodes a value.
       return undefined;
     }
   }
@@ -2001,11 +2039,14 @@ const fillNestedDefaults = (
     ) {
       continue;
     }
-    const schema = property as OpenApiSchemaObject;
-    const canSet =
-      !isEndlessDefault(schema, name, context, isZodV4) &&
-      canWriteDecoded(resolved.default, schema, name, context);
-    const added = canSet ? fill(resolved.default, property) : undefined;
+    const added = isEndlessDefault(
+      property as OpenApiSchemaObject,
+      name,
+      context,
+      isZodV4,
+    )
+      ? undefined
+      : fill(resolved.default, property);
     if (added !== undefined) {
       filled[key] = added;
     } else if (
@@ -2030,8 +2071,7 @@ const getUnparsedDefault = (
   context: ContextSpec,
   isZodV4: boolean,
 ): unknown =>
-  isEndlessDefault(schema, name, context, isZodV4) &&
-  canWriteDecoded(schema.default, schema, name, context)
+  isEndlessDefault(schema, name, context, isZodV4)
     ? fillNestedDefaults(schema.default, schema, name, context, isZodV4)
     : undefined;
 
@@ -2739,7 +2779,7 @@ export const generateZodValidationSchemaDefinition = (
         siblingSchema.default,
         siblingSchema,
         name,
-        skipsParsing ? { ...context, jsonInput: undefined } : context,
+        context,
         skipsParsing || (isZodV4 && defaultFn === 'default'),
         isOpen,
       );
@@ -3734,7 +3774,7 @@ export const generateZodValidationSchemaDefinition = (
         schema.default,
         schema,
         name,
-        skipsParsing ? { ...context, jsonInput: undefined } : context,
+        context,
         !isWireDefault,
         isOpen,
       );

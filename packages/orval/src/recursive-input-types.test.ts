@@ -246,6 +246,36 @@ export const wrong: Holder = { node: { alias: 2, inline: { value: 3 } }, tree: {
     },
   );
 
+  it.each([
+    ['Zod 4', { zod: { version: 4 as const } }],
+    ['Zod 3', { zod: { version: 3 as const } }],
+    ['Zod Mini', { zod: { version: 4 as const, variant: 'mini' as const } }],
+  ])('sets a date of a union in a recursive default in %s', async (_, zod) => {
+    const date = {
+      type: 'string',
+      format: 'date-time',
+      default: '2024-01-02T00:00:00Z',
+    };
+    const dated = { type: 'object', properties: { at: date } };
+    const { source, errors } = await check(
+      {
+        Tree: {
+          type: 'object',
+          properties: {
+            wrapped: { allOf: [{ anyOf: [dated] }] },
+            child: { ...ref('Tree'), default: { wrapped: {} } },
+          },
+        },
+        Holder: { type: 'object', properties: { tree: ref('Tree') } },
+      },
+      'export const holder: Holder = { tree: {} };',
+      { ...zod, override: { useDates: true } },
+    );
+
+    expect(errors).toEqual([]);
+    expect(source).toContain('"wrapped": { "at": new Date(');
+  });
+
   it('imports the input types of schemas in other files', async () => {
     const { source, errors } = await check(
       {

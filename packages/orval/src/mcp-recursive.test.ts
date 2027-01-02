@@ -1503,7 +1503,23 @@ export const NodeSchema = models;
                 properties: {
                   at: { ...date, default: day },
                   until: date,
-                  child: { ...ref('Tree'), default: { until: day } },
+                  fixed: { ...date, const: day, default: day },
+                  config: {
+                    allOf: [
+                      {
+                        anyOf: [
+                          {
+                            type: 'object',
+                            properties: { at: { ...date, default: day } },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  child: {
+                    ...ref('Tree'),
+                    default: { until: day, config: {} },
+                  },
                 },
               },
             },
@@ -1518,7 +1534,11 @@ export const NodeSchema = models;
         ).href
       )) as { SaveTreeBody: { parse: (data: unknown) => unknown } };
       const at = new Date(day);
-      expect(SaveTreeBody.parse({})).toEqual({ at, child: { at, until: at } });
+      expect(SaveTreeBody.parse({})).toEqual({
+        at,
+        fixed: day,
+        child: { at, until: at, fixed: day, config: { at } },
+      });
     },
   );
 
