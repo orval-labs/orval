@@ -3,7 +3,6 @@
 
 import {
   assertSafeNumericConstraint,
-  callFormatTypeFunction,
   camel,
   COMPONENT_SCHEMAS_PREFIX,
   type ContextSpec,
@@ -27,11 +26,9 @@ import {
   isBigIntModel,
   isBoolean,
   isBrandablePrimitiveSchema,
-  isDateFormatType,
   isDynamicReference,
   isNumber,
   isObject,
-  isOctetStreamContentType,
   isString,
   jsStringLiteralEscape,
   type OpenApiNonBooleanSchemaObject,
@@ -62,9 +59,6 @@ import { getCircularRef } from './circular-refs';
 import {
   getLooseObjectFunctionName,
   getObjectFunctionName,
-  getZodDateFormat,
-  getZodDateTimeFormat,
-  getZodTimeFormat,
   supportsZodXor,
 } from './compatible-v4';
 import {
@@ -111,7 +105,6 @@ import {
 } from './ir';
 import {
   getBigIntFunctions,
-  getBlobFunctions,
   getComponentInput,
   getPropertyContext,
   isUnionEntry,
@@ -119,6 +112,7 @@ import {
 import { logger } from './logger';
 import { generateArrayCase } from './schema-definition/array';
 import type { CaseInput } from './schema-definition/state';
+import { generateStringCase } from './schema-definition/string';
 import { generateTupleCase } from './schema-definition/tuple';
 import {
   buildRegExpLiteral,
@@ -145,7 +139,6 @@ import {
   resolveZodType,
   shouldInlineForStrictSiblings,
   withOwnBounds,
-  ZOD_V4_HOSTNAME_REGEXP,
 } from './schema-helpers';
 import {
   areExclusive,
@@ -1724,173 +1717,11 @@ export const generateZodValidationSchemaDefinition = (
           break;
         }
 
-        const formatType = getCustomFormatType(schema, context.output.override);
-        if (formatType?.zod?.codec) {
-          if (!isZodV4) {
-            throw getFormatTypeError(
-              schema.format,
-              formatType,
-              '`zod.codec` needs Zod 4',
-            );
-          }
-          // Replace entire schema with codec reference. Break (not return) so
-          // the function's normal optional/nullable/default logic still runs.
-          functions.push(['codec', formatType.zod.codec]);
-          break;
-        }
-        if (formatType) {
-          formatTypeTransform =
-            formatType.zod?.transform ??
-            (formatType.decode &&
-              `(value) => ${callFormatTypeFunction(formatType.decode, 'value')}`);
-          if (!formatTypeTransform) {
-            throw getFormatTypeError(
-              schema.format,
-              formatType,
-              'Zod schemas need `zod.codec`, `zod.transform` or `decode`',
-            );
-          }
-        }
-
-        if (isDateFormatType(schema.format, context.output.override)) {
-          if (!context.jsonInput) {
-            functions.push(['date', undefined]);
-            break;
-          }
-          // The model types a constant as its literal.
-          decodesDate = schema.const === undefined;
-        }
-
-        // url-encoded bodies serialize via URLSearchParams (strings only), so
-        // binary fields stay `string` rather than becoming `File` (#3664). A
-        // mapped binary format is a wire string its conversion decodes.
-        if (!urlEncoded && schema.format === 'binary' && !formatTypeTransform) {
-          functions.push(...getBlobFunctions(context));
-          isEncodedBlob = !!context.jsonInput;
-          break;
-        }
-
-        // The @scalar/openapi-parser upgrader converts format: binary to
-        // contentMediaType: application/octet-stream when upgrading
-        // Swagger 2.0 / OAS 3.0 → OAS 3.1. Treat it the same as
-        // format: binary so $ref-based model types generate Blob validation.
-        if (
-          !urlEncoded &&
-          isOctetStreamContentType(schema.contentMediaType) &&
-          !schema.contentEncoding
-        ) {
-          functions.push(...getBlobFunctions(context));
-          isEncodedBlob = !!context.jsonInput;
-          break;
-        }
-
-        if ('const' in schema) {
-          functions.push(['literal', JSON.stringify(String(schema.const))]);
-          isConstLiteral = true;
-          break;
-        }
-
-        if (isZodV4) {
-          if (!predefinedZodFormats.has(schema.format ?? '')) {
-            if (schema.pattern && schema.format) {
-              const regexp = buildRegExpLiteral(schema.pattern);
-              consts.push(
-                `export const ${name}RegExp${constsCounterValue} = ${regexp};\n`,
-              );
-              functions.push([
-                'stringFormat',
-                [
-                  `'${jsStringLiteralEscape(schema.format)}'`,
-                  `${name}RegExp${constsCounterValue}`,
-                ],
-              ]);
-            } else {
-              functions.push([type as string, undefined]);
-            }
-            break;
-          }
-        } else {
-          functions.push([type as string, undefined]);
-        }
-
-        if (schema.format === 'date') {
-          const formatAPI = getZodDateFormat(isZodV4);
-
-          functions.push([formatAPI, undefined]);
-          break;
-        }
-
-        // Zod's time validator rejects offsets, so it matches OpenAPI
-        // `time-local` exactly; `time` keeps the same mapping for
-        // backwards compatibility.
-        if (schema.format === 'time' || schema.format === 'time-local') {
-          const options = context.output.override.zod.timeOptions;
-          const formatAPI = getZodTimeFormat(isZodV4);
-
-          functions.push([formatAPI, JSON.stringify(options)]);
-          break;
-        }
-
-        if (
-          schema.format === 'date-time' ||
-          schema.format === 'date-time-local'
-        ) {
-          const options =
-            schema.format === 'date-time-local'
-              ? { local: true }
-              : context.output.override.zod.dateTimeOptions;
-          const formatAPI = getZodDateTimeFormat(isZodV4);
-
-          functions.push([formatAPI, JSON.stringify(options)]);
-          break;
-        }
-
-        if (schema.format === 'email') {
-          functions.push(['email', undefined]);
-          break;
-        }
-
-        if (schema.format === 'uri') {
-          functions.push(['url', undefined]);
-          break;
-        }
-
-        if (schema.format === 'hostname') {
-          if (isZodV4) {
-            functions.push(['hostname', undefined]);
-          } else {
-            // Zod 3 has no hostname validator, and `.url()` needs a scheme, so
-            // it rejects every hostname. Check the pattern Zod 4's `.hostname()`
-            // checks against, inline so it adds no constant that could clash
-            // with another one. A `pattern` of the schema still applies below.
-            functions.push(['regex', ZOD_V4_HOSTNAME_REGEXP]);
-          }
-          break;
-        }
-
-        if (schema.format === 'uuid') {
-          functions.push(['uuid', undefined]);
-          break;
-        }
-
-        if (schema.format === 'ipv4' || schema.format === 'ipv6') {
-          // A fixed value is stricter than the format check. Zod 3 already
-          // emitted the literal above, and a literal has no `.ip()` method.
-          if ('const' in schema) {
-            if (isZodV4) {
-              functions.push(['literal', JSON.stringify(String(schema.const))]);
-            }
-            break;
-          }
-          if (isZodV4) {
-            functions.push([schema.format, undefined]);
-          } else {
-            const version = schema.format === 'ipv4' ? 'v4' : 'v6';
-            functions.push(['ip', `{ version: '${version}' }`]);
-          }
-          break;
-        }
-
+        const result = generateStringCase(caseInput, functions, consts);
+        decodesDate = result.decodesDate ?? decodesDate;
+        isEncodedBlob = result.isEncodedBlob ?? isEncodedBlob;
+        isConstLiteral = result.isConstLiteral ?? isConstLiteral;
+        formatTypeTransform = result.formatTypeTransform ?? formatTypeTransform;
         break;
       }
       case 'never': {
