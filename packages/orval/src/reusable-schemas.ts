@@ -378,8 +378,11 @@ export const rewriteReusableSchemas = (
   // A schema can also refer to a recursive one that has it inlined. The type of
   // the recursive one still names it, so its type is circular as well. `sccs`
   // has the dependencies first, so one pass is enough.
+  // An alias is not on the cycle of its canonical schema, so it has no cycle.
   const refCycles = new Map(
-    entries.map(({ name, refCycle }) => [canonicalName(name), refCycle]),
+    entries.flatMap(({ name, refCycle }) =>
+      refCycle ? [[canonicalName(name), refCycle] as const] : [],
+    ),
   );
   for (const [name] of sccs) {
     const refCycle = refCycles.get(name);

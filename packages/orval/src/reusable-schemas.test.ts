@@ -440,6 +440,28 @@ describe('rewriteReusableSchemas', () => {
     expect(flags).toEqual({ Tree: true, Leaf: true, Loop: false });
   });
 
+  it('keeps the cycle of a schema that has an alias', () => {
+    const entry = (name: string, usedRefs: string[], refCycle?: string[]) => ({
+      name,
+      ref: `#/components/schemas/${name}`,
+      consts: '',
+      zod: '',
+      usedRefs: new Set(usedRefs),
+      variant: 'classic' as const,
+      refCycle,
+    });
+    const cycle = ['Tree', 'LeafDTO'];
+    const flags = rewriteReusableSchemas(
+      [
+        entry('Tree', ['Tree'], cycle),
+        entry('LeafDTO', ['Tree'], cycle),
+        entry('LeafDto', ['Tree']),
+      ],
+      new Map([['LeafDto', 'LeafDTO']]),
+    ).map(({ name, isRecursive }) => [name, isRecursive]);
+    expect(Object.fromEntries(flags)).toMatchObject({ LeafDTO: true });
+  });
+
   it('inlines a schema once if its own allOf requires more of it', () => {
     const ref = '#/components/schemas/Node';
     const context = createTestContextSpec({
