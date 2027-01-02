@@ -280,6 +280,17 @@ export const events = () => watchPets({ retryDelay: 1 });
     ).resolves.toBeUndefined();
   });
 
+  it.each(['axios', 'angular', 'ky'] as const)(
+    'rejects a custom client with the %s transport',
+    async (httpClient) => {
+      await expect(
+        generate({}, {}, { client: (clients) => clients.fetch, httpClient }),
+      ).rejects.toThrow(
+        `\`override.fetch.clientFetch\` is not supported by a custom \`client\` with \`httpClient: '${httpClient}'\``,
+      );
+    },
+  );
+
   describe('with a tag named like a generated file', () => {
     const tagged = (tag: string) => {
       const input = structuredClone(spec);

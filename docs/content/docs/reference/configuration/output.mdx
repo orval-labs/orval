@@ -4465,7 +4465,7 @@ The shared runtime is an output-level setting. `runtimeImplementationStyle`,
 **Type:** `String | Object`
 **Default:** the global `fetch`
 
-The `fetch` implementation the shared runtime sends every request with, event streams included. The runtime still decodes and validates the responses. Requires [`runtimeImplementationStyle: 'shared'`](#runtimeimplementationstyle), and either `client: 'fetch'` or a query client, `swr` or `pinia-colada` with `httpClient: 'fetch'`. `angular-query` is not supported.
+The `fetch` implementation the shared runtime sends every request with, event streams included. The runtime still decodes and validates the responses. Requires [`runtimeImplementationStyle: 'shared'`](#runtimeimplementationstyle), and either `client: 'fetch'` or a query client, `swr`, `pinia-colada` or a custom client function with `httpClient: 'fetch'`. `angular-query` is not supported.
 
 ```ts title="orval.config.ts"
 export default defineConfig({

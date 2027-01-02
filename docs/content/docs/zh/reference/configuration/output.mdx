@@ -3168,7 +3168,7 @@ getGetPetQueryKey({ petId: '1' });
 **类型：** `String | Object`
 **默认值：** 全局 `fetch`
 
-shared runtime 发送所有请求（包括事件流）时使用的 `fetch` 实现。响应的解码和校验仍由 runtime 完成。需要 `runtimeImplementationStyle: 'shared'`，并使用 `client: 'fetch'`，或将查询客户端、`swr`、`pinia-colada` 与 `httpClient: 'fetch'` 搭配使用。不支持 `angular-query`。
+shared runtime 发送所有请求（包括事件流）时使用的 `fetch` 实现。响应的解码和校验仍由 runtime 完成。需要 `runtimeImplementationStyle: 'shared'`，并使用 `client: 'fetch'`，或将查询客户端、`swr`、`pinia-colada`、自定义客户端函数与 `httpClient: 'fetch'` 搭配使用。不支持 `angular-query`。
 
 ```ts title="orval.config.ts"
 export default defineConfig({

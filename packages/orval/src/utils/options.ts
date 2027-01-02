@@ -962,16 +962,20 @@ function validateClientFetch({
       ),
     );
   }
-  // A custom client can delegate to the fetch client.
-  if (
-    isString(client) &&
-    client !== OutputClient.FETCH &&
-    !(FETCH_HTTP_CLIENTS.has(client) && httpClient === OutputHttpClient.FETCH)
-  ) {
+  // A custom client can delegate to the fetch client, which then uses the
+  // shared runtime only with `httpClient: 'fetch'`.
+  const canUseSharedRuntime =
+    client === OutputClient.FETCH ||
+    (httpClient === OutputHttpClient.FETCH &&
+      (!isString(client) || FETCH_HTTP_CLIENTS.has(client)));
+  if (!canUseSharedRuntime) {
+    const clientLabel = isString(client)
+      ? `\`client: '${client}'\``
+      : 'a custom `client`';
     throw new Error(
       styleText(
         'red',
-        `\`override.fetch.clientFetch\` is not supported by \`client: '${client}'\` with \`httpClient: '${httpClient}'\`, which does not use the shared runtime. Use \`client: 'fetch'\`, or \`httpClient: 'fetch'\` with one of: ${[...FETCH_HTTP_CLIENTS].join(', ')}.`,
+        `\`override.fetch.clientFetch\` is not supported by ${clientLabel} with \`httpClient: '${httpClient}'\`, which does not use the shared runtime. Use \`client: 'fetch'\`, or \`httpClient: 'fetch'\` with a custom client or one of: ${[...FETCH_HTTP_CLIENTS].join(', ')}.`,
       ),
     );
   }
