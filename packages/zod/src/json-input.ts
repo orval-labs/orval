@@ -248,10 +248,6 @@ export const getComponentInput = (
     : { ...input, explodedRefs: unique([...above, ref]) };
 };
 
-// A discriminated union has the property after the name of its keyword.
-export const isUnionFunction = (fn: string): boolean =>
-  fn.startsWith('oneOf') || fn.startsWith('anyOf');
-
 /** Narrows an entry to a union: `anyOf` or `oneOf`, discriminated or not. */
 export const isUnionEntry = (
   entry: readonly [string, unknown],

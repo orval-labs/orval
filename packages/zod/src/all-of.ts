@@ -26,7 +26,6 @@ import {
   getUnionMembers,
   isObjectFunction,
   isUnionEntry,
-  isUnionFunction,
   someEntry,
 } from './json-input';
 
@@ -119,8 +118,13 @@ const mayAccept = (
   const literals = literalValuesOf(functions);
   if (literals) return literals.includes(key);
   const type = functions[0]?.[0];
-  return !PLAIN_TYPES.has(type) || fitsType(type, key);
+  return !isPlainType(type) || fitsType(type, key);
 };
+
+const isObjectUnionPart = (part: ZodValidationSchemaDefinition): boolean =>
+  part.functions.length > 0 &&
+  isUnionEntry(part.functions[0]) &&
+  mayBeObject(part);
 
 // Whether the parts can declare each property that the default sets the same
 // way and accept its value, with one member picked from each union.
@@ -146,12 +150,7 @@ const agreeOnDefault = (
       declared.set(key, rendered);
     }
   }
-  const [union, ...otherUnions] = flat.filter(
-    (part) =>
-      part.functions.length > 0 &&
-      isUnionFunction(part.functions[0][0]) &&
-      mayBeObject(part),
-  );
+  const [union, ...otherUnions] = flat.filter(isObjectUnionPart);
   // oxlint-disable-next-line typescript/no-unnecessary-condition
   if (!union) return true;
   return getUnionMembers(union).some((member) =>
@@ -757,12 +756,9 @@ const countDistributedAlternatives = (
 ): number => {
   let total = 1;
   for (const part of flattenAllOf(parts)) {
-    if (
-      part.functions.length > 0 &&
-      isUnionFunction(part.functions[0][0]) &&
-      mayBeObject(part)
-    ) {
-      const members = getUnionMembers(part);
+    const base = part.functions.at(0);
+    if (base && isUnionEntry(base) && mayBeObject(part)) {
+      const members = base[1];
       let branchTotal = 0;
       for (const member of members) {
         branchTotal += countDistributedAlternatives([member], limit);
@@ -779,12 +775,7 @@ export const exceedsDistributionLimit = (
   allOfArgs: ZodValidationSchemaDefinition[],
 ): boolean => {
   const parts = flattenAllOf(allOfArgs);
-  const objectUnions = parts.filter(
-    (part) =>
-      part.functions.length > 0 &&
-      isUnionFunction(part.functions[0][0]) &&
-      mayBeObject(part),
-  );
+  const objectUnions = parts.filter(isObjectUnionPart);
   return (
     objectUnions.length > 1 &&
     countDistributedAlternatives(objectUnions) > MAX_DISTRIBUTED_ALTERNATIVES
@@ -861,12 +852,7 @@ export const distributeOverUnion = (
   const allNullable = allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
   const mergedDefault = mergeAllOfDefaults(allOfArgs);
   const parts = flattenAllOf(allOfArgs);
-  const objectUnions = parts.filter(
-    (part) =>
-      part.functions.length > 0 &&
-      isUnionFunction(part.functions[0][0]) &&
-      mayBeObject(part),
-  );
+  const objectUnions = parts.filter(isObjectUnionPart);
   const union = objectUnions.at(0);
   if (!union) return null;
   const rawRest = parts.filter((part) => part !== union);
@@ -1098,7 +1084,20 @@ const PRESENCE_FUNCTIONS = new Set<string>([
   'nullish',
 ] satisfies ZodFunctionName[]);
 
-const PLAIN_TYPES = new Set(['string', 'number', 'int', 'boolean']);
+type PlainType = Extract<
+  ZodFunctionName,
+  'boolean' | 'int' | 'number' | 'string'
+>;
+
+const PLAIN_TYPES: ReadonlySet<string> = new Set<PlainType>([
+  'string',
+  'number',
+  'int',
+  'boolean',
+]);
+
+const isPlainType = (name: string | undefined): name is PlainType =>
+  name !== undefined && PLAIN_TYPES.has(name);
 
 const QUOTED = /'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"/g;
 
@@ -1155,7 +1154,7 @@ const literalValuesOf = (
 };
 
 // Whether a literal key is a value of a bare zod type.
-const fitsType = (type: string, key: string): boolean => {
+const fitsType = (type: PlainType, key: string): boolean => {
   if (type === 'string') return key.startsWith('s:');
   if (!key.startsWith('v:')) return false;
   const text = key.slice(2);
@@ -1398,10 +1397,11 @@ const isNarrowing = (
   if (!after) return false;
   const allowed = literalValuesOf(before);
   if (allowed) return after.every((value) => allowed.includes(value));
+  const baseType = before[0]?.[0];
   return (
     before.length === 1 &&
-    PLAIN_TYPES.has(before[0][0]) &&
-    after.every((value) => fitsType(before[0][0], value))
+    isPlainType(baseType) &&
+    after.every((value) => fitsType(baseType, value))
   );
 };
 
