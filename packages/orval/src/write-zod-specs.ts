@@ -657,6 +657,7 @@ function renderReusableSchemaEntry(
           variant: zodVariant,
           recursivePin: {
             tsBody: typeBody,
+            needsAssertion: entry.needsAssertion,
             ...(input && inputType
               ? {
                   input: {

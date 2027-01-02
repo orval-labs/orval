@@ -13,6 +13,7 @@ import {
 } from '@orval/core';
 import {
   generateZodValidationSchemaDefinition,
+  loosensRequiredKeys,
   parseZodValidationSchemaDefinition,
 } from '@orval/zod';
 
@@ -80,6 +81,8 @@ export interface ReusableSchemaEntry {
    * {@link rewriteReusableSchemas}; `undefined`/`false` for acyclic schemas.
    */
   isRecursive?: boolean;
+  /** Whether Zod 3 needs a type assertion, see `loosensRequiredKeys`. */
+  needsAssertion?: boolean;
 }
 
 export interface GenerateReusableSchemaSetOptions {
@@ -205,6 +208,10 @@ export const generateReusableSchemaSet = (
       usedRefs: parsed.usedRefs,
       imports: parsed.imports,
       variant: options.variant,
+      ...(!options.isZodV4 &&
+        loosensRequiredKeys(definition, scopedContext) && {
+          needsAssertion: true,
+        }),
     });
 
     for (const usedName of parsed.usedRefs) {

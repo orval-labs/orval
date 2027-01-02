@@ -46,6 +46,8 @@ const spec = {
     '/node': operation('saveNode', ref('Node')),
     '/nodes': operation('saveNodes', { type: 'array', items: ref('Node') }),
     '/mutual': operation('saveMutual', ref('A')),
+    '/untyped': operation('saveUntyped', ref('Untyped')),
+    '/endless-default': operation('saveEndlessDefault', ref('EndlessDefault')),
     '/nullable': operation('saveNullable', ref('Linked')),
     '/empty-defaults': operation('saveEmptyDefaults', ref('EmptyDefaults')),
     '/empty-list': operation('saveEmptyList', ref('EmptyList')),
@@ -1218,6 +1220,25 @@ const spec = {
           },
         },
       },
+      Untyped: {
+        type: 'object',
+        required: ['any'],
+        properties: { any: { description: 'x' }, next: ref('Untyped') },
+      },
+      EndlessDefault: {
+        type: 'object',
+        required: ['kind'],
+        properties: {
+          kind: { type: 'string', enum: ['a', 'b'], default: 'a' },
+          name: { type: 'string' },
+          child: { allOf: [ref('EndlessDefault')], default: {} },
+          list: {
+            type: 'array',
+            items: ref('EndlessDefault'),
+            default: [{ name: 'a' }],
+          },
+        },
+      },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -1428,6 +1449,109 @@ export const NodeSchema = models;
 
     expect(check([`${name}/tool-schemas.zod.ts`], zod)).toEqual([]);
   });
+
+  it.each<[string, OutputOptions['override']]>([
+    ['classic', { zod: { version: 4 } }],
+    ['mini', { zod: { version: 4, variant: 'mini' } }],
+  ])(
+    'compiles a recursive default with a binary string in Zod 4 %s',
+    async (variant, override) => {
+      const name = `binary-default-${variant}`;
+      await generateServer(
+        name,
+        { override, schemas: `./${name}/models` },
+        {
+          ...spec,
+          paths: { '/tree': operation('saveTree', ref('Tree')) },
+          components: {
+            schemas: {
+              Tree: {
+                type: 'object',
+                properties: {
+                  file: { type: 'string', format: 'binary' },
+                  child: { ...ref('Tree'), default: { file: 'AQ==' } },
+                },
+              },
+            },
+          },
+        },
+      );
+
+      expect(check([`${name}/tool-schemas.zod.ts`])).toEqual([]);
+    },
+  );
+
+  it.each<[string, OutputOptions['override']]>([
+    ['classic', { useDates: true, zod: { version: 4 } }],
+    ['mini', { useDates: true, zod: { version: 4, variant: 'mini' } }],
+  ])(
+    'sets the dates of a recursive default in Zod 4 %s',
+    async (variant, override) => {
+      const name = `date-default-${variant}`;
+      const day = '2024-01-02T00:00:00Z';
+      const date = { type: 'string', format: 'date-time' };
+      await generateServer(
+        name,
+        { override, schemas: `./${name}/models` },
+        {
+          ...spec,
+          paths: { '/tree': operation('saveTree', ref('Tree')) },
+          components: {
+            schemas: {
+              Tree: {
+                type: 'object',
+                properties: {
+                  at: { ...date, default: day },
+                  until: date,
+                  fixed: { ...date, const: day, default: day },
+                  never: {
+                    anyOf: [date, { type: 'string', enum: ['never'] }],
+                  },
+                  text: { anyOf: [date, { type: 'string' }] },
+                  config: {
+                    allOf: [
+                      {
+                        anyOf: [
+                          {
+                            type: 'object',
+                            properties: { at: { ...date, default: day } },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  child: {
+                    ...ref('Tree'),
+                    default: { until: day, never: day, text: day, config: {} },
+                  },
+                },
+              },
+            },
+          },
+        },
+      );
+
+      expect(check([`${name}/tool-schemas.zod.ts`])).toEqual([]);
+      const { SaveTreeBody } = (await import(
+        /* @vite-ignore */ pathToFileURL(
+          path.join(root, name, 'tool-schemas.zod.ts'),
+        ).href
+      )) as { SaveTreeBody: { parse: (data: unknown) => unknown } };
+      const at = new Date(day);
+      expect(SaveTreeBody.parse({})).toEqual({
+        at,
+        fixed: day,
+        child: {
+          at,
+          until: at,
+          never: at,
+          text: at,
+          fixed: day,
+          config: { at },
+        },
+      });
+    },
+  );
 
   it('requires the keys of a union beside properties in strict Zod 3 input types', async () => {
     await generateServer('type-assertions-v3-strict', {

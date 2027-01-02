@@ -74,6 +74,7 @@ const generate = (
   components = schemas,
   client?: OutputClient,
   namingConvention = {},
+  packageJson?: object,
 ) => {
   const override = {
     namingConvention,
@@ -92,7 +93,7 @@ const generate = (
       override,
       context: {
         override,
-        ...(client && { output: { client } }),
+        ...((client ?? packageJson) && { output: { client, packageJson } }),
         spec: {
           paths: {
             '/save': {
@@ -749,7 +750,10 @@ describe.each([
       [
         'an object',
         plain,
-        'ConfigDefault = { "next": { "kind": "a" as const, "flag": true as const, "extra": 1 as const, "list": [] }, "extra": 1 as const };',
+        // Parsing it never ends, so Zod 3 sets a new value on each parse.
+        options.version === 3
+          ? '(value = { ...{ "next": { ...{ "kind": "a" as const, "flag": true as const, "extra": 1 as const, "list": [] } }, "extra": 1 as const } }) => value'
+          : 'ConfigDefault = { "next": { "kind": "a" as const, "flag": true as const, "extra": 1 as const, "list": [] }, "extra": 1 as const };',
       ],
       [
         'an object with a tuple',
@@ -887,6 +891,348 @@ describe.each([
         expect(request).not.toContain('ListDefault =');
       },
     );
+  });
+
+  describe('a default that applies itself again', () => {
+    const name = { type: 'string' };
+    const object = (properties: object, others = {}) => ({
+      type: 'object',
+      properties,
+      ...others,
+    });
+
+    it.each<[string, object, unknown]>([
+      [
+        'a ref in `allOf`',
+        { Tree: object({ child: { allOf: [ref('Tree')], default: {} } }) },
+        { child: {} },
+      ],
+      [
+        'a ref',
+        { Tree: object({ child: { ...ref('Tree'), default: {} } }) },
+        { child: {} },
+      ],
+      [
+        'a filled object',
+        {
+          Tree: object({
+            name,
+            child: { allOf: [ref('Tree')], default: { name: 'a' } },
+          }),
+        },
+        { child: { name: 'a' } },
+      ],
+      [
+        'a list',
+        {
+          Tree: object({
+            list: { type: 'array', items: ref('Tree'), default: [{}] },
+          }),
+        },
+        { list: [{}] },
+      ],
+      [
+        'a union',
+        {
+          Tree: object({
+            child: { anyOf: [ref('Tree'), { type: 'null' }], default: {} },
+          }),
+        },
+        { child: {} },
+      ],
+      [
+        'an inline object',
+        {
+          Tree: object({
+            config: object({ next: ref('Tree') }, { default: { next: {} } }),
+          }),
+        },
+        { config: { next: {} } },
+      ],
+      [
+        'another component',
+        {
+          Tree: object({ other: { allOf: [ref('Other')], default: {} } }),
+          Other: object({ tree: { allOf: [ref('Tree')], default: {} } }),
+        },
+        { other: {} },
+      ],
+      [
+        'nested defaults that end',
+        {
+          Tree: object(
+            {
+              name: { type: 'string', default: 'a' },
+              config: object(
+                { size: { type: 'number', default: 1 } },
+                { default: {} },
+              ),
+              list: { type: 'array', items: ref('Tree'), default: [] },
+              child: { ...ref('Tree'), default: {} },
+            },
+            { required: ['name'] },
+          ),
+        },
+        {
+          name: 'a',
+          config: { size: 1 },
+          list: [],
+          child: { name: 'a', config: { size: 1 }, list: [] },
+        },
+      ],
+      [
+        'nested defaults of a union in `allOf`',
+        {
+          Tree: object({
+            config: {
+              allOf: [
+                {
+                  anyOf: [
+                    object(
+                      { kind: { type: 'string', enum: ['a'], default: 'a' } },
+                      { required: ['kind'] },
+                    ),
+                    object({ n: { type: 'number' } }, { required: ['n'] }),
+                  ],
+                },
+              ],
+            },
+            child: { ...ref('Tree'), default: { config: {} } },
+          }),
+        },
+        { child: { config: { kind: 'a' } } },
+      ],
+      ...[false, true].map((isReversed): [string, object, unknown] => {
+        const payload = (...members: object[]) => ({
+          anyOf: [object({ payload: { anyOf: members } })],
+        });
+        const number = (value: number) => ({ type: 'number', default: value });
+        const unions = [
+          payload(object({ kind: { type: 'string', default: 'b' } })),
+          payload(
+            object({ size: number(1) }, { required: ['size'] }),
+            object(
+              { kind: { type: 'string', enum: ['b'] }, other: number(2) },
+              { required: ['kind', 'other'] },
+            ),
+          ),
+        ];
+        return [
+          `two unions in \`allOf\`${isReversed ? ', reversed' : ''}`,
+          {
+            Tree: object({
+              config: { allOf: isReversed ? unions.toReversed() : unions },
+              child: { ...ref('Tree'), default: { config: { payload: {} } } },
+            }),
+          },
+          { child: { config: { payload: { kind: 'b', size: 1 } } } },
+        ];
+      }),
+      [
+        'a recursive union in `allOf`',
+        {
+          Tree: object({
+            child: {
+              allOf: [{ anyOf: [ref('Tree'), { type: 'null' }] }],
+              default: {},
+            },
+          }),
+        },
+        { child: {} },
+      ],
+      [
+        'additional properties',
+        {
+          Tree: object({
+            map: {
+              type: 'object',
+              additionalProperties: ref('Tree'),
+              default: { a: {} },
+            },
+          }),
+        },
+        { map: { a: {} } },
+      ],
+    ])('ends with %s', async (_, components, expected) => {
+      const loaded = await load(
+        'Tree',
+        true,
+        components as unknown as typeof schemas,
+      );
+      for (const schema of loaded) {
+        expect(schema.safeParse({}).data).toEqual(expected);
+        expect(schema.safeParse(expected).data).toMatchObject(
+          expected as object,
+        );
+        expect(
+          schema.safeParse({ child: 1, list: 1, config: 1, other: 1, map: 1 })
+            .success,
+        ).toBe(false);
+      }
+    });
+
+    it('parses the default of a union whose first member ends', async () => {
+      const sized = object({ size: { type: 'number', default: 1 } });
+      const components = (members: object[], value: object) =>
+        ({
+          Tree: object({ child: { anyOf: members, default: value } }),
+        }) as unknown as typeof schemas;
+
+      for (const first of [sized, { ...sized, required: ['size'] }]) {
+        const ends = components([first, ref('Tree')], {});
+        for (const schema of await load('Tree', true, ends)) {
+          // Zod 4 does not parse this default, as it takes an output value.
+          expect(schema.safeParse({}).data).toEqual({
+            child: options.version === 3 ? { size: 1 } : {},
+          });
+        }
+      }
+      if (options.version === 4) {
+        // It does parse one with a key to rename.
+        const renamed = object({ page_size: { type: 'number', default: 1 } });
+        const { request } = await generate(
+          'Tree',
+          options,
+          true,
+          components([renamed, ref('Tree')], {}),
+          undefined,
+          { properties: 'camelCase' },
+        );
+        expect(request).toContain('prefault(');
+      }
+
+      // The first member rejects this default, so the second one parses it.
+      const long = { type: 'string', minLength: 3 };
+      const rejects = components([object({ name: long }), ref('Tree')], {
+        name: 'a',
+      });
+      for (const schema of await load('Tree', true, rejects)) {
+        expect(schema.safeParse({}).data).toEqual({ child: { name: 'a' } });
+      }
+
+      // It rejects the default of its own property.
+      const invalid = object({
+        size: { type: 'number', minimum: 1, default: 0 },
+      });
+      const rejectsOwn = components([invalid, ref('Tree')], {});
+      for (const schema of await load('Tree', true, rejectsOwn)) {
+        expect(schema.safeParse({}).data).toEqual({ child: {} });
+      }
+    });
+
+    it.each(['anyOf', 'oneOf', 'nested'])(
+      'parses the default of a union with `generateXor`, %s',
+      async (keyword) => {
+        const sized = object({ page_size: { type: 'number', default: 1 } });
+        const members = [sized, ref('Tree')];
+        const child =
+          keyword === 'nested'
+            ? { anyOf: [{ oneOf: members }] }
+            : { [keyword]: members };
+        const components = {
+          Tree: object({ child: { ...child, default: {} } }),
+        } as unknown as typeof schemas;
+
+        // Zod 4 parses this default because of the key to rename.
+        const { request } = await generate(
+          'Tree',
+          { ...options, generateXor: true },
+          true,
+          components,
+          undefined,
+          { properties: 'camelCase' },
+          { dependencies: { zod: '4.2.0' } },
+        );
+
+        const parses =
+          options.version === 3
+            ? '.default(saveBodyChildDefault)'
+            : 'prefault(';
+        // `zod.xor` also parses the recursive member, which never ends.
+        if (options.version === 4 && keyword !== 'anyOf') {
+          expect(request).not.toContain(parses);
+        } else {
+          expect(request).toContain(parses);
+        }
+      },
+    );
+
+    it('leaves a readOnly default out of the body', async () => {
+      const components = {
+        Tree: object({
+          id: { type: 'string', readOnly: true, default: 'x' },
+          name: { type: 'string', default: 'a' },
+          child: { ...ref('Tree'), default: {} },
+        }),
+      } as unknown as typeof schemas;
+
+      const [body, response] = await load('Tree', true, components);
+      expect(body.safeParse({}).data).toEqual({
+        name: 'a',
+        child: { name: 'a' },
+      });
+      expect(response.safeParse({}).data).toEqual({
+        id: 'x',
+        name: 'a',
+        child: { id: 'x', name: 'a' },
+      });
+    });
+
+    it('still parses a default that requires itself', async () => {
+      const components = {
+        Tree: object(
+          { child: { ...ref('Tree'), default: {} } },
+          { required: ['child'] },
+        ),
+      } as unknown as typeof schemas;
+
+      // No finite value has the required key at every level.
+      const { request } = await generate('Tree', options, true, components);
+      expect(request).toContain(
+        options.version === 3 ? '.default({' : 'prefault(',
+      );
+      expect(request).not.toContain('.transform(');
+    });
+
+    it('sets a new value on each parse', async () => {
+      if (options.version !== 3) return;
+      const components = {
+        Tree: object({
+          name,
+          child: { allOf: [ref('Tree')], default: { name: 'a' } },
+          list: { type: 'array', items: ref('Tree'), default: [{}] },
+        }),
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Tree', true, components)) {
+        const first = schema.safeParse({}).data as {
+          child: { name: string };
+          list: { name?: string }[];
+        };
+        first.child.name = 'b';
+        first.list[0].name = 'b';
+        expect(schema.safeParse({}).data).toEqual({
+          child: { name: 'a' },
+          list: [{}],
+        });
+      }
+    });
+
+    it('still fills in the nested defaults of one that ends', async () => {
+      const components = {
+        Tree: object({
+          next: ref('Tree'),
+          config: object(
+            { size: { type: 'number', default: 1 } },
+            { default: {} },
+          ),
+        }),
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Tree', true, components)) {
+        expect(schema.safeParse({}).data).toEqual({ config: { size: 1 } });
+      }
+    });
   });
 
   it('keeps the empty default of an object with a circular property in a constant', async () => {

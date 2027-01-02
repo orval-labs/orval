@@ -1366,13 +1366,21 @@ const omitsNestedDefault = (
   );
 };
 
+// Whether a string is validated as a `Blob`.
+const isBinarySchema = (schema: OpenApiNonBooleanSchemaObject): boolean =>
+  schema.format === 'binary' ||
+  (isOctetStreamContentType(schema.contentMediaType) &&
+    !schema.contentEncoding);
+
 // Whether a default can belong to a union member, going by its type and, for an
-// object, by the member's required keys and enum properties.
+// object, by the member's required keys and enum properties. With `fillsDefaults`
+// a required key can also come from the default of its property.
 const canBeUnionMember = (
   value: unknown,
   member: OpenApiNonBooleanSchemaObject | undefined,
   name: string,
   context: ContextSpec,
+  fillsDefaults = false,
 ): boolean => {
   const valueType = Array.isArray(value) ? 'array' : typeof value;
   if (!member || ![member.type].flat().some((type) => type === valueType)) {
@@ -1381,7 +1389,13 @@ const canBeUnionMember = (
   if (!isObject(value)) return true;
   const { properties, required } = getObjectLevel(member, name, context);
   return (
-    required.every((key) => Object.hasOwn(value, key)) &&
+    required.every(
+      (key) =>
+        Object.hasOwn(value, key) ||
+        (fillsDefaults &&
+          resolveDefaultSchema(properties[key], context)?.default !==
+            undefined),
+    ) &&
     Object.entries(properties).every(([key, property]) => {
       const schema = resolveDefaultSchema(property, context);
       const allowed =
@@ -1498,6 +1512,182 @@ const collectUnionMembers = (
   return result;
 };
 
+// Identifies a schema node by its content, so that a node matches its copies. A
+// component read through a circular ref has the original nodes, but one that was
+// inlined has copies with circular refs in place of each `$ref`.
+const getSchemaContentKey = (node: unknown): string =>
+  JSON.stringify(node, (_, value: unknown) => {
+    if (!isObject(value)) return value;
+    const ref = getCircularRef(value);
+    const entries = Object.entries<unknown>({
+      ...value,
+      ...(ref && { $ref: ref.ref, ...ref.siblings }),
+    }).filter(([, entry]) => !(ref && entry === ref));
+    return Object.fromEntries(
+      entries.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+  });
+
+// Whether a schema is sure to accept a value. It is not for a keyword that this
+// does not check, nor for a key that strict mode can reject. Zod also checks the
+// defaults of the properties that the value leaves out.
+const surelyAccepts = (
+  value: unknown,
+  schema: OpenApiNonBooleanSchemaObject | undefined,
+  context: ContextSpec,
+  applied: readonly string[] = [],
+): boolean => {
+  if (!schema || Array.isArray(value)) return false;
+  const { default: _default, ...own } = schema;
+  if (!isObject(value)) return acceptsEnumValues(own, [value]);
+  const {
+    type,
+    properties = {},
+    required = [],
+    additionalProperties: _additional,
+    ...others
+  } = own;
+  return (
+    [type].flat().includes('object') &&
+    acceptsEnumValues(others, [value]) &&
+    (required as string[]).every(
+      (key) =>
+        Object.hasOwn(value, key) ||
+        resolveDefaultSchema(
+          (properties as Record<string, unknown>)[key],
+          context,
+        )?.default !== undefined,
+    ) &&
+    Object.keys(value).every((key) => Object.hasOwn(properties, key)) &&
+    Object.entries(properties as Record<string, unknown>).every(
+      ([key, property]) => {
+        const resolved = resolveDefaultSchema(property, context);
+        if (Object.hasOwn(value, key)) {
+          return surelyAccepts(value[key], resolved, context, applied);
+        }
+        if (resolved?.default === undefined) return true;
+        const contentKey = getSchemaContentKey(property);
+        return (
+          !applied.includes(contentKey) &&
+          surelyAccepts(resolved.default, resolved, context, [
+            ...applied,
+            contentKey,
+          ])
+        );
+      },
+    )
+  );
+};
+
+// Whether a union can parse the members after the one that accepts a value, as
+// `zod.xor` does for a `oneOf`. Assumes so for a nested union, of which the
+// members are read as those of the outer one.
+const canParseAllMembers = (
+  { oneOf, anyOf }: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+  isZodV4: boolean,
+): boolean =>
+  isZodV4 &&
+  !!context.output.override.zod.generateXor &&
+  supportsZodXor(context.output.packageJson) &&
+  (oneOf !== undefined ||
+    (anyOf ?? []).some((member) => {
+      const resolved = resolveDefaultSchema(member, context);
+      return !!(resolved?.oneOf ?? resolved?.anyOf);
+    }));
+
+/** The unions that parse the value of a node: its own and those in its `allOf`. */
+const collectUnions = (node: unknown, context: ContextSpec) => {
+  const unions: {
+    schema: OpenApiNonBooleanSchemaObject;
+    members: ReturnType<typeof collectUnionMembers>;
+  }[] = [];
+  const seen = new Set<unknown>();
+  // A stack, as a long `allOf` chain is too deep for recursion.
+  const pending = [node];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!isObject(current)) continue;
+    const key = getSchemaNodeKey(current);
+    const schema = resolveDefaultSchema(current, context);
+    if (!schema || seen.has(key)) continue;
+    seen.add(key);
+    const members = schema.oneOf ?? schema.anyOf;
+    if (members) {
+      unions.push({
+        schema,
+        members: collectUnionMembers(members, context, new Set([key])),
+      });
+    }
+    pending.push(...(schema.allOf ?? []).toReversed());
+  }
+  return unions;
+};
+
+/**
+ * Whether parsing the default of a schema applies that same default again, so
+ * that a parse of it never ends. That is the case for a property that refers to
+ * its own component and has the default `{}`.
+ */
+const isEndlessDefault = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  name: string,
+  context: ContextSpec,
+  isZodV4: boolean,
+): boolean => {
+  const start: unknown = resolveDefaultSchema(schema, context)?.default;
+  // Only an object or a filled array can lead to another default.
+  if (!isObject(start) && !isFilledDefault(start)) return false;
+  const startKey = getSchemaContentKey(schema);
+  const applied = new Set<string>();
+
+  const appliesDefault = (node: unknown): boolean => {
+    const value: unknown = resolveDefaultSchema(node, context)?.default;
+    if (!isObject(value) && !Array.isArray(value)) return false;
+    const key = getSchemaContentKey(node);
+    if (key === startKey) return true;
+    if (applied.has(key)) return false;
+    applied.add(key);
+    return reachesStart(value, node);
+  };
+
+  const reachesStart = (value: unknown, node: unknown): boolean => {
+    const own = resolveDefaultSchema(node, context);
+    if (!own) return false;
+    for (const { schema: union, members } of collectUnions(node, context)) {
+      const stopsEarly = !canParseAllMembers(union, context, isZodV4);
+      for (const { raw, resolved } of members) {
+        if (!canBeUnionMember(value, resolved, name, context, true)) continue;
+        if (reachesStart(value, raw)) return true;
+        if (stopsEarly && surelyAccepts(value, resolved, context)) break;
+      }
+    }
+    if (Array.isArray(value)) {
+      const layer = findArrayLayer(node, context);
+      const prefixItems = (layer?.prefixItems ?? []) as unknown[];
+      return value.some((item, index) =>
+        reachesStart(item, prefixItems[index] ?? layer?.items),
+      );
+    }
+    if (!isObject(value)) return false;
+    const { properties } = getObjectLevel(own, name, context);
+    return (
+      Object.entries(properties).some(([key, property]) =>
+        Object.hasOwn(value, key)
+          ? reachesStart(value[key], property)
+          : appliesDefault(property),
+      ) ||
+      Object.entries(value).some(
+        ([key, entry]) =>
+          !Object.hasOwn(properties, key) &&
+          reachesStart(entry, own.additionalProperties),
+      )
+    );
+  };
+
+  return reachesStart(start, schema);
+};
+
 /**
  * Finds the layer describing tuple `prefixItems` or array `items`, walking
  * through `allOf` wrappers. Tracks raw nodes and ref keys before resolving so
@@ -1546,12 +1736,17 @@ const canBeBigInt = (
   );
 };
 
+/** A date string in a default that `fillNestedDefaults` decoded. */
+class DecodedDate {
+  constructor(readonly text: string) {}
+}
+
 /**
  * Writes a default with its date strings as `Date`s, which is what `zod.date()`
  * takes, and with `renamesKeys` its keys as the model names them. A default
  * that Zod parses, as `.prefault()` and all of Zod 3 do, keeps its keys.
  *
- * `isChanged` tells whether either changed the default. `hasTuple` tells whether
+ * `changes` counts the values and keys that changed. `hasTuple` tells whether
  * it sets a tuple, which widens to an array in a named const, or a value of
  * which the schema is not known.
  *
@@ -1565,13 +1760,17 @@ const formatModelDefault = (
   context: ContextSpec,
   renamesKeys = false,
   isOpen = false,
-  // Also count the numbers that the model types as a `bigint`.
-  countsBigInts = false,
-): { literal: string; isChanged: boolean; hasTuple: boolean } => {
+  // Also count what the model types as a `bigint` or a `Blob`.
+  countsEncoded = false,
+): { literal: string; changes: number; hasTuple: boolean } => {
   let changes = 0;
   let hasTuple = false;
 
   const format = (value: unknown, node: unknown): string => {
+    if (value instanceof DecodedDate) {
+      changes += 1;
+      return `new Date(${JSON.stringify(value.text)})`;
+    }
     const container = resolveDefaultSchema(node, context);
     // A union only says how to read the value when a single member fits it.
     const rawMembers = container?.oneOf ?? container?.anyOf;
@@ -1606,7 +1805,7 @@ const formatModelDefault = (
     }
     // Zod tries every member that fits, so any of them can decode the value.
     if (
-      countsBigInts &&
+      countsEncoded &&
       matchedMembers &&
       matchedMembers.length > 1 &&
       (isObject(value) || Array.isArray(value))
@@ -1619,10 +1818,11 @@ const formatModelDefault = (
         changes += 1;
         return `new Date(${JSON.stringify(value)})`;
       }
+      if (countsEncoded && schema && isBinarySchema(schema)) changes += 1;
       return `${JSON.stringify(value)} as const`;
     }
     if (isNumber(value)) {
-      if (countsBigInts && canBeBigInt(node, context)) {
+      if (countsEncoded && canBeBigInt(node, context)) {
         changes += 1;
       }
       return `${value} as const`;
@@ -1634,10 +1834,24 @@ const formatModelDefault = (
     }
     if (isObject(value)) {
       // The properties beside a union apply along with those of the member.
-      const properties = {
+      const properties: Record<string, unknown> = {
         ...(container && getObjectLevel(container, name, context).properties),
-        ...(schema && getObjectLevel(schema, name, context).properties),
       };
+      for (const { members } of collectUnions(node, context)) {
+        const fitting = members.filter(({ resolved }) =>
+          canBeUnionMember(value, resolved, name, context),
+        );
+        const member = fitting.length === 1 ? fitting[0].resolved : undefined;
+        if (!member) continue;
+        Object.assign(
+          properties,
+          getObjectLevel(member, name, context).properties,
+        );
+      }
+      Object.assign(
+        properties,
+        schema && getObjectLevel(schema, name, context).properties,
+      );
       const renames = [schema, container].map((level) =>
         renamesKeys && level ? getModelRenames(level, context) : undefined,
       );
@@ -1677,11 +1891,11 @@ const formatModelDefault = (
   };
 
   const literal = format(defaultValue, defaultSchema);
-  return { literal, isChanged: changes > 0, hasTuple };
+  return { literal, changes, hasTuple };
 };
 
-// Whether a default holds date strings or `bigint`s that the schema itself
-// decodes.
+// Whether a default holds date strings, `bigint`s or binary strings that the
+// schema itself decodes.
 const hasEncodedValue = (
   defaultValue: unknown,
   defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -1697,7 +1911,180 @@ const hasEncodedValue = (
     false,
     false,
     true,
-  ).isChanged;
+  ).changes > 0;
+
+// Whether the schema decodes a value in a default, other than a date.
+const decodesDefault = (
+  value: unknown,
+  node: unknown,
+  name: string,
+  context: ContextSpec,
+): boolean =>
+  isObject(node) &&
+  (!!findCustomFormatType(node, context) ||
+    hasEncodedValue(value, node, name, context));
+
+/** Combines values filled in from the same one, as an intersection does. */
+const mergeFilled = (left: unknown, right: unknown): unknown => {
+  if (right instanceof DecodedDate) return right;
+  if (left instanceof DecodedDate) return left;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.map((item, index) => mergeFilled(item, right[index] ?? item));
+  }
+  if (!isObject(left) || !isObject(right)) return left;
+  const merged: Record<string, unknown> = { ...right, ...left };
+  for (const [key, entry] of Object.entries(left)) {
+    if (Object.hasOwn(right, key)) merged[key] = mergeFilled(entry, right[key]);
+  }
+  return merged;
+};
+
+/**
+ * The value that a parse of a default would return: with its dates decoded and
+ * nested defaults filled in, without those that never end. Returns `undefined`
+ * if that can leave out a required property, or a value has to be decoded that
+ * cannot be written.
+ */
+const fillNestedDefaults = (
+  value: unknown,
+  node: unknown,
+  name: string,
+  context: ContextSpec,
+  isZodV4: boolean,
+): unknown => {
+  const fill = (entry: unknown, entryNode: unknown) =>
+    fillNestedDefaults(entry, entryNode, name, context, isZodV4);
+  const own = resolveDefaultSchema(node, context);
+  if (!own) return value;
+  const unions = collectUnions(node, context);
+
+  if (!isObject(value) && !Array.isArray(value)) {
+    for (const { members } of unions) {
+      const fitting = members.filter(
+        ({ resolved }) =>
+          canBeUnionMember(value, resolved, name, context) &&
+          (!resolved?.enum || resolved.enum.includes(value)) &&
+          (resolved?.const === undefined || resolved.const === value),
+      );
+      const first = fitting.at(0);
+      // A union returns what its first fitting member makes of the value.
+      const isFirstDate =
+        !!first?.resolved &&
+        isDateSchema(first.resolved, context) &&
+        !Number.isNaN(Date.parse(String(value)));
+      if (first && (fitting.length === 1 || isFirstDate)) {
+        return fill(value, first.raw);
+      }
+    }
+    if (findCustomFormatType(node as OpenApiSchemaObject, context)) {
+      return undefined;
+    }
+    if (isString(value) && isDateSchema(own, context)) {
+      // An MCP tool input keeps a constant as its literal.
+      const isLiteral =
+        !!context.jsonInput &&
+        [own, ...(own.allOf ?? [])].some(
+          (layer) => resolveDefaultSchema(layer, context)?.const !== undefined,
+        );
+      return isLiteral ? value : new DecodedDate(value);
+    }
+    return decodesDefault(value, node, name, context) ? undefined : value;
+  }
+
+  // Each part of the schema fills in the value itself, not what another part made
+  // of it. A union does so with the member that accepts the value.
+  let memberValue: unknown = value;
+  for (const { members } of unions) {
+    const fitting = members.filter(({ resolved }) =>
+      canBeUnionMember(value, resolved, name, context, true),
+    );
+    if (
+      fitting.length === 1 ||
+      surelyAccepts(value, fitting.at(0)?.resolved, context)
+    ) {
+      const filled = fill(value, fitting[0].raw);
+      if (filled === undefined) return undefined;
+      memberValue = mergeFilled(memberValue, filled);
+    } else if (
+      fitting.length > 0 &&
+      (!fitting.some(({ resolved }) =>
+        canBeUnionMember(value, resolved, name, context),
+      ) ||
+        (isFilledDefault(value) &&
+          fitting.some(({ raw }) => decodesDefault(value, raw, name, context))))
+    ) {
+      // It is not known which member applies, and each one needs a default or
+      // one of them decodes a value.
+      return undefined;
+    }
+  }
+
+  if (Array.isArray(value)) {
+    const layer = findArrayLayer(node, context);
+    const prefixItems = (layer?.prefixItems ?? []) as unknown[];
+    const items = value.map((item, index) =>
+      fill(item, prefixItems[index] ?? layer?.items),
+    );
+    return items.includes(undefined)
+      ? undefined
+      : mergeFilled(memberValue, items);
+  }
+
+  const filled: Record<string, unknown> = {};
+  const { properties, required } = getObjectLevel(own, name, context);
+  const removedFlag = getCircularDirectionalFlag(context);
+  for (const [key, entry] of Object.entries(value)) {
+    const property = Object.hasOwn(properties, key)
+      ? properties[key]
+      : own.additionalProperties;
+    filled[key] = fill(entry, property);
+    if (filled[key] === undefined) return undefined;
+  }
+  for (const [key, property] of Object.entries(properties)) {
+    const resolved = resolveDefaultSchema(property, context);
+    if (
+      Object.hasOwn(value, key) ||
+      !resolved ||
+      !hasEmittedZod3Default(resolved, context) ||
+      (removedFlag && hasDirectionalFlag(resolved, removedFlag))
+    ) {
+      continue;
+    }
+    const added = isEndlessDefault(
+      property as OpenApiSchemaObject,
+      name,
+      context,
+      isZodV4,
+    )
+      ? undefined
+      : fill(resolved.default, property);
+    if (added !== undefined) {
+      filled[key] = added;
+    } else if (
+      required.includes(key) &&
+      !Object.hasOwn(memberValue as object, key)
+    ) {
+      return undefined;
+    }
+  }
+  return mergeFilled(memberValue, filled);
+};
+
+/**
+ * The value to set for a default that never ends, see `isEndlessDefault`. Is
+ * `undefined` for other defaults, and for one that cannot be set without
+ * parsing it: the schema has to decode a value in it, or `fillNestedDefaults`
+ * cannot complete it.
+ */
+const getUnparsedDefault = (
+  schema: OpenApiSchemaObject & { default?: unknown },
+  name: string,
+  context: ContextSpec,
+  isZodV4: boolean,
+): unknown =>
+  isEndlessDefault(schema, name, context, isZodV4)
+    ? fillNestedDefaults(schema.default, schema, name, context, isZodV4)
+    : undefined;
 
 // A schema that renders to a single `zod.object({...})` — i.e. not a union,
 // not an intersection (`allOf`), and shaped like an object.
@@ -1788,6 +2175,14 @@ const objectDefaults = new WeakMap<
   [string, unknown],
   Record<string, unknown>
 >();
+
+// The `default` entries that Zod 3, which parses each default, has to set
+// without `.default()`, see `isEndlessDefault`.
+const unparsedDefaults = new WeakSet<readonly [string, unknown]>();
+
+// The parameter gives the default the type of the schema, which keeps its tuples.
+const renderZod3UnparsedDefault = (expr: string): string =>
+  `.optional().transform((value = ${expr}) => value)`;
 
 // Extracts the property names a member forbids via `not`. JSON Schema forbids a
 // key when `not` lists any subschema that `required`s it — i.e.
@@ -2356,8 +2751,22 @@ export const generateZodValidationSchemaDefinition = (
         );
       // Zod 4 defaults take output values; wire values must pass through
       // transforms and acquire the reusable component's output brand.
+      const unparsedDefault = getUnparsedDefault(
+        siblingSchema,
+        name,
+        context,
+        isZodV4,
+      );
+      const skipsParsing = unparsedDefault !== undefined;
+      if (skipsParsing) {
+        siblingSchema = {
+          ...(siblingSchema as OpenApiNonBooleanSchemaObject),
+          default: unparsedDefault,
+        };
+      }
       const defaultFn =
         isZodV4 &&
+        !skipsParsing &&
         (schemaRenamesKeys(siblingSchema, context) ||
           findCustomFormatType(siblingSchema, context) ||
           hasEncodedValue(
@@ -2382,11 +2791,11 @@ export const generateZodValidationSchemaDefinition = (
         siblingSchema,
         name,
         context,
-        isZodV4 && defaultFn === 'default',
+        skipsParsing || (isZodV4 && defaultFn === 'default'),
         isOpen,
       );
       const defaultLiteral =
-        isOpen || formatted.isChanged
+        isOpen || formatted.changes > 0
           ? formatted.literal
           : stringify(siblingSchema.default);
       if (defaultLiteral !== undefined) {
@@ -2409,6 +2818,7 @@ export const generateZodValidationSchemaDefinition = (
           if (isObject(siblingSchema.default)) {
             objectDefaults.set(entry, siblingSchema.default);
           }
+          if (skipsParsing && !isZodV4) unparsedDefaults.add(entry);
           functions.push(entry);
         } else {
           consts.push(`export const ${defaultVarName} = ${defaultLiteral};`);
@@ -3345,8 +3755,14 @@ export const generateZodValidationSchemaDefinition = (
   // would skip the key renaming or the formats' conversion and not
   // type-check; `.prefault()` feeds the value through them as input
   // instead. Zod v3 `.default()` already behaves that way.
+  const unparsedDefault = hasDefault
+    ? getUnparsedDefault(schema, name, context, isZodV4)
+    : undefined;
+  const skipsParsing = unparsedDefault !== undefined;
+  if (skipsParsing) schema = { ...schema, default: unparsedDefault };
   const isWireDefault =
     hasDefault &&
+    !skipsParsing &&
     (!isZodV4 ||
       schemaRenamesKeys(schema, context) ||
       !!findCustomFormatType(schema, context) ||
@@ -3374,9 +3790,10 @@ export const generateZodValidationSchemaDefinition = (
         isOpen,
       );
     const formatted = formatDefault(false);
-    const datedDefault = formatted.isChanged ? formatted.literal : undefined;
+    const datedDefault = formatted.changes > 0 ? formatted.literal : undefined;
 
-    if (isCircular && formatted.hasTuple) {
+    // Zod 3 returns an unparsed default itself, so each parse needs its own.
+    if ((isCircular && formatted.hasTuple) || (skipsParsing && !isZodV4)) {
       // Keep literal values and keys out of the reference-sentinel rewrite.
       defaultVarName = formatDefault(true).literal.replaceAll(
         '__REF_',
@@ -3646,6 +4063,7 @@ export const generateZodValidationSchemaDefinition = (
     if (isObject(schema.default)) {
       objectDefaults.set(entry, schema.default);
     }
+    if (skipsParsing && !isZodV4) unparsedDefaults.add(entry);
     functions.push(entry);
   };
 
@@ -4580,6 +4998,8 @@ interface MergedDefault {
   fn: 'default' | 'prefault';
   expr: string;
   consts: string[];
+  /** Whether Zod 3 has to set it without parsing, see `unparsedDefaults`. */
+  isUnparsed?: boolean;
 }
 
 interface MergedAllOfObject {
@@ -4615,6 +5035,7 @@ const getDefaultEntry = (
       fn: 'default' | 'prefault';
       expr: string;
       value?: Record<string, unknown>;
+      isUnparsed: boolean;
     }
   | undefined => {
   const entry = part.functions.find(
@@ -4625,6 +5046,7 @@ const getDefaultEntry = (
     fn: entry[0] as 'default' | 'prefault',
     expr: entry[1],
     value: objectDefaults.get(entry),
+    isUnparsed: unparsedDefaults.has(entry),
   };
 };
 
@@ -4703,6 +5125,7 @@ const mergeAllOfDefaults = (
     fn: 'default' | 'prefault';
     expr: string;
     value?: Record<string, unknown>;
+    isUnparsed: boolean;
     rhs: string;
     consts: string[];
   }[] = [];
@@ -4713,6 +5136,7 @@ const mergeAllOfDefaults = (
       fn: entry.fn,
       expr: entry.expr,
       value: entry.value,
+      isUnparsed: entry.isUnparsed,
       rhs: readDefaultRhs(entry.expr, part.consts),
       consts: part.consts,
     });
@@ -4720,6 +5144,7 @@ const mergeAllOfDefaults = (
   const fn = resolved.some((item) => item.fn === 'prefault')
     ? 'prefault'
     : 'default';
+  const isUnparsed = resolved.some((item) => item.isUnparsed);
   if (
     resolved.every(
       (item) => item.value !== undefined || item.rhs.startsWith('{'),
@@ -4739,11 +5164,17 @@ const mergeAllOfDefaults = (
       fn,
       expr: `{ ${resolved.map((item) => `...${item.expr}`).join(', ')} }`,
       consts: resolved.flatMap((item) => item.consts),
+      isUnparsed,
     };
   }
   const uniqueValues = new Set(resolved.map((item) => item.rhs));
   if (uniqueValues.size === 1) {
-    return { fn, expr: resolved[0].expr, consts: resolved[0].consts };
+    return {
+      fn,
+      expr: resolved[0].expr,
+      consts: resolved[0].consts,
+      isUnparsed,
+    };
   }
   return undefined;
 };
@@ -7299,7 +7730,9 @@ ${Object.entries(mergedProperties)
       );
     }
     if (defaultEntry) {
-      objectString += `.${defaultEntry.fn}(${defaultEntry.expr})`;
+      objectString += defaultEntry.isUnparsed
+        ? renderZod3UnparsedDefault(defaultEntry.expr)
+        : `.${defaultEntry.fn}(${defaultEntry.expr})`;
     }
     return objectString;
   }
@@ -7344,6 +7777,10 @@ ${Object.entries(mergedProperties)
     isBase = false,
   ): string => {
     const [fn, args = ''] = property;
+
+    if (unparsedDefaults.has(property)) {
+      return renderZod3UnparsedDefault(args as string);
+    }
 
     if (fn === 'componentBrand') {
       return renderZodBrand(args as string, isZodV4);
@@ -8961,6 +9398,77 @@ const getCircularModelType = (
   return `${type} & Required<Pick<${model}, (${keys.join(' | ')}) & keyof (${model})>>${orNull}`;
 };
 
+/**
+ * Whether Zod 3 types a required key of an object in the schema as optional. It
+ * does so for each value that can be `undefined`, which includes `unknown`, so
+ * the schema does not fit the type of its model without an assertion.
+ */
+export const loosensRequiredKeys = (
+  definition: ZodValidationSchemaDefinition,
+  context: ContextSpec,
+): boolean => {
+  const unknownRefs = new Map<string, boolean>();
+  const isUnknownRef = ({ sourceRef, circularRef }: NamedRefArgs): boolean => {
+    if (circularRef) return false;
+    const known = unknownRefs.get(sourceRef);
+    if (known !== undefined) return known;
+    // Ends a cycle of refs.
+    unknownRefs.set(sourceRef, false);
+    const target = tryResolveRefSchema(sourceRef, context);
+    const result =
+      target !== undefined &&
+      isUnknown(
+        generateZodValidationSchemaDefinition(
+          target,
+          context,
+          'schema',
+          false,
+          false,
+          { required: true, useReusableSchemas: true },
+        ),
+      );
+    unknownRefs.set(sourceRef, result);
+    return result;
+  };
+  const isUnknown = ({ functions }: ZodValidationSchemaDefinition): boolean => {
+    const [first, ...rest] = functions;
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    if (!first || rest.some(([fn]) => fn === 'optional' || fn === 'nullish')) {
+      return false;
+    }
+    const [fn, args] = first;
+    if (fn === 'unknown' || fn === 'any') return true;
+    if (isUnionFunction(fn)) {
+      return (args as ZodValidationSchemaDefinition[]).some((member) =>
+        isUnknown(member),
+      );
+    }
+    if (fn === 'allOf') {
+      return (args as ZodValidationSchemaDefinition[]).every((member) =>
+        isUnknown(member),
+      );
+    }
+    return fn === 'namedRef' && isUnknownRef(args as NamedRefArgs);
+  };
+  const isDefinition = (
+    value: unknown,
+  ): value is ZodValidationSchemaDefinition =>
+    isObject(value) && Array.isArray(value.functions);
+  const loosens = ({ functions }: ZodValidationSchemaDefinition): boolean =>
+    functions.some(([fn, args]) => {
+      if (isDefinition(args)) return loosens(args);
+      const children: unknown[] =
+        Array.isArray(args) || isObject(args) ? Object.values(args) : [];
+      return children
+        .filter((child) => isDefinition(child))
+        .some(
+          (child) =>
+            (isObjectFunction(fn, args) && isUnknown(child)) || loosens(child),
+        );
+    });
+  return loosens(definition);
+};
+
 interface RenderedCircularEntry {
   key: string;
   target: CircularRefTarget;
@@ -8969,6 +9477,8 @@ interface RenderedCircularEntry {
   step?: DecodeStep;
   schema: OpenApiSchemaObject;
   component: ReturnType<typeof parseZodValidationSchemaDefinition>;
+  /** See `loosensRequiredKeys`. */
+  needsAssertion: boolean;
   outputType: string;
   baseModelType?: string;
 }
@@ -10148,25 +10658,21 @@ const generateZodRoute = async (
           componentContext,
           constName,
         );
-        const component = parse(
-          generateZodValidationSchemaDefinition(
-            componentSchema,
-            componentContext,
-            camel(constName),
-            strict,
-            isZodV4,
-            {
-              required: true,
-              additionalRequired: [...required],
-              constNameRegistry,
-              schemaExtension,
-              urlEncoded: circular.urlEncoded,
-            },
-          ),
-          renderContext,
-          undefined,
-          step,
+        const definition = generateZodValidationSchemaDefinition(
+          componentSchema,
+          componentContext,
+          camel(constName),
+          strict,
+          isZodV4,
+          {
+            required: true,
+            additionalRequired: [...required],
+            constNameRegistry,
+            schemaExtension,
+            urlEncoded: circular.urlEncoded,
+          },
         );
+        const component = parse(definition, renderContext, undefined, step);
         imports.push(...component.imports);
         if (circular.getModelType) {
           recursiveModels.add(getRefInfo(target.ref, context).name);
@@ -10179,6 +10685,10 @@ const generateZodRoute = async (
           step,
           schema: componentSchema,
           component,
+          needsAssertion:
+            !isZodV4 &&
+            !!circular.getModelType &&
+            loosensRequiredKeys(definition, componentContext),
           outputType:
             circular.getModelType && !isWireStep(step)
               ? getCircularModelType(
@@ -10285,8 +10795,10 @@ const generateZodRoute = async (
         const typeArguments = inputTypeName
           ? `${outputType}, zod.ZodTypeDef, ${inputTypeName}`
           : outputType;
+        const type = `zod.${getZodTypeName(zodVariant)}<${typeArguments}>`;
+        const assertion = entry.needsAssertion ? ` as ${type}` : '';
         lines.push(
-          `const ${constName}: zod.${getZodTypeName(zodVariant)}<${typeArguments}> = ${component.zod};`,
+          `const ${constName}: ${type} = ${component.zod}${assertion};`,
         );
       }
       const body = [...lines, `return ${main.zod};`].join('\n');

@@ -1,3 +1,4 @@
+import type { OpenApiSchemaObject } from '@orval/core';
 import { mergeRefinementImports } from '@orval/zod';
 import { describe, expect, it } from 'vite-plus/test';
 
@@ -118,6 +119,41 @@ describe('generateReusableSchemaSet', () => {
 
     expect(ownerEntry?.zod).not.toContain('__REF_');
     expect(ownerEntry?.usedRefs).toEqual(new Set());
+  });
+
+  it('follows each ref to an untyped schema once', () => {
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    // Following each ref again would double the work on each of the levels.
+    const levels = Object.fromEntries(
+      Array.from({ length: 18 }, (_, index) => [
+        `Level${index + 1}`,
+        { anyOf: [ref(`Level${index}`), ref(`Level${index}`)] },
+      ]),
+    );
+    const needsAssertion = (leaf: OpenApiSchemaObject) => {
+      const context = createTestContextSpec({
+        spec: {
+          components: {
+            schemas: {
+              Level0: leaf,
+              ...levels,
+              Holder: {
+                type: 'object',
+                required: ['value'],
+                properties: { value: ref('Level18') },
+              },
+            },
+          },
+        },
+      });
+      return generateReusableSchemaSet([ref('Holder').$ref], context, {
+        strict: false,
+        isZodV4: false,
+      }).find(({ name }) => name === 'Holder')?.needsAssertion;
+    };
+
+    expect(needsAssertion({ type: 'string' })).toBeUndefined();
+    expect(needsAssertion({ description: 'x' })).toBe(true);
   });
 
   it('forwards schemaExtension to component-schema validators for matching type and format', () => {

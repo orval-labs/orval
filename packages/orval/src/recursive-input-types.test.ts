@@ -168,6 +168,124 @@ export const wrong: Holder = { node: { name: 1 } };`,
     },
   );
 
+  it.each([
+    ['Zod 4', { zod: { version: 4 as const } }],
+    ['Zod 3', { zod: { version: 3 as const } }],
+    ['Zod Mini', { zod: { version: 4 as const, variant: 'mini' as const } }],
+  ])(
+    'requires a property without a type and sets a default that applies itself in %s',
+    async (_, options) => {
+      const { source, errors } = await check(
+        {
+          ...nodeWith({
+            any: { description: 'x' },
+            alias: ref('Anything'),
+            inline: {
+              type: 'object',
+              required: ['value'],
+              properties: { value: {} },
+            },
+          }),
+          Anything: { description: 'y' },
+          Tree: {
+            type: 'object',
+            required: ['kind', 'pair'],
+            properties: {
+              name: { type: 'string' },
+              kind: { type: 'string', enum: ['a', 'b'], default: 'a' },
+              pair: {
+                type: 'array',
+                prefixItems: [{ type: 'string' }, { type: 'number' }],
+                default: ['a', 1],
+              },
+              // Zod 4 does not fill in the defaults of a union member.
+              ...(options.zod.version === 3 && {
+                config: {
+                  default: {},
+                  allOf: [
+                    {
+                      anyOf: [
+                        {
+                          type: 'object',
+                          required: ['mode'],
+                          properties: {
+                            mode: { type: 'string', enum: ['a'], default: 'a' },
+                          },
+                        },
+                        {
+                          type: 'object',
+                          required: ['n'],
+                          properties: { n: { type: 'number' } },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              }),
+              child: { allOf: [ref('Tree')], default: { name: 'a' } },
+            },
+          },
+          Holder: {
+            type: 'object',
+            required: ['node', 'tree'],
+            properties: { node: ref('Node'), tree: ref('Tree') },
+          },
+        },
+        `const node = { any: 1, alias: 2, inline: { value: 3 } };
+export const holder: Holder = { node: { ...node, next: node }, tree: {} };
+// @ts-expect-error the key is required
+export const wrong: Holder = { node: { alias: 2, inline: { value: 3 } }, tree: {} };`,
+        options,
+      );
+
+      expect(errors).toEqual([]);
+      // Only Zod 3 needs the assertion, and only for the schema that it loosens.
+      expect(source.match(/ as zod\.Zod\w*Type</g) ?? []).toHaveLength(
+        options.zod.version === 3 ? 1 : 0,
+      );
+    },
+  );
+
+  it.each([
+    ['Zod 4', { zod: { version: 4 as const } }],
+    ['Zod 3', { zod: { version: 3 as const } }],
+    ['Zod Mini', { zod: { version: 4 as const, variant: 'mini' as const } }],
+  ])('sets a date of a union in a recursive default in %s', async (_, zod) => {
+    const date = {
+      type: 'string',
+      format: 'date-time',
+      default: '2024-01-02T00:00:00Z',
+    };
+    const dated = { type: 'object', properties: { at: date } };
+    const { source, errors } = await check(
+      {
+        Tree: {
+          type: 'object',
+          properties: {
+            wrapped: { allOf: [{ anyOf: [dated] }] },
+            never: {
+              anyOf: [
+                { type: 'string', format: 'date-time' },
+                { type: 'string', enum: ['never'] },
+              ],
+            },
+            child: {
+              ...ref('Tree'),
+              default: { wrapped: {}, never: date.default },
+            },
+          },
+        },
+        Holder: { type: 'object', properties: { tree: ref('Tree') } },
+      },
+      'export const holder: Holder = { tree: {} };',
+      { ...zod, override: { useDates: true } },
+    );
+
+    expect(errors).toEqual([]);
+    expect(source).toContain('"wrapped": { "at": new Date(');
+    expect(source).toContain('"never": new Date(');
+  });
+
   it('imports the input types of schemas in other files', async () => {
     const { source, errors } = await check(
       {
