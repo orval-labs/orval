@@ -247,6 +247,12 @@ export interface ZodFunctionArgs {
 
 export type ZodFunctionName = keyof ZodFunctionArgs;
 
+/** The names of the union functions, with or without a discriminator. */
+export type ZodUnionFunctionName = Extract<
+  ZodFunctionName,
+  `anyOf${string}` | `oneOf${string}`
+>;
+
 /** The names of the functions that always have arguments. */
 export type ZodFunctionNameWithArgs = {
   [Name in ZodFunctionName]: undefined extends ZodFunctionArgs[Name]

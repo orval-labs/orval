@@ -26,7 +26,12 @@ import {
   getCircularRef,
   resolveCircularRef,
 } from './circular-refs';
-import type { ZodValidationSchemaDefinition } from './ir';
+import {
+  isFunction,
+  type ZodFunctionEntry,
+  type ZodUnionFunctionName,
+  type ZodValidationSchemaDefinition,
+} from './ir';
 
 /** The arguments of a `decode` function, which gives a string the type `type`. */
 export interface DecodeArgs {
@@ -266,6 +271,36 @@ export const getComponentInput = (
 // A discriminated union has the property after the name of its keyword.
 export const isUnionFunction = (fn: string): boolean =>
   fn.startsWith('oneOf') || fn.startsWith('anyOf');
+
+/** Narrows an entry to a union, whose name `isUnionFunction` checks. */
+export const isUnionEntry = (
+  entry: readonly [string, unknown],
+): entry is ZodFunctionEntry<ZodUnionFunctionName> => isUnionFunction(entry[0]);
+
+/** The members of a definition whose base function is a union, else none. */
+export const getUnionMembers = ({
+  functions,
+}: Pick<
+  ZodValidationSchemaDefinition,
+  'functions'
+>): ZodValidationSchemaDefinition[] => {
+  const base = functions.at(0);
+  return base && isUnionEntry(base) ? base[1] : [];
+};
+
+/**
+ * The properties of an object entry. Undefined for any other entry, and for an
+ * object that is pushed without properties.
+ */
+export const getObjectProperties = (
+  entry: readonly [string, unknown],
+): Record<string, ZodValidationSchemaDefinition> | undefined =>
+  isFunction(entry, 'object') ||
+  isFunction(entry, 'strictObject') ||
+  isFunction(entry, 'openObject') ||
+  isFunction(entry, 'looseObject')
+    ? entry[1]
+    : undefined;
 
 export const isObjectFunction = (fn: string, args: unknown): boolean =>
   fn === 'object' ||

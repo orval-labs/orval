@@ -6,15 +6,24 @@ import { zodMiniCall } from './export-emitter';
 import {
   decodeDiscriminatorSeparator,
   explicitlyClosedDefinitions,
+  getBaseArgs,
+  getFunctionArgs,
+  hasAnyFunction,
+  hasBaseFunction,
   INT32_MAX,
   INT32_MIN,
+  isFunction,
   objectDefaults,
   unparsedDefaults,
+  type ZodFunctionName,
   type ZodValidationSchemaDefinition,
 } from './ir';
 import {
   childDefinitions,
+  getObjectProperties,
+  getUnionMembers,
   isObjectFunction,
+  isUnionEntry,
   isUnionFunction,
   someEntry,
 } from './json-input';
@@ -53,9 +62,9 @@ export const isPlainObjectPart = (
 export const isNullablePart = (
   part: ZodValidationSchemaDefinition,
 ): boolean => {
-  if (hasFunction(part, ['nullable', 'nullish'])) return true;
-  if (part.functions[0]?.[0] === 'allOf') {
-    const inner = part.functions[0][1] as ZodValidationSchemaDefinition[];
+  if (hasAnyFunction(part, ['nullable', 'nullish'])) return true;
+  const inner = getBaseArgs(part, 'allOf');
+  if (inner) {
     return inner.length > 0 && inner.every(isNullablePart);
   }
   return false;
@@ -72,7 +81,7 @@ const getDefaultEntry = (
     }
   | undefined => {
   const entry = part.functions.find(
-    ([fn]) => fn === 'default' || fn === 'prefault',
+    (item) => isFunction(item, 'default') || isFunction(item, 'prefault'),
   );
   if (!entry || typeof entry[1] !== 'string') return undefined;
   return {
@@ -100,7 +109,7 @@ const mayAccept = (
   definition: ZodValidationSchemaDefinition,
   value: unknown,
 ): boolean => {
-  if (value === null && hasFunction(definition, ['nullable', 'nullish'])) {
+  if (value === null && hasAnyFunction(definition, ['nullable', 'nullish'])) {
     return true;
   }
   const key = isString(value) ? `s:${value}` : `v:${String(value)}`;
@@ -121,11 +130,9 @@ const agreeOnDefault = (
   const flat = flattenAllOf(parts);
   const declared = new Map(outer);
   for (const part of flat.filter(isPlainObjectPart)) {
-    const args = part.functions[0][1];
-    if (!isObject(args)) continue;
-    for (const [key, definition] of Object.entries(
-      args as Record<string, ZodValidationSchemaDefinition>,
-    )) {
+    const args = getObjectProperties(part.functions[0]);
+    if (!args) continue;
+    for (const [key, definition] of Object.entries(args)) {
       if (!Object.hasOwn(value, key)) continue;
       const rendered = comparable(withoutOptional(definition));
       if (
@@ -145,8 +152,8 @@ const agreeOnDefault = (
   );
   // oxlint-disable-next-line typescript/no-unnecessary-condition
   if (!union) return true;
-  return (union.functions[0][1] as ZodValidationSchemaDefinition[]).some(
-    (member) => agreeOnDefault([member, ...otherUnions], value, declared),
+  return getUnionMembers(union).some((member) =>
+    agreeOnDefault([member, ...otherUnions], value, declared),
   );
 };
 
@@ -221,7 +228,7 @@ export const splitFunctionsAtNullable = (
   after: ZodValidationSchemaDefinition['functions'];
 } => {
   const nullableIndex = fns.findIndex(
-    ([fn]) => fn === 'nullable' || fn === 'nullish',
+    (entry) => isFunction(entry, 'nullable') || isFunction(entry, 'nullish'),
   );
   if (nullableIndex === -1) {
     return { before: fns, after: [] };
@@ -234,8 +241,7 @@ export const splitFunctionsAtNullable = (
 
 export const hasRenamedKeys = (
   parts: ZodValidationSchemaDefinition[],
-): boolean =>
-  parts.some(({ functions }) => functions.some(([fn]) => fn === 'renameKeys'));
+): boolean => parts.some((part) => hasAnyFunction(part, ['renameKeys']));
 
 const isUnconstrainedAdditionalValue = (
   valueDef: ZodValidationSchemaDefinition,
@@ -245,7 +251,8 @@ const isUnconstrainedAdditionalValue = (
   );
   return (
     core.length === 0 ||
-    (core.length === 1 && (core[0][0] === 'unknown' || core[0][0] === 'any'))
+    (core.length === 1 &&
+      (isFunction(core[0], 'unknown') || isFunction(core[0], 'any')))
   );
 };
 
@@ -256,11 +263,12 @@ const getConstrainedKeySchema = ({
 }: ZodValidationSchemaDefinition):
   | ZodValidationSchemaDefinition
   | undefined => {
-  const [fn, args] = functions[0];
-  if (fn !== 'additionalProperties') return undefined;
-  const { propertyNames } = args as ZodValidationSchemaDefinition;
+  const base = functions[0];
+  if (!isFunction(base, 'additionalProperties')) return undefined;
+  const { propertyNames } = base[1];
   return propertyNames?.functions.some(
-    ([name]) => name !== 'string' && !ANNOTATION_FUNCTIONS.has(name),
+    (entry) =>
+      !isFunction(entry, 'string') && !ANNOTATION_FUNCTIONS.has(entry[0]),
   )
     ? propertyNames
     : undefined;
@@ -293,29 +301,27 @@ export const renderKeyCheck = (
 
 const isAllowedOpenPartTail = (rest: [string, unknown][]): boolean =>
   rest.every(
-    ([fn]) =>
-      fn === 'passthrough' ||
-      fn === 'nullable' ||
-      fn === 'nullish' ||
-      fn === 'default' ||
-      fn === 'prefault' ||
-      fn === 'refine' ||
-      ANNOTATION_FUNCTIONS.has(fn),
+    (entry) =>
+      isFunction(entry, 'passthrough') ||
+      isFunction(entry, 'nullable') ||
+      isFunction(entry, 'nullish') ||
+      isFunction(entry, 'default') ||
+      isFunction(entry, 'prefault') ||
+      isFunction(entry, 'refine') ||
+      ANNOTATION_FUNCTIONS.has(entry[0]),
   );
 
-export const isAbsorbedOpenPart = ({
-  functions,
-}: ZodValidationSchemaDefinition): boolean => {
+export const isAbsorbedOpenPart = (
+  part: ZodValidationSchemaDefinition,
+): boolean => {
+  const { functions } = part;
   if (functions.length === 0) return false;
-  const [firstFn, objectArgs] = functions[0];
+  const [, objectArgs] = functions[0];
   if (!isAllowedOpenPartTail(functions.slice(1))) return false;
-  if (firstFn === 'additionalProperties') {
-    return isUnconstrainedAdditionalValue(
-      objectArgs as ZodValidationSchemaDefinition,
-    );
-  }
+  const recordValue = getBaseArgs(part, 'additionalProperties');
+  if (recordValue) return isUnconstrainedAdditionalValue(recordValue);
   return (
-    firstFn === 'looseObject' &&
+    hasBaseFunction(part, 'looseObject') &&
     (!isObject(objectArgs) || Object.keys(objectArgs).length === 0)
   );
 };
@@ -359,9 +365,7 @@ export const mergeAllOfObjectParts = (
     if (!isObjectFunction(firstFn, objectArgs)) {
       return null;
     }
-    const partProperties = isObject(objectArgs)
-      ? (objectArgs as Record<string, ZodValidationSchemaDefinition>)
-      : {};
+    const partProperties = getObjectProperties(functions[0]) ?? {};
     const hasPartProperties = Object.keys(partProperties).length > 0;
     for (const [key, definition] of Object.entries(partProperties)) {
       const earlier = Object.hasOwn(properties, key)
@@ -376,20 +380,19 @@ export const mergeAllOfObjectParts = (
     // Only `additionalProperties` on an object with properties renders open
     // (except Zod 3's empty `object().passthrough()` when absorbing open parts).
     if (!hasPartProperties) {
-      if (allowOpenParts && functions.some(([fn]) => fn === 'passthrough')) {
+      if (allowOpenParts && hasAnyFunction(part, ['passthrough'])) {
         hasAbsorbedOpenPart = true;
       }
       continue;
     }
     if (
-      firstFn === 'looseObject' ||
-      functions.some(([fn]) => fn === 'passthrough')
+      hasBaseFunction(part, 'looseObject') ||
+      hasAnyFunction(part, ['passthrough'])
     ) {
       allowsAny = true;
     }
-    const catchallFunction = functions.find(([fn]) => fn === 'catchall');
-    if (catchallFunction) {
-      const next = catchallFunction[1] as ZodValidationSchemaDefinition;
+    const next = getFunctionArgs(part, 'catchall');
+    if (next) {
       catchall =
         catchall === undefined ? next : mergedDefinition(catchall, next);
     }
@@ -401,7 +404,7 @@ export const mergeAllOfObjectParts = (
       ? 'any'
       : (catchall ??
         (hasAbsorbedOpenPart && !hasExplicitlyClosed ? 'any' : undefined)),
-    closed: allOfArgs.some(({ functions: [[fn]] }) => fn !== 'openObject'),
+    closed: allOfArgs.some((part) => !hasBaseFunction(part, 'openObject')),
     explicitlyClosed: hasExplicitlyClosed,
     nullable: nullableOverride ?? allOfArgs.every(isNullablePart),
     keySchemas,
@@ -413,15 +416,15 @@ export const mergeAllOfObjectParts = (
 // elsewhere, so it counts. A bare `type: object` declares no key to share.
 const mayBeObject = ({ functions }: ZodValidationSchemaDefinition): boolean => {
   if (functions.length === 0) return false;
-  const [fn, args] = functions[0];
-  if (fn === 'namedRef') return true;
-  if (fn === 'allOf' || isUnionFunction(fn)) {
-    return (args as ZodValidationSchemaDefinition[]).some(mayBeObject);
+  const base = functions[0];
+  if (isFunction(base, 'namedRef')) return true;
+  if (isFunction(base, 'allOf') || isUnionEntry(base)) {
+    return base[1].some(mayBeObject);
   }
-  return isObjectFunction(fn, args);
+  return isObjectFunction(base[0], base[1]);
 };
 
-const NON_STRING_FUNCTIONS = new Set([
+const NON_STRING_FUNCTIONS = new Set<string>([
   'numberEnumObject',
   'object',
   'strictObject',
@@ -434,7 +437,7 @@ const NON_STRING_FUNCTIONS = new Set([
   'boolean',
   'null',
   'never',
-]);
+] satisfies ZodFunctionName[]);
 
 interface AcceptedValues {
   /** Some string is valid. */
@@ -453,14 +456,13 @@ const acceptedValues = ({
   if (functions.length === 0) {
     return { string: true, everyString: true, other: true };
   }
-  const [[fn, args], ...rest] = functions;
+  const [base, ...rest] = functions;
+  const [fn, args] = base;
   let accepted: AcceptedValues;
-  if (fn === 'allOf' || isUnionFunction(fn)) {
-    const members = (args as ZodValidationSchemaDefinition[]).map(
-      acceptedValues,
-    );
+  if (isFunction(base, 'allOf') || isUnionEntry(base)) {
+    const members = base[1].map(acceptedValues);
     const accepts = (kind: keyof AcceptedValues) =>
-      fn === 'allOf'
+      isFunction(base, 'allOf')
         ? members.every((member) => member[kind])
         : members.some((member) => member[kind]);
     accepted = {
@@ -469,15 +471,16 @@ const acceptedValues = ({
       other: accepts('other'),
     };
   } else {
-    const isAny = fn === 'unknown' || fn === 'any';
+    const isAny = isFunction(base, 'unknown') || isFunction(base, 'any');
     const isOther =
-      NON_STRING_FUNCTIONS.has(fn) || (fn === 'literal' && !isString(args));
+      NON_STRING_FUNCTIONS.has(fn) ||
+      (isFunction(base, 'literal') && !isString(args));
     accepted = {
       string: !isOther,
-      everyString: isAny || fn === 'string',
+      everyString: isAny || isFunction(base, 'string'),
       // A date reaches a coerced schema as plain text or, as most clients send
       // a `Date`, as a JSON string.
-      other: isAny || isOther || fn === 'date',
+      other: isAny || isOther || isFunction(base, 'date'),
     };
   }
   return {
@@ -485,15 +488,18 @@ const acceptedValues = ({
     everyString:
       accepted.everyString &&
       rest.every(
-        ([name]) =>
-          PRESENCE_FUNCTIONS.has(name) ||
-          ANNOTATION_FUNCTIONS.has(name) ||
-          name === 'default' ||
-          name === 'prefault',
+        (entry) =>
+          PRESENCE_FUNCTIONS.has(entry[0]) ||
+          ANNOTATION_FUNCTIONS.has(entry[0]) ||
+          isFunction(entry, 'default') ||
+          isFunction(entry, 'prefault'),
       ),
     other:
       accepted.other ||
-      rest.some(([name]) => name === 'nullable' || name === 'nullish'),
+      rest.some(
+        (entry) =>
+          isFunction(entry, 'nullable') || isFunction(entry, 'nullish'),
+      ),
   };
 };
 
@@ -504,34 +510,28 @@ export const hasBinaryMember = (
   definitions.some(({ functions }) => {
     const first = functions.at(0);
     if (!first) return false;
-    const [fn, args] = first;
-    if (fn === 'instanceof' && args === blobTypeName) return true;
-    return (
-      isUnionFunction(fn) &&
-      hasBinaryMember(args as ZodValidationSchemaDefinition[], blobTypeName)
-    );
+    if (isFunction(first, 'instanceof') && first[1] === blobTypeName) {
+      return true;
+    }
+    return isUnionEntry(first) && hasBinaryMember(first[1], blobTypeName);
   });
 
 export const acceptsStringDefinition = ({
   functions,
 }: ZodValidationSchemaDefinition): boolean => {
   if (functions.length === 0) return true;
-  const [fn, args] = functions[0];
-  if (fn === 'allOf') {
-    return (args as ZodValidationSchemaDefinition[]).every(
-      acceptsStringDefinition,
-    );
+  const base = functions[0];
+  if (isFunction(base, 'allOf')) {
+    return base[1].every(acceptsStringDefinition);
   }
-  if (isUnionFunction(fn)) {
-    return (args as ZodValidationSchemaDefinition[]).some(
-      acceptsStringDefinition,
-    );
+  if (isUnionEntry(base)) {
+    return base[1].some(acceptsStringDefinition);
   }
   return !(
-    fn === 'instanceof' ||
-    fn === 'date' ||
-    NON_STRING_FUNCTIONS.has(fn) ||
-    (fn === 'literal' && !isString(args))
+    isFunction(base, 'instanceof') ||
+    isFunction(base, 'date') ||
+    NON_STRING_FUNCTIONS.has(base[0]) ||
+    (isFunction(base, 'literal') && !isString(base[1]))
   );
 };
 
@@ -547,12 +547,14 @@ export const getJsonDecoding = (
 };
 
 const isFlattenableAllOf = (part: ZodValidationSchemaDefinition): boolean =>
-  part.functions[0]?.[0] === 'allOf' &&
+  hasBaseFunction(part, 'allOf') &&
   part.functions
     .slice(1)
     .every(
-      ([fn]) =>
-        fn === 'refine' || fn === 'nullable' || ANNOTATION_FUNCTIONS.has(fn),
+      (entry) =>
+        isFunction(entry, 'refine') ||
+        isFunction(entry, 'nullable') ||
+        ANNOTATION_FUNCTIONS.has(entry[0]),
     );
 
 // The part with `.nullable()`, placed before the functions that follow it in a
@@ -562,7 +564,7 @@ const withNullable = (
   part: ZodValidationSchemaDefinition,
 ): ZodValidationSchemaDefinition => {
   let functions: ZodValidationSchemaDefinition['functions'];
-  if (hasFunction(part, ['nullable', 'nullish'])) {
+  if (hasAnyFunction(part, ['nullable', 'nullish'])) {
     const { before, after } = splitFunctionsAtNullable(part.functions);
     if (!after.some(isRefinementFunction)) return part;
     functions = [
@@ -573,8 +575,10 @@ const withNullable = (
     ];
   } else {
     const index = part.functions.findIndex(
-      ([fn]) =>
-        fn === 'default' || fn === 'prefault' || ANNOTATION_FUNCTIONS.has(fn),
+      (entry) =>
+        isFunction(entry, 'default') ||
+        isFunction(entry, 'prefault') ||
+        ANNOTATION_FUNCTIONS.has(entry[0]),
     );
     functions = [...part.functions];
     functions.splice(index === -1 ? functions.length : index, 0, [
@@ -596,13 +600,15 @@ export const flattenAllOf = (
   parts: ZodValidationSchemaDefinition[],
 ): ZodValidationSchemaDefinition[] =>
   parts.flatMap((part) => {
-    if (!isFlattenableAllOf(part)) return [part];
-    const rawInner = part.functions[0][1] as ZodValidationSchemaDefinition[];
+    const rawInner = getBaseArgs(part, 'allOf');
+    if (!rawInner || !isFlattenableAllOf(part)) return [part];
     const innerMayAcceptNull =
       rawInner.length > 0 &&
       rawInner.every((inner) => restrictToNull(inner) !== undefined);
     const tail = part.functions.slice(1);
-    const tailNullableIdx = tail.findIndex(([fn]) => fn === 'nullable');
+    const tailNullableIdx = tail.findIndex((entry) =>
+      isFunction(entry, 'nullable'),
+    );
     // `(A & B) | null` accepts the same values as `(A | null) & (B | null)`.
     const flatInner = flattenAllOf(rawInner);
     const inner =
@@ -611,7 +617,7 @@ export const flattenAllOf = (
     const postRefines: ZodValidationSchemaDefinition['functions'] = [];
     for (let idx = 0; idx < tail.length; idx++) {
       const entry = tail[idx];
-      if (entry[0] !== 'refine') continue;
+      if (!isFunction(entry, 'refine')) continue;
       // An outer `.nullable()` lets `null` skip the refinements before it. With
       // no outer one, they run on the `null` that the inner parts accept.
       if (tailNullableIdx === -1 ? innerMayAcceptNull : idx > tailNullableIdx) {
@@ -632,7 +638,7 @@ export const flattenAllOf = (
     // A refinement may expect an object, so it moves to a part that rejects any
     // other value first. Without one, there is nothing to merge either.
     const canHoldRefinement = (item: ZodValidationSchemaDefinition) =>
-      mayBeObject(item) && item.functions[0][0] !== 'namedRef';
+      mayBeObject(item) && !hasBaseFunction(item, 'namedRef');
     const renamedIdx = inner.findLastIndex(
       (item) => canHoldRefinement(item) && hasRenamedKeys([item]),
     );
@@ -641,7 +647,7 @@ export const flattenAllOf = (
     if (targetIdx === -1) return [part];
     const target = inner[targetIdx];
     const nullableIdx = target.functions.findIndex(
-      ([fn]) => fn === 'nullable' || fn === 'nullish',
+      (entry) => isFunction(entry, 'nullable') || isFunction(entry, 'nullish'),
     );
     const firstAnnotationIdx = target.functions.findIndex(([fn]) =>
       ANNOTATION_FUNCTIONS.has(fn),
@@ -686,6 +692,13 @@ export const flattenAllOf = (
     return inner.with(targetIdx, updated);
   });
 
+// What may follow the object of a part that `mergeOpenAllOf` merges.
+const OPEN_MERGE_TAIL_FUNCTIONS = new Set<string>([
+  'passthrough',
+  'catchall',
+  'nullable',
+] satisfies ZodFunctionName[]);
+
 // The object that accepts and returns the same values as an `allOf` without the
 // `strict` option. Undefined if there is none, or if the object would lose
 // something that a part has, such as a refinement or a description.
@@ -694,18 +707,18 @@ export const mergeOpenAllOf = (
 ): ZodValidationSchemaDefinition | undefined => {
   const parts = flattenAllOf(allOfArgs);
   const isUnknown = ({ functions }: ZodValidationSchemaDefinition) =>
-    functions.length === 1 && functions[0][0] === 'unknown';
+    functions.length === 1 && isFunction(functions[0], 'unknown');
   const objects = parts.filter((part) => !isUnknown(part));
   // These have no properties to merge, but keep every key.
   const keepsKeys = (part: ZodValidationSchemaDefinition) =>
     isUnknown(part) ||
-    (hasFunction(part, ['looseObject', 'passthrough']) &&
+    (hasAnyFunction(part, ['looseObject', 'passthrough']) &&
       childDefinitions(part.functions[0]).length === 0);
   const shapes = objects.filter((part) => !keepsKeys(part));
   const merges = objects.every(({ functions }) =>
     functions
       .slice(1)
-      .every(([fn]) => ['passthrough', 'catchall', 'nullable'].includes(fn)),
+      .every((entry) => OPEN_MERGE_TAIL_FUNCTIONS.has(entry[0])),
   );
   if (!merges || shapes.length === 0 || lossyAllOfMerge(shapes)) return;
   const merged = mergeAllOfObjectParts(shapes, objects.every(isNullablePart));
@@ -721,8 +734,12 @@ export const mergeOpenAllOf = (
   const dropsNestedKeys = functions
     .flatMap(childDefinitions)
     .some((child) =>
-      someEntry(child, ([fn]) =>
-        ['object', 'strictObject', 'namedRef'].includes(fn),
+      someEntry(
+        child,
+        (entry) =>
+          isFunction(entry, 'object') ||
+          isFunction(entry, 'strictObject') ||
+          isFunction(entry, 'namedRef'),
       ),
     );
   // A part that keeps every key also keeps the keys of the objects below them.
@@ -746,7 +763,7 @@ const countDistributedAlternatives = (
       isUnionFunction(part.functions[0][0]) &&
       mayBeObject(part)
     ) {
-      const members = part.functions[0][1] as ZodValidationSchemaDefinition[];
+      const members = getUnionMembers(part);
       let branchTotal = 0;
       for (const member of members) {
         branchTotal += countDistributedAlternatives([member], limit);
@@ -790,8 +807,8 @@ const withExplicitClosure = (
   return [...parts.slice(0, -1), copy];
 };
 
-const isRefinementFunction = ([fn]: [string, unknown]): boolean =>
-  fn === 'refine';
+const isRefinementFunction = (entry: [string, unknown]): boolean =>
+  isFunction(entry, 'refine');
 
 // What a part checks when the value is `null`, or undefined when it rejects it.
 // A named schema is kept, as it is not known here whether it accepts `null`.
@@ -799,37 +816,37 @@ const restrictToNull = (
   part: ZodValidationSchemaDefinition,
 ): ZodValidationSchemaDefinition | undefined => {
   if (part.functions.length === 0) return undefined;
-  if (hasFunction(part, ['nullable', 'nullish'])) {
+  if (hasAnyFunction(part, ['nullable', 'nullish'])) {
     const { after } = splitFunctionsAtNullable(part.functions);
     return {
       functions: [['null', undefined], ...after.filter(isRefinementFunction)],
       consts: [],
     };
   }
-  const [[fn, args], ...rest] = part.functions;
+  const [base, ...rest] = part.functions;
+  const [fn, args] = base;
   const refinements = rest.filter(isRefinementFunction);
-  if (fn === 'allOf' || isUnionFunction(fn)) {
-    const members = (args as ZodValidationSchemaDefinition[]).map(
-      restrictToNull,
-    );
+  if (isFunction(base, 'allOf') || isUnionEntry(base)) {
+    const members = base[1].map(restrictToNull);
     const accepting = members.filter((member) => member !== undefined);
     if (
       accepting.length === 0 ||
-      (fn === 'allOf' && accepting.length < members.length)
+      (isFunction(base, 'allOf') && accepting.length < members.length)
     ) {
       return undefined;
     }
     // An exclusive union still has to reject `null` when several members
     // accept it.
-    const separator = fn === 'allOf' || fn === 'oneOf' ? fn : 'anyOf';
+    const separator =
+      isFunction(base, 'allOf') || isFunction(base, 'oneOf') ? fn : 'anyOf';
     return { functions: [[separator, accepting], ...refinements], consts: [] };
   }
   const acceptsNull =
-    fn === 'null' ||
-    fn === 'unknown' ||
-    fn === 'any' ||
-    fn === 'namedRef' ||
-    (fn === 'literal' && literalKey(args) === 'v:null');
+    isFunction(base, 'null') ||
+    isFunction(base, 'unknown') ||
+    isFunction(base, 'any') ||
+    isFunction(base, 'namedRef') ||
+    (isFunction(base, 'literal') && literalKey(base[1]) === 'v:null');
   return acceptsNull
     ? { functions: [[fn, args], ...refinements], consts: [] }
     : undefined;
@@ -871,7 +888,7 @@ export const distributeOverUnion = (
         // An `allOf` with no `.nullable()` of its own accepts `null` through its
         // members, so all of its refinements run on it.
         const onNull = (
-          hasFunction(part, ['nullable', 'nullish'])
+          hasAnyFunction(part, ['nullable', 'nullish'])
             ? splitFunctionsAtNullable(part.functions).after
             : part.functions
         ).filter(isRefinementFunction);
@@ -889,39 +906,36 @@ export const distributeOverUnion = (
     : rawRest;
 
   const unionClosed = explicitlyClosedDefinitions.has(union);
-  const [[separator, members], ...modifiers] = union.functions;
+  const [[separator], ...modifiers] = union.functions;
   const { before: modBeforeNull, after: modAfterNull } =
     splitFunctionsAtNullable(modifiers);
-  const alternatives = (members as ZodValidationSchemaDefinition[]).map(
-    (member) => {
-      const altNullable =
-        !allNullable && [...rest, member].every(isNullablePart);
-      // The last declaration of a property wins the merge. That is the
-      // member's, unless only the other order keeps every constraint.
-      const memberLast = flattenAllOf([...rest, member]);
-      const memberFirst = flattenAllOf([member, ...rest]);
-      const baseParts =
-        lossyAllOfMerge(memberLast) && !lossyAllOfMerge(memberFirst)
-          ? memberFirst
-          : memberLast;
-      const chosenParts = unionClosed
-        ? withExplicitClosure(baseParts)
-        : baseParts;
-      const merged = mergeAllOfObjectParts(chosenParts, altNullable);
-      // Unmerged members such as a `namedRef` or non-object keep their own
-      // annotations when rendered inside `.and(...)`. Only carry annotations
-      // onto the wrapper when the member is merged or flattened away.
-      const memberKeepsOwnAnnotations =
-        merged === null && chosenParts.includes(member);
-      return {
-        parts: chosenParts,
-        merged,
-        annotations: memberKeepsOwnAnnotations
-          ? []
-          : member.functions.filter(([fn]) => ANNOTATION_FUNCTIONS.has(fn)),
-      };
-    },
-  );
+  const alternatives = getUnionMembers(union).map((member) => {
+    const altNullable = !allNullable && [...rest, member].every(isNullablePart);
+    // The last declaration of a property wins the merge. That is the
+    // member's, unless only the other order keeps every constraint.
+    const memberLast = flattenAllOf([...rest, member]);
+    const memberFirst = flattenAllOf([member, ...rest]);
+    const baseParts =
+      lossyAllOfMerge(memberLast) && !lossyAllOfMerge(memberFirst)
+        ? memberFirst
+        : memberLast;
+    const chosenParts = unionClosed
+      ? withExplicitClosure(baseParts)
+      : baseParts;
+    const merged = mergeAllOfObjectParts(chosenParts, altNullable);
+    // Unmerged members such as a `namedRef` or non-object keep their own
+    // annotations when rendered inside `.and(...)`. Only carry annotations
+    // onto the wrapper when the member is merged or flattened away.
+    const memberKeepsOwnAnnotations =
+      merged === null && chosenParts.includes(member);
+    return {
+      parts: chosenParts,
+      merged,
+      annotations: memberKeepsOwnAnnotations
+        ? []
+        : member.functions.filter(([fn]) => ANNOTATION_FUNCTIONS.has(fn)),
+    };
+  });
   const discriminator = decodeDiscriminatorSeparator(separator);
   // Every option of a discriminated union has to stay a plain non-nullable
   // object without a default wrapper.
@@ -931,7 +945,9 @@ export const distributeOverUnion = (
       !merged.nullable &&
       !merged.defaultEntry &&
       (isZodV4 ||
-        !altParts.some((part) => hasFunction(part, ['refine', 'renameKeys']))),
+        !altParts.some((part) =>
+          hasAnyFunction(part, ['refine', 'renameKeys']),
+        )),
   );
   const distributedUnion: [string, unknown] = [
     discriminator && !keepsDiscriminator ? discriminator.base : separator,
@@ -955,7 +971,7 @@ export const distributeOverUnion = (
   // other parts may accept `null` without all being nullable, check them on
   // `null` in an alternative of its own. It comes first, so `null` does not
   // reach the refinements of the other one, which may expect an object.
-  if (!allNullable && hasFunction(union, ['nullable', 'nullish'])) {
+  if (!allNullable && hasAnyFunction(union, ['nullable', 'nullish'])) {
     const nullParts = rest.map(restrictToNull);
     if (nullParts.every((part) => part !== undefined)) {
       return {
@@ -1009,13 +1025,13 @@ export const strictAllOfMerges = (
   if (mergeAllOfObjectParts(flat) !== null) return [flat];
   const distributed = distributeOverUnion(allOfArgs, isZodV4);
   if (distributed) {
-    const mergesOf = ({
-      functions: [[fn, args]],
-    }: ZodValidationSchemaDefinition): ZodValidationSchemaDefinition[][] => {
-      const members = args as ZodValidationSchemaDefinition[];
-      return fn === 'allOf'
+    const mergesOf = (
+      definition: ZodValidationSchemaDefinition,
+    ): ZodValidationSchemaDefinition[][] => {
+      const members = getBaseArgs(definition, 'allOf');
+      return members
         ? strictAllOfMerges(members, isZodV4)
-        : members.flatMap(mergesOf);
+        : getUnionMembers(definition).flatMap(mergesOf);
     };
     return mergesOf(distributed);
   }
@@ -1073,10 +1089,17 @@ const withoutConstNames = (
 };
 
 // Functions that describe a value without constraining it.
-export const ANNOTATION_FUNCTIONS = new Set(['describe', 'meta']);
+export const ANNOTATION_FUNCTIONS = new Set<string>([
+  'describe',
+  'meta',
+] satisfies ZodFunctionName[]);
 
 // Functions that only allow or forbid a missing or null value.
-const PRESENCE_FUNCTIONS = new Set(['optional', 'nullable', 'nullish']);
+const PRESENCE_FUNCTIONS = new Set<string>([
+  'optional',
+  'nullable',
+  'nullish',
+] satisfies ZodFunctionName[]);
 
 const PLAIN_TYPES = new Set(['string', 'number', 'int', 'boolean']);
 
@@ -1120,15 +1143,13 @@ const literalValuesOf = (
   functions: readonly (readonly [string, unknown])[],
 ): string[] | undefined => {
   if (functions.length !== 1) return undefined;
-  const [fn, args] = functions[0];
-  if (fn === 'literal') return [literalKey(args)];
-  if (fn === 'enum' && typeof args === 'string') {
-    return [...args.matchAll(QUOTED)].map((match) => literalKey(match[0]));
+  const base = functions[0];
+  if (isFunction(base, 'literal')) return [literalKey(base[1])];
+  if (isFunction(base, 'enum') && typeof base[1] === 'string') {
+    return [...base[1].matchAll(QUOTED)].map((match) => literalKey(match[0]));
   }
-  if (fn === 'anyOf' && Array.isArray(args)) {
-    const values = (args as ZodValidationSchemaDefinition[]).map((member) =>
-      literalValuesOf(member.functions),
-    );
+  if (isFunction(base, 'anyOf') && Array.isArray(base[1])) {
+    const values = base[1].map((member) => literalValuesOf(member.functions));
     return values.every((list) => list !== undefined)
       ? values.flat()
       : undefined;
@@ -1150,21 +1171,16 @@ const fitsType = (type: string, key: string): boolean => {
   );
 };
 
-const hasFunction = (
-  definition: ZodValidationSchemaDefinition,
-  names: readonly string[],
-): boolean => definition.functions.some(([fn]) => names.includes(fn));
-
 // Whether the later definition accepts a null or missing value the earlier one
 // rejects. The merge keeps the later one, so that would widen the property.
 const widensPresence = (
   earlier: ZodValidationSchemaDefinition,
   later: ZodValidationSchemaDefinition,
 ): boolean =>
-  (hasFunction(later, ['nullable', 'nullish']) &&
-    !hasFunction(earlier, ['nullable', 'nullish'])) ||
-  (hasFunction(later, ['optional', 'nullish']) &&
-    !hasFunction(earlier, ['optional', 'nullish']));
+  (hasAnyFunction(later, ['nullable', 'nullish']) &&
+    !hasAnyFunction(earlier, ['nullable', 'nullish'])) ||
+  (hasAnyFunction(later, ['optional', 'nullish']) &&
+    !hasAnyFunction(earlier, ['optional', 'nullish']));
 
 const withoutPresence = (
   definition: ZodValidationSchemaDefinition,
@@ -1182,9 +1198,9 @@ const constraints = (
 
 // The inline `int32` range is the format's own limit, written without a
 // constant, so it does not make a definition a different kind of schema.
-const isInt32Bound = ([fn, args]: readonly [string, unknown]): boolean =>
-  (fn === 'min' && args === `${INT32_MIN}`) ||
-  (fn === 'max' && args === `${INT32_MAX}`);
+const isInt32Bound = (entry: readonly [string, unknown]): boolean =>
+  (isFunction(entry, 'min') && entry[1] === `${INT32_MIN}`) ||
+  (isFunction(entry, 'max') && entry[1] === `${INT32_MAX}`);
 
 const isBoundEntry = (entry: unknown): boolean =>
   Array.isArray(entry) &&
@@ -1197,7 +1213,7 @@ const isAnnotationEntry = (entry: unknown): boolean =>
 // A refinement holds user data (a predicate, its options and the values it
 // captures), which is compared as it is, never read as a definition.
 const isRefinementEntry = (entry: unknown): boolean =>
-  Array.isArray(entry) && entry[0] === 'refine';
+  Array.isArray(entry) && isFunction(entry as [string, unknown], 'refine');
 
 // A value without the inline `int32` range at any depth: array items, tuple
 // members, object properties, record values and unions included.
@@ -1252,8 +1268,8 @@ const coversInt32Bounds = (a: unknown, b: unknown): boolean => {
     if (
       a.length === 2 &&
       b.length === 2 &&
-      a[0] === 'oneOf' &&
-      b[0] === 'oneOf'
+      isFunction(a as [string, unknown], 'oneOf') &&
+      isFunction(b as [string, unknown], 'oneOf')
     ) {
       return renderedForComparison(a[1]) === renderedForComparison(b[1]);
     }
@@ -1370,7 +1386,7 @@ const isNarrowing = (
   if (widensPresence(earlier, later)) return false;
   // The same schema made required, or a key that is forbidden altogether.
   if (
-    later.functions[0]?.[0] === 'never' ||
+    hasBaseFunction(later, 'never') ||
     (comparable(withoutPresence(earlier)) ===
       comparable(withoutPresence(later)) &&
       coversInt32Bounds(withoutPresence(later), withoutPresence(earlier)))
@@ -1444,9 +1460,12 @@ const withoutOptional = (
 ): ZodValidationSchemaDefinition => ({
   ...definition,
   functions: definition.functions
-    .filter(([fn]) => fn !== 'optional' && !ANNOTATION_FUNCTIONS.has(fn))
+    .filter(
+      (entry) =>
+        !isFunction(entry, 'optional') && !ANNOTATION_FUNCTIONS.has(entry[0]),
+    )
     .map((entry): (typeof definition.functions)[number] =>
-      entry[0] === 'nullish' ? ['nullable', undefined] : entry,
+      isFunction(entry, 'nullish') ? ['nullable', undefined] : entry,
     ),
 });
 
@@ -1478,15 +1497,11 @@ export const lossyAllOfMerge = (
   for (const part of parts) {
     if (allowOpenParts && isAbsorbedOpenPart(part)) continue;
     const { functions } = part;
-    const [, objectArgs] = functions[0];
-    const args = isObject(objectArgs)
-      ? (objectArgs as Record<string, ZodValidationSchemaDefinition>)
-      : {};
-    const catchall = functions.find(([fn]) => fn === 'catchall');
+    const args = getObjectProperties(functions[0]) ?? {};
     shapes.push({
       keys: new Set(Object.keys(args)),
       args,
-      catchall: catchall?.[1] as ZodValidationSchemaDefinition | undefined,
+      catchall: getFunctionArgs(part, 'catchall'),
     });
     for (const [key, definition] of Object.entries(args)) {
       const rendered = comparable(definition);
@@ -1534,19 +1549,19 @@ export const lossyAllOfMerge = (
   // rendered parts cannot tell an explicit `additionalProperties: false` from
   // a member that says nothing.
   const extraKeyRules = new Set(
-    parts.flatMap(({ functions }): string[] => {
-      const [fn, objectArgs] = functions[0];
+    parts.flatMap((part): string[] => {
+      const [, objectArgs] = part.functions[0];
       if (!isObject(objectArgs) || Object.keys(objectArgs).length === 0) {
         return [];
       }
       if (
-        fn === 'looseObject' ||
-        functions.some(([f]) => f === 'passthrough')
+        hasBaseFunction(part, 'looseObject') ||
+        hasAnyFunction(part, ['passthrough'])
       ) {
         return ['any'];
       }
-      const catchall = functions.find(([f]) => f === 'catchall');
-      return catchall ? [comparable(catchall[1])] : [];
+      const catchall = getFunctionArgs(part, 'catchall');
+      return catchall ? [comparable(catchall)] : [];
     }),
   );
   // Rules that are the same apart from the range, with the range in different
