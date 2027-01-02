@@ -90,9 +90,14 @@ import {
   decodeDiscriminatorSeparator,
   encodeDiscriminatorSeparator,
   explicitlyClosedDefinitions,
+  getBaseArgs,
+  getFunctionArgs,
+  hasAnyFunction,
+  hasBaseFunction,
   INT32_MAX,
   INT32_MIN,
   isComponentSchemaRef,
+  isFunction,
   objectDefaults,
   siblingPropertyOverrides,
   type TimeOptions,
@@ -107,7 +112,7 @@ import {
   getComponentInput,
   getItemContext,
   getPropertyContext,
-  isUnionFunction,
+  isUnionEntry,
   type NamedRefArgs,
 } from './json-input';
 import { logger } from './logger';
@@ -263,9 +268,7 @@ export const generateZodValidationSchemaDefinition = (
     },
   ): void => {
     const refRequired = rules?.required ?? false;
-    const namedRef = functions.find(([fn]) => fn === 'namedRef')?.[1] as
-      | { sourceRef: string }
-      | undefined;
+    const namedRef = getFunctionArgs({ functions }, 'namedRef');
     // A string const next to the default decides whether the default is kept,
     // so generate the two together.
     const constTarget =
@@ -276,17 +279,20 @@ export const generateZodValidationSchemaDefinition = (
       siblingSchema.default !== undefined &&
       (!isObject(constTarget) ||
         !isString(constTarget.const) ||
-        generateZodValidationSchemaDefinition(
-          {
-            ...constTarget,
-            default: siblingSchema.default,
-          } as OpenApiSchemaObject,
-          context,
-          name,
-          strict,
-          isZodV4,
-          { required: true, useReusableSchemas: true },
-        ).functions.some(([fn]) => fn === 'default' || fn === 'prefault'));
+        hasAnyFunction(
+          generateZodValidationSchemaDefinition(
+            {
+              ...constTarget,
+              default: siblingSchema.default,
+            } as OpenApiSchemaObject,
+            context,
+            name,
+            strict,
+            isZodV4,
+            { required: true, useReusableSchemas: true },
+          ),
+          ['default', 'prefault'],
+        ));
 
     if (!refRequired && !refHasDefault) {
       functions.push(['optional', undefined]);
@@ -1110,10 +1116,9 @@ export const generateZodValidationSchemaDefinition = (
       definition: ZodValidationSchemaDefinition,
     ): boolean =>
       definition.functions.some(
-        ([fn, args]) =>
-          fn === 'refine' ||
-          (fn === 'allOf' &&
-            (args as ZodValidationSchemaDefinition[]).some(hasRootRefinements)),
+        (entry) =>
+          isFunction(entry, 'refine') ||
+          (isFunction(entry, 'allOf') && entry[1].some(hasRootRefinements)),
       );
     const hasPotentialReusableRefinements =
       useReusableSchemas &&
@@ -1142,8 +1147,8 @@ export const generateZodValidationSchemaDefinition = (
     // branch whose merged result is nullable or defaulted falls back to a plain
     // union.
     const hasNonPlainAllOfBranch = baseSchemas.some((member) => {
-      if (member.functions[0]?.[0] !== 'allOf') return false;
-      const inner = member.functions[0][1] as ZodValidationSchemaDefinition[];
+      const inner = getBaseArgs(member, 'allOf');
+      if (!inner) return false;
       const merged = mergeAllOfObjectParts(
         flattenAllOf(inner),
         inner.every(isNullablePart),
@@ -1266,8 +1271,7 @@ export const generateZodValidationSchemaDefinition = (
       functions.push([unionSeparator, baseSchemas]);
     }
     if (isUnsupportedError(context)) {
-      const allOfArgs = (functions.find(([fn]) => fn === 'allOf')?.[1] ??
-        []) as ZodValidationSchemaDefinition[];
+      const allOfArgs = getFunctionArgs({ functions }, 'allOf') ?? [];
       if (strict && exceedsDistributionLimit(allOfArgs)) {
         reportUnsupported(
           context,
@@ -1281,11 +1285,10 @@ export const generateZodValidationSchemaDefinition = (
       const merged = [
         ...strictMerges,
         ...(decodeDiscriminatorSeparator(unionSeparator)
-          ? baseSchemas.flatMap((member) =>
-              member.functions[0]?.[0] === 'allOf'
-                ? [member.functions[0][1] as ZodValidationSchemaDefinition[]]
-                : [],
-            )
+          ? baseSchemas.flatMap((member) => {
+              const parts = getBaseArgs(member, 'allOf');
+              return parts ? [parts] : [];
+            })
           : []),
       ];
       // An explicit `additionalProperties: false` on a top-level member, or
@@ -1588,17 +1591,12 @@ export const generateZodValidationSchemaDefinition = (
     const blobTypeName = getGlobalTypeNames(context).blob;
     const first = functions.at(0);
     const isBinaryDefaultMismatch =
-      (first?.[0] === 'instanceof' && first[1] === blobTypeName) ||
-      (first !== undefined &&
-        isUnionFunction(first[0]) &&
-        isString(schema.default) &&
-        hasBinaryMember(
-          first[1] as ZodValidationSchemaDefinition[],
-          blobTypeName,
-        ) &&
-        !(first[1] as ZodValidationSchemaDefinition[]).some(
-          acceptsStringDefinition,
-        ));
+      first !== undefined &&
+      ((isFunction(first, 'instanceof') && first[1] === blobTypeName) ||
+        (isUnionEntry(first) &&
+          isString(schema.default) &&
+          hasBinaryMember(first[1], blobTypeName) &&
+          !first[1].some(acceptsStringDefinition)));
     // A JSON default cannot be a Blob. Apply it only to a missing input,
     // keeping the file check intact for values that were supplied. It goes
     // first, as the schema itself may accept `undefined`.
@@ -2242,14 +2240,11 @@ export const generateZodValidationSchemaDefinition = (
   // otherwise (allOf/oneOf/anyOf, a date with `useDates`, binary) is left as
   // it was.
   const hasFixedValue =
-    hasNonArrayEnum ||
-    functions.some(([fn]) => fn === 'literal' || fn === 'codec');
+    hasNonArrayEnum || hasAnyFunction({ functions }, ['literal', 'codec']);
 
   // An integer that also declares `properties` or `additionalProperties`
   // renders as an object or record, which has no numeric bounds.
-  const hasNumberBase = functions.some(
-    ([fn]) => fn === 'int' || fn === 'number',
-  );
+  const hasNumberBase = hasAnyFunction({ functions }, ['int', 'number']);
 
   if (
     !hasFixedValue &&
@@ -2445,9 +2440,9 @@ export const generateZodValidationSchemaDefinition = (
   if (context.jsonInput && hasNumberBase && isBigIntModel(schema, context)) {
     const integer = functions
       .splice(0)
-      .map(([fn, args]): [string, unknown] => [
-        fn === 'number' ? 'int' : fn,
-        args,
+      .map((entry): [string, unknown] => [
+        isFunction(entry, 'number') ? 'int' : entry[0],
+        entry[1],
       ]);
     functions.push(
       ...getBigIntFunctions(
@@ -2511,9 +2506,10 @@ export const generateZodValidationSchemaDefinition = (
     );
   }
 
-  const isNever = functions.length === 1 && functions[0][0] === 'never';
+  const isNever =
+    functions.length === 1 && hasBaseFunction({ functions }, 'never');
   // `zod.null()` accepts null already.
-  const isNull = functions[0]?.[0] === 'null';
+  const isNull = hasBaseFunction({ functions }, 'null');
   if (!required && nullable && !isNever && !isNull) {
     functions.push(['nullish', undefined]);
   } else if (nullable && !isNever && !isNull) {
