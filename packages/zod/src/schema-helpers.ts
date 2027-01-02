@@ -36,11 +36,12 @@ import {
 import { dereference, tryResolveRefSchema } from './dereference';
 import { assertZodMethodName, PURE_COMMENT } from './export-emitter';
 import {
-  decodeDiscriminatorSeparator,
   isComponentSchemaRef,
+  isFunction,
   type PropertyRename,
   type ZodValidationSchemaDefinition,
 } from './ir';
+import { isUnionEntry } from './json-input';
 import { hasRenderablePropertyNames } from './unsupported';
 
 /**
@@ -1128,19 +1129,9 @@ export const isPermissiveDefinition = (
 ): boolean => {
   const first = definition.functions.at(0);
   if (!first) return true;
-  const [fn, args] = first;
-  if (fn === 'unknown' || fn === 'any') return true;
-  const base = decodeDiscriminatorSeparator(fn)?.base ?? fn;
-  if (base === 'oneOf' || base === 'anyOf') {
-    return (args as ZodValidationSchemaDefinition[]).some(
-      isPermissiveDefinition,
-    );
-  }
-  if (base === 'allOf') {
-    return (args as ZodValidationSchemaDefinition[]).every(
-      isPermissiveDefinition,
-    );
-  }
+  if (isFunction(first, 'unknown') || isFunction(first, 'any')) return true;
+  if (isUnionEntry(first)) return first[1].some(isPermissiveDefinition);
+  if (isFunction(first, 'allOf')) return first[1].every(isPermissiveDefinition);
   return false;
 };
 
@@ -1373,9 +1364,9 @@ export const mergePropertyRenames = (
 ): PropertyRename[] => {
   const renames = new Map<string, PropertyRename>();
   for (const part of parts) {
-    for (const [fn, args] of part.functions) {
-      if (fn !== 'renameKeys') continue;
-      for (const rename of args as PropertyRename[]) {
+    for (const entry of part.functions) {
+      if (!isFunction(entry, 'renameKeys')) continue;
+      for (const rename of entry[1]) {
         renames.set(rename.from, rename);
       }
     }
