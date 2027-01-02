@@ -179,6 +179,20 @@ describe('component constants', () => {
     expect(text).toContain(`readonly "kind": 'a' | 'b\\'c'`);
   });
 
+  it('types the items after the prefix of a tuple', () => {
+    const text = components({
+      Node: {
+        type: 'array',
+        prefixItems: [{ type: 'string' }],
+        items: { anyOf: [ref('Node'), { type: 'number' }] },
+      },
+    });
+    expect(text).toContain(
+      'export type Node = readonly [string, ...(Node | number)[]]',
+    );
+    expect(declaredTypeErrors(text)).toEqual([]);
+  });
+
   it('names a component like a reserved global with a suffix', () => {
     const text = components({
       File: { type: 'string' },

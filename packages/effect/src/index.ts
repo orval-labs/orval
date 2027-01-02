@@ -212,6 +212,18 @@ export interface EffectValidationSchemaDefinition {
 
 const minAndMaxTypes = new Set(['number', 'string', 'array']);
 
+const isTuple = (schema: OpenApiNonBooleanSchemaObject): boolean =>
+  resolveEffectType(schema) === 'tuple' &&
+  Array.isArray(schema.prefixItems) &&
+  schema.prefixItems.length > 0;
+
+// Whether a tuple can have items after its `prefixItems`.
+const isOpenTuple = (schema: OpenApiNonBooleanSchemaObject): boolean =>
+  isTuple(schema) &&
+  !!schema.items &&
+  (schema.maxItems === undefined ||
+    schema.maxItems > (schema.prefixItems as unknown[]).length);
+
 // An escape that means a code point or a property only with the `u` flag.
 const UNICODE_ESCAPE = /(^|[^\\])(?:\\\\)*\\[pPu]\{/;
 
@@ -931,12 +943,13 @@ export const generateEffectValidationSchemaDefinition = (
   const type = resolveEffectType(schema);
   const required = rules?.required ?? false;
   const nullable = isNullableType(schema);
+  const isList = type === 'array' || isOpenTuple(schema);
   const min =
     type === 'number'
       ? schema.minimum
       : type === 'string'
         ? schema.minLength
-        : type === 'array'
+        : isList
           ? schema.minItems
           : undefined;
   const max =
@@ -944,7 +957,7 @@ export const generateEffectValidationSchemaDefinition = (
       ? schema.maximum
       : type === 'string'
         ? schema.maxLength
-        : type === 'array'
+        : isList
           ? schema.maxItems
           : undefined;
 
@@ -1274,26 +1287,45 @@ export const generateEffectValidationSchemaDefinition = (
             : [];
 
           if (prefixItems.length > 0) {
-            functions.push([
-              'tuple',
-              prefixItems.map((item, idx) =>
-                generateEffectValidationSchemaDefinition(
-                  // The prefix items went through the ref policy with the
-                  // tuple, so dereferencing again would inline kept refs.
-                  isReusableSchemasEnabled(context)
-                    ? item
-                    : dereference(item, context),
-                  context,
-                  camel(`${name}-${idx}-item`),
-                  strict,
-                  {
-                    required: true,
-                    constNameRegistry,
-                    urlEncoded,
-                  },
-                ),
+            const members = prefixItems.map((item, idx) =>
+              generateEffectValidationSchemaDefinition(
+                // The prefix items went through the ref policy with the
+                // tuple, so dereferencing again would inline kept refs.
+                isReusableSchemasEnabled(context)
+                  ? item
+                  : dereference(item, context),
+                context,
+                camel(`${name}-${idx}-item`),
+                strict,
+                {
+                  required: true,
+                  constNameRegistry,
+                  urlEncoded,
+                },
               ),
-            ]);
+            );
+            if (isOpenTuple(schema)) {
+              // The last member is the schema of every item after the prefix.
+              functions.push([
+                'openTuple',
+                [
+                  ...members,
+                  generateEffectValidationSchemaDefinition(
+                    schema.items,
+                    context,
+                    camel(`${name}-item`),
+                    strict,
+                    {
+                      required: true,
+                      constNameRegistry,
+                      urlEncoded,
+                    },
+                  ),
+                ],
+              ]);
+            } else {
+              functions.push(['tuple', members]);
+            }
           }
         }
         break;
@@ -1486,11 +1518,17 @@ export const generateEffectValidationSchemaDefinition = (
     hasNonArrayEnum ||
     functions.some(([fn]) => fn === 'literal' || fn === 'formatSchema');
 
-  if (!hasFixedValue && isString(type) && minAndMaxTypes.has(type)) {
+  if (
+    !hasFixedValue &&
+    isString(type) &&
+    (minAndMaxTypes.has(type) || isList)
+  ) {
     // Effect 3 rejects 0 as the argument of `S.minItems` and `S.maxItems`. A
     // minimum of 0 checks nothing and a maximum of 0 is an empty array. Only
-    // reusable schemas apply this.
-    const isCountBound = type === 'array' && isReusableSchemasEnabled(context);
+    // reusable schemas and open tuples apply this.
+    const isCountBound =
+      isOpenTuple(schema) ||
+      (type === 'array' && isReusableSchemasEnabled(context));
     const shouldUseExclusiveMin = exclusiveMin !== undefined;
     const shouldUseExclusiveMax = exclusiveMax !== undefined;
 
@@ -1657,6 +1695,7 @@ const CONSTRUCTORS = new Set([
   'any',
   'array',
   'tuple',
+  'openTuple',
   'object',
   'strictObject',
   'looseObject',
@@ -1785,7 +1824,7 @@ const determineBaseType = (
   for (const [fn] of functions) {
     if (fn === 'string') return 'string';
     if (fn === 'number') return 'number';
-    if (fn === 'array') return 'array';
+    if (fn === 'array' || fn === 'openTuple') return 'array';
   }
   return 'unknown';
 };
@@ -2190,7 +2229,7 @@ export const parseEffectValidationSchemaDefinition = (
     const [fn, arg] = functions.find(([fn]) => CONSTRUCTORS.has(fn)) ?? [];
     return fn === 'allOf' || fn === 'oneOf' || fn === 'anyOf'
       ? membersOf(arg).some(takesArrays)
-      : fn === 'array' || fn === 'tuple';
+      : fn === 'array' || fn === 'tuple' || fn === 'openTuple';
   };
 
   // A side union that checks is a filter on the result. Any other one renders
@@ -2615,6 +2654,16 @@ export const parseEffectValidationSchemaDefinition = (
           .join(', ');
         return isEffectV4 ? `S.Tuple([${items}])` : `S.Tuple(${items})`;
       }
+      case 'openTuple': {
+        const members = (arg as EffectValidationSchemaDefinition[]).map((d) =>
+          renderSchema(d, false),
+        );
+        const items = members.slice(0, -1).join(', ');
+        const rest = members.at(-1);
+        return isEffectV4
+          ? `S.TupleWithRest(S.Tuple([${items}]), [${rest}])`
+          : `S.Tuple([${items}], ${rest})`;
+      }
       case 'object':
       case 'strictObject':
       case 'looseObject': {
@@ -2974,7 +3023,7 @@ const parseBodyAndResponse = ({
       : undefined,
   );
 
-  if (resolvedJsonSchema.items) {
+  if (resolvedJsonSchema.items && !isTuple(resolvedJsonSchema)) {
     // Emitted as bare expressions (`S.minItems(${min})`), so they get the same
     // finite-number assertion the scalar constraint block applies — nothing
     // upstream validates them.

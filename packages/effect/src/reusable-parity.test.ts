@@ -432,6 +432,34 @@ describe('flag parity', () => {
     );
   });
 
+  it('keeps the prefix of an open tuple body', async () => {
+    const schemas: Schemas = {
+      Item: {
+        type: 'object',
+        required: ['id'],
+        properties: { id: { type: 'string' } },
+      },
+    };
+    const scenario: Scenario = {
+      schemas,
+      schema: {
+        type: 'array',
+        prefixItems: [{ type: 'string' }, { type: 'number' }],
+        items: ref('Item'),
+      },
+    };
+    const decode = S.decodeUnknownSync(await build(scenario, false));
+    expect(decode(['a', 1, { id: 'x' }])).toEqual(['a', 1, { id: 'x' }]);
+    expect(() => decode([{ id: 'x' }])).toThrow();
+    await expectParity(scenario, [
+      ['a', 1],
+      ['a', 1, { id: 'x' }],
+      ['a', 1, {}],
+      [{ id: 'x' }],
+      [],
+    ]);
+  });
+
   it('keeps an array body with its length limits', async () => {
     const schemas: Schemas = {
       Item: {

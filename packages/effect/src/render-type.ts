@@ -142,6 +142,13 @@ export const renderEffectType = (
           .map((member) => render(member, false).text)
           .join(', ')}]`;
       }
+      case 'openTuple': {
+        const types = membersOf(arg).map(
+          (member) => render(member, false).text,
+        );
+        const rest = types.pop() ?? 'unknown';
+        return `readonly [${[...types, `...(${rest})[]`].join(', ')}]`;
+      }
       case 'object':
       case 'strictObject':
       case 'looseObject': {
