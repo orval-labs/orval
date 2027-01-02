@@ -505,7 +505,8 @@ const getSubschemas = (schema: OpenApiNonBooleanSchemaObject): unknown[] => [
 /**
  * True when `schemaOrRef`, or anything it refers to, satisfies `matches`:
  * `$ref` the schema it is asked about, for recursion, or a value the walk
- * converts, for the warning on a dropped recursive schema.
+ * converts, for the warning on a dropped recursive schema and to skip a walk
+ * that converts nothing.
  */
 const reachesSchema = (
   schemaOrRef: unknown,
@@ -3307,6 +3308,15 @@ export const getQueryParamsFormatTypeEncoding = ({
         return encodeDateLeafStatement(read, write, dateEncode ?? 'String');
       },
     };
+    // The walk takes every path through schemas that refer to each other, so a
+    // parameter without a value to encode skips it.
+    if (
+      !reachesSchema(parameter.schema, context, (schema) =>
+        mode.isLeaf(schema, context),
+      )
+    ) {
+      return [];
+    }
     return buildStatements({
       schema: {
         type: 'object',

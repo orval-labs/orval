@@ -9875,6 +9875,35 @@ describe('query parameter formatType values', () => {
     );
   });
 
+  it('reads schemas that refer to each other once when there is nothing to encode', () => {
+    const names = Array.from({ length: 7 }, (_, index) => `Node${index}`);
+    const refs = Object.fromEntries(
+      names.map((name) => [name, { $ref: `#/components/schemas/${name}` }]),
+    );
+    let reads = 0;
+    const schemas = Object.fromEntries(
+      names.map((name) => [
+        name,
+        {
+          type: 'object' as const,
+          get properties() {
+            reads++;
+            return refs;
+          },
+        },
+      ]),
+    );
+
+    expect(
+      getQueryParamsFormatTypeEncoding({
+        parameters: [parameter('filter', refs.Node0)],
+        operationName: 'listNodes',
+        context: makeContext(schemas),
+      }),
+    ).toBeUndefined();
+    expect(reads).toBe(names.length);
+  });
+
   it('sends a value without encode through String() and warns when read', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const encoding = getQueryParamsFormatTypeEncoding({
