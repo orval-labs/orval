@@ -6,5 +6,8 @@
  */
 import type { ScalarWrapper } from './scalarWrapper';
 
-export type ScalarItem = ScalarWrapper &
-  Required<Pick<ScalarWrapper, Extract<keyof ScalarWrapper, 'id'>>>;
+export type ScalarItem = ScalarWrapper extends infer T
+  ? T extends unknown
+    ? T & Required<Pick<T, Extract<keyof T, 'id'>>>
+    : T
+  : never;

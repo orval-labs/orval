@@ -1,6 +1,8 @@
 import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
-import type { OpenApiSchemaObject } from '../types';
+import { stringList } from '../schema-graph/schema-keys';
+import type { OpenApiReferenceObject, OpenApiSchemaObject } from '../types';
+import { isObject } from './assertion';
 
 /**
  * Read a schema object's `required` keyword.
@@ -29,4 +31,64 @@ export function getRequiredKeys(schema: OpenApiSchemaObject, name: string) {
       required,
     )}\`, but a schema object's \`required\` must be an array of property names. A boolean \`required\` belongs on the request body object or on a parameter, not on the schema it references.`,
   );
+}
+
+/** The keys a schema requires that its own `properties` do not declare. */
+export function getUndeclaredRequiredKeys(
+  schema: Record<string, unknown>,
+): string[] {
+  const properties = isObject(schema.properties) ? schema.properties : {};
+  return stringList(schema.required).filter(
+    (key) => !Object.hasOwn(properties, key),
+  );
+}
+
+/**
+ * The keys that a schema, or a member of its `allOf`, `oneOf` or `anyOf` at any
+ * depth, declares without requiring them itself. `resolve` follows the `$ref`
+ * of a member.
+ */
+export function getOptionalKeys(
+  schema: object,
+  resolve: (
+    member: OpenApiSchemaObject | OpenApiReferenceObject,
+  ) => object | undefined,
+): Set<string> {
+  const keys = new Set<string>();
+  // A set also walks the members that are added to it during the loop.
+  const schemas = new Set<object>([schema]);
+  for (const current of schemas) {
+    const { properties, required, allOf, oneOf, anyOf } = current as Record<
+      string,
+      unknown
+    >;
+    if (isObject(properties)) {
+      const ownRequired = stringList(required);
+      for (const key of Object.keys(properties)) {
+        if (!ownRequired.includes(key)) keys.add(key);
+      }
+    }
+    for (const member of [allOf, oneOf, anyOf].flatMap((members) =>
+      Array.isArray(members)
+        ? (members as (OpenApiSchemaObject | OpenApiReferenceObject)[])
+        : [],
+    )) {
+      const resolved = resolve(member);
+      if (resolved) schemas.add(resolved);
+    }
+  }
+  return keys;
+}
+
+/** The schema with `keys` required as well. */
+export function withRequiredKeys<T extends object>(
+  schema: T & { required?: unknown },
+  keys: string[],
+): T {
+  return keys.length === 0
+    ? schema
+    : {
+        ...schema,
+        required: [...new Set([...stringList(schema.required), ...keys])],
+      };
 }

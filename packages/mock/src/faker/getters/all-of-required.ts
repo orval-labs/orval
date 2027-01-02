@@ -1,5 +1,6 @@
 import {
   type ContextSpec,
+  getOptionalKeys,
   getRefInfo,
   type OpenApiNonBooleanSchemaObject,
 } from '@orval/core';
@@ -50,9 +51,6 @@ function derefAllOfMember(
 // model requires would flip the #910 cyclic-reference guard from omission to
 // `key: null` on a property the type keeps optional. Direct members are
 // exempt: their `required` applies to the composition being emitted now.
-//
-// Returns the declared property names alongside `required` so callers one
-// level up can apply the same boundary filter.
 interface AllOfGraphNode {
   ownProps: string[];
   ownRequired: string[];
@@ -61,10 +59,8 @@ interface AllOfGraphNode {
 
 function collectNestedAllOf(
   rootSchema: Partial<OpenApiNonBooleanSchemaObject>,
-  rootProps: string[],
   context: ContextSpec,
   memberSeen: Set<string>,
-  declared: Set<string>,
   required: string[],
   requiredSet: Set<string>,
 ): void {
@@ -106,17 +102,15 @@ function collectNestedAllOf(
 
   const makeNode = (
     schema: Partial<OpenApiNonBooleanSchemaObject>,
-    ownPropsOverride?: string[],
   ): AllOfGraphNode => {
     const existing = nodeBySchema.get(schema);
     if (existing) return existing;
 
     const properties = schema.properties as Record<string, unknown> | undefined;
     const ownProps =
-      ownPropsOverride ??
-      (properties && typeof properties === 'object'
+      properties && typeof properties === 'object'
         ? Object.keys(properties)
-        : []);
+        : [];
     const node: AllOfGraphNode = {
       ownProps,
       ownRequired: Array.isArray(schema.required) ? schema.required : [],
@@ -127,7 +121,7 @@ function collectNestedAllOf(
   };
 
   // Iterative graph construction avoids stack overflow on deep linear chains.
-  const rootNode = makeNode(rootSchema, rootProps);
+  const rootNode = makeNode(rootSchema);
   const expanded = new Set<AllOfGraphNode>();
   const buildQueue: Array<{
     schema: Partial<OpenApiNonBooleanSchemaObject>;
@@ -237,12 +231,6 @@ function collectNestedAllOf(
     }
   }
 
-  const rootScc = sccOf.get(rootNode);
-  if (rootScc !== undefined) {
-    for (const prop of sccDeclared[rootScc]) {
-      declared.add(prop);
-    }
-  }
   // Boundary filter per parent node: a child's `required` names survive only
   // when declared in the parent's own `properties` or reachable `allOf` subgraph.
   for (const parent of nodeBySchema.values()) {
@@ -260,32 +248,21 @@ function collectNestedAllOf(
   }
 }
 
-export function collectAllOfRequiredWithDeclared(
+export function collectAllOfRequired(
   schemas: MockSchema[],
   context: ContextSpec,
-  seen: Set<string>,
-): { required: string[]; declared: Set<string> } {
+): string[] {
   const required: string[] = [];
   const requiredSet = new Set<string>();
-  const declared = new Set<string>();
 
   for (const val of schemas) {
     // Keep the cycle guard scoped to each direct member so a target visited
     // inside one member's nested chain can still be evaluated as a later direct
     // member whose `required` counts unfiltered.
-    const memberSeen = new Set(seen);
+    const memberSeen = new Set<string>();
     const schema = derefAllOfMember(val, context, memberSeen);
     if (!schema) {
       continue;
-    }
-
-    const properties = schema.properties as Record<string, unknown> | undefined;
-    const ownProps =
-      properties && typeof properties === 'object'
-        ? Object.keys(properties)
-        : [];
-    for (const key of ownProps) {
-      declared.add(key);
     }
 
     if (Array.isArray(schema.required)) {
@@ -298,24 +275,20 @@ export function collectAllOfRequiredWithDeclared(
     }
 
     if (Array.isArray(schema.allOf)) {
-      collectNestedAllOf(
-        schema,
-        ownProps,
-        context,
-        memberSeen,
-        declared,
-        required,
-        requiredSet,
-      );
+      collectNestedAllOf(schema, context, memberSeen, required, requiredSet);
     }
   }
 
-  return { required, declared };
+  return required;
 }
 
-export function collectAllOfRequired(
-  schemas: MockSchema[],
+/** The keys a schema or one of its members declares without requiring them. */
+export function collectOptionalKeys(
+  schema: MockSchema,
   context: ContextSpec,
-): string[] {
-  return collectAllOfRequiredWithDeclared(schemas, context, new Set()).required;
+): Set<string> {
+  const resolve = (member: unknown) =>
+    derefAllOfMember(member as MockSchema, context, new Set());
+  const target = resolve(schema);
+  return target ? getOptionalKeys(target, resolve) : new Set();
 }

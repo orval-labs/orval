@@ -10,25 +10,14 @@
  * @nullable
  */
 export type HolderChild =
-  | (unknown &
+  | ((unknown &
       ({
         id?: string;
-      } | null) &
-      Required<
-        Pick<
-          unknown &
-            ({
-              id?: string;
-            } | null),
-          Extract<
-            keyof (unknown &
-              ({
-                id?: string;
-              } | null)),
-            'id'
-          >
-        >
-      > &
+      } | null) extends infer T
+      ? T extends unknown
+        ? T & Required<Pick<T, Extract<keyof T, 'id'>>>
+        : T
+      : never) &
       (Required<
         Pick<
           NonNullable<

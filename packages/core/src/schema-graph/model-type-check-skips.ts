@@ -6,6 +6,7 @@ import {
   getFormDataFieldFileType,
   isOctetStreamContentType,
 } from '../utils/content-type';
+import { getUndeclaredRequiredKeys } from '../utils/required';
 import {
   CIRCULAR_REF_WARNING,
   dereferenceWithPolicy,
@@ -177,14 +178,6 @@ const isBigInteger = (schema: Record<string, unknown>): boolean => {
   );
 };
 
-// The keys the schema requires that none of its own properties declares.
-const undeclaredRequiredKeys = (schema: Record<string, unknown>): string[] => {
-  const properties = isObject(schema.properties) ? schema.properties : {};
-  return stringList(schema.required).filter(
-    (key) => !Object.hasOwn(properties, key),
-  );
-};
-
 // Whether the schema requires a key that none of its properties declares.
 // Members of an `allOf` are read through their parent, which declares the
 // key, and a schema that holds a composition leaves the key to its members.
@@ -196,35 +189,7 @@ const requiresUndeclaredProperty = (
   role !== 'allOf' &&
   !hasComposition(schema) &&
   !isUntyped(schema) &&
-  undeclaredRequiredKeys(schema).length > 0;
-
-// Whether an alternative may declare the key itself, which is where the
-// generated schema requires it. One that is an object without the property
-// leaves the key alone.
-const mayDeclareKey = (target: Record<string, unknown>, key: string): boolean =>
-  getRef(target) !== undefined ||
-  hasComposition(target) ||
-  (isObject(target.properties) && Object.hasOwn(target.properties, key));
-
-// Whether the schema requires a key that an alternative declares without
-// requiring it. The schema requires the key wherever an alternative declares
-// it, and the model leaves each one as it declares it.
-const requiresKeyOfAlternatives = (
-  schema: Record<string, unknown>,
-  { context }: ConstructSite,
-): boolean => {
-  const alternatives = alternativesOf(schema);
-  return undeclaredRequiredKeys(schema).some((key) =>
-    alternatives.some((alternative) => {
-      const { schema: target } = resolveSelf(alternative, context, new Set());
-      return (
-        isObject(target) &&
-        mayDeclareKey(target, key) &&
-        !stringList(target.required).includes(key)
-      );
-    }),
-  );
-};
+  getUndeclaredRequiredKeys(schema).length > 0;
 
 // Whether a component is written as a constant object: every property is a
 // `const`, and the model then requires every key.
@@ -740,12 +705,6 @@ const LOOSE_CONSTRUCTS: readonly LooseConstruct[] = [
       'a required key without a property is validated as unknown, which the model leaves out',
     libraries: ['valibot'],
     isIn: requiresUndeclaredProperty,
-  },
-  {
-    reason:
-      'a required key that only the alternatives declare is required in each of them, which the model does not',
-    libraries: ['valibot'],
-    isIn: requiresKeyOfAlternatives,
   },
   {
     reason:

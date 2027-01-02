@@ -1638,7 +1638,7 @@ test('default issue-3750 keeps plain Required<Pick> for parent properties', asyn
   // the required key must stay guarded to avoid Pick<T, 'id'> violating a
   // `keyof T = never` constraint.
   expect(refNullableItemDetail).toMatch(
-    /Required<\s*Pick<[\s\S]*Extract<\s*keyof \(/,
+    /Required<\s*Pick<[\s\S]*Extract<keyof T, 'id'>/,
   );
 });
 
@@ -1719,10 +1719,10 @@ test('default regressions collect only guaranteed keys through nested allOf refs
   expect(unionItem).toContain('Required<');
   expect(unionItem).not.toContain('Extract<');
 
-  expect(scalarItem).toContain("Extract<keyof ScalarWrapper, 'id'>");
+  expect(scalarItem).toContain("Extract<keyof T, 'id'>");
   expect(scalarItem).not.toContain("Pick<ScalarWrapper, 'id'>");
 
-  expect(nestedUnionItem).toContain("Extract<keyof NestedUnionWrapper, 'id'>");
+  expect(nestedUnionItem).toContain("Extract<keyof T, 'id'>");
   expect(nestedUnionItem).not.toContain("Pick<NestedUnionWrapper, 'id'>");
 
   expect(nestedComposedUnionItem).toContain(
@@ -1738,15 +1738,13 @@ test('default regressions collect only guaranteed keys through nested allOf refs
   expect(refMemberUnionItem).toContain("Pick<RefMemberUnionWrapper, 'id'>");
   expect(refMemberUnionItem).not.toContain('Extract<');
 
-  expect(enumUnionItem).toContain("Extract<keyof EnumUnionWrapper, 'id'>");
+  expect(enumUnionItem).toContain("Extract<keyof T, 'id'>");
   expect(enumUnionItem).not.toContain("Pick<EnumUnionWrapper, 'id'>");
 
-  expect(siblingEnumItem).toContain("Extract<keyof SiblingEnumWrapper, 'id'>");
+  expect(siblingEnumItem).toContain("Extract<keyof T, 'id'>");
   expect(siblingEnumItem).not.toContain("Pick<SiblingEnumWrapper, 'id'>");
 
-  expect(canonicalNullableOneOfItem).toContain(
-    "Extract<keyof CanonicalNullableOneOfWrapper, 'id'>",
-  );
+  expect(canonicalNullableOneOfItem).toContain("Extract<keyof T, 'id'>");
   expect(canonicalNullableOneOfItem).not.toContain(
     "Pick<CanonicalNullableOneOfWrapper, 'id'>",
   );

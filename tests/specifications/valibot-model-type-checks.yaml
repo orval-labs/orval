@@ -244,3 +244,23 @@ components:
       properties:
         pair:
           $ref: '#/paths/~1pairs/get/responses/200/content/application~1json/schema'
+    # The required key applies to each member of the union that is referenced.
+    OnlineChannel:
+      oneOf:
+        - type: object
+          properties:
+            id:
+              type: string
+        - type: object
+          required: [device]
+          properties:
+            device:
+              type: string
+    Channel:
+      required: [id]
+      oneOf:
+        - $ref: '#/components/schemas/OnlineChannel'
+        - type: object
+          properties:
+            id:
+              type: number

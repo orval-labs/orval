@@ -130,6 +130,14 @@ const spec = {
       'saveUnionOwnRequired',
       ref('UnionOwnRequired'),
     ),
+    '/union-required-default': operation(
+      'saveUnionRequiredDefault',
+      ref('UnionRequiredDefault'),
+    ),
+    '/required-variant': operation(
+      'saveRequiredVariant',
+      ref('RequiredVariant'),
+    ),
     '/required-in-union': operation(
       'saveRequiredInUnion',
       ref('RequiredInUnion'),
@@ -1164,6 +1172,45 @@ const spec = {
           },
         ],
       },
+      // The union requires a key that has a default in its members.
+      DefaultIdNode: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', default: 'x' },
+          next: ref('UnionRequiredDefault'),
+        },
+      },
+      UnionRequiredDefault: {
+        required: ['id'],
+        oneOf: [
+          ref('DefaultIdNode'),
+          {
+            type: 'object',
+            properties: { id: { type: 'number', default: 1 } },
+          },
+        ],
+      },
+      // A recursive ref that is used both with and without a required key.
+      RequiredVariant: {
+        type: 'object',
+        required: ['label'],
+        properties: {
+          id: { type: 'string' },
+          label: { type: 'string', default: 'x' },
+          plain: ref('RequiredVariant'),
+          union: {
+            required: ['id'],
+            anyOf: [
+              { oneOf: [ref('RequiredVariant'), { type: 'number' }] },
+              { type: 'boolean' },
+            ],
+          },
+          merged: {
+            required: ['id', 'label'],
+            allOf: [ref('RequiredVariant')],
+          },
+        },
+      },
       // A key that the root requires and only the union branches declare.
       RequiredInUnion: {
         required: ['code'],
@@ -1619,6 +1666,7 @@ import {
   SaveScalarAllOfBranchBody,
   SaveTwoUnionsBody,
   SaveUnionOwnRequiredBody,
+  SaveRequiredVariantBody,
   SaveOpenExtraBody,
   SaveRequiredInUnionBody,
   SaveRequiredItemDefaultBody,
@@ -1808,11 +1856,26 @@ const requiredInUnionBad: RequiredInUnionInput = {
 };
 void [requiredInUnionValid, requiredInUnionBad];
 
+type RequiredVariantInput = zod.input<typeof SaveRequiredVariantBody>;
+const requiredVariantValid: RequiredVariantInput = {
+  plain: { plain: {}, union: { id: '1' }, merged: { id: '1' } },
+};
+// @ts-expect-error a member of \`union\` requires \`id\`
+const requiredVariantUnion: RequiredVariantInput = { plain: { union: {} } };
+// @ts-expect-error \`merged\` requires \`id\`
+const requiredVariantMerged: RequiredVariantInput = { plain: { merged: {} } };
+void [requiredVariantValid, requiredVariantUnion, requiredVariantMerged];
+
 type UnionOwnRequiredInput = zod.input<typeof SaveUnionOwnRequiredBody>;
-const unionOwnRequiredValid: UnionOwnRequiredInput = { next: { other: 'o' } };
+const unionOwnRequiredValid: UnionOwnRequiredInput = {
+  code: 'c',
+  next: { code: 'c', other: 'o' },
+};
 // @ts-expect-error \`code\` is a string in \`next\`
-const unionOwnRequiredBad: UnionOwnRequiredInput = { next: { code: 1 } };
-void [unionOwnRequiredValid, unionOwnRequiredBad];
+const unionOwnRequiredBad: UnionOwnRequiredInput = { code: 'c', next: { code: 1 } };
+// @ts-expect-error \`next\` requires \`code\`
+const unionOwnRequiredMissing: UnionOwnRequiredInput = { code: 'c', next: { other: 'o' } };
+void [unionOwnRequiredValid, unionOwnRequiredBad, unionOwnRequiredMissing];
 
 type RequiredSiblingInput = zod.input<typeof SaveRequiredSiblingBody>;
 const requiredSiblingValid: RequiredSiblingInput = { next: { code: 'a' } };

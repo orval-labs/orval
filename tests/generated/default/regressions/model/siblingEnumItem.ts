@@ -6,5 +6,8 @@
  */
 import type { SiblingEnumWrapper } from './siblingEnumWrapper';
 
-export type SiblingEnumItem = SiblingEnumWrapper &
-  Required<Pick<SiblingEnumWrapper, Extract<keyof SiblingEnumWrapper, 'id'>>>;
+export type SiblingEnumItem = SiblingEnumWrapper extends infer T
+  ? T extends unknown
+    ? T & Required<Pick<T, Extract<keyof T, 'id'>>>
+    : T
+  : never;

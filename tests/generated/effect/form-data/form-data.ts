@@ -11,7 +11,7 @@ import { Schema as S } from 'effect';
  */
 export const CreatePetsBody = S.Union([
   S.Struct({
-    name: S.optional(S.String),
+    name: S.String,
     tag: S.optional(S.String),
   }).pipe(
     S.fieldsAssign(
@@ -28,12 +28,10 @@ export const CreatePetsBody = S.Union([
     ),
   ),
   S.Struct({
-    id: S.optional(
-      S.Number.check(
-        S.makeFilter(Number.isInteger, { expected: 'an integer' }),
-      ),
+    id: S.Number.check(
+      S.makeFilter(Number.isInteger, { expected: 'an integer' }),
     ),
-    name: S.optional(S.String),
+    name: S.String,
     tag: S.optional(S.String),
   }).pipe(
     S.fieldsAssign(
@@ -53,7 +51,7 @@ export const CreatePetsBody = S.Union([
 
 export const CreatePetsResponse = S.Union([
   S.Struct({
-    name: S.optional(S.String),
+    name: S.String,
     tag: S.optional(S.String),
   }).pipe(
     S.fieldsAssign(
@@ -70,12 +68,10 @@ export const CreatePetsResponse = S.Union([
     ),
   ),
   S.Struct({
-    id: S.optional(
-      S.Number.check(
-        S.makeFilter(Number.isInteger, { expected: 'an integer' }),
-      ),
+    id: S.Number.check(
+      S.makeFilter(Number.isInteger, { expected: 'an integer' }),
     ),
-    name: S.optional(S.String),
+    name: S.String,
     tag: S.optional(S.String),
   }).pipe(
     S.fieldsAssign(

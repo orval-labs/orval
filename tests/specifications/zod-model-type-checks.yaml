@@ -394,3 +394,23 @@ components:
           properties:
             name:
               type: string
+    # The required key applies to each member of the union that is referenced.
+    OnlineChannel:
+      oneOf:
+        - type: object
+          properties:
+            id:
+              type: string
+        - type: object
+          required: [device]
+          properties:
+            device:
+              type: string
+    Channel:
+      required: [id]
+      oneOf:
+        - $ref: '#/components/schemas/OnlineChannel'
+        - type: object
+          properties:
+            id:
+              type: number

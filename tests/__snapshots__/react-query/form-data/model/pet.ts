@@ -10,13 +10,14 @@ import type { PetCountry } from './petCountry';
 import type { PetExtended } from './petExtended';
 
 export type Pet =
-  | (PetBase & {
-      '@id'?: string;
-      email?: string;
-      callingCode?: PetCallingCode;
-      country?: PetCountry;
-    })
-  | (PetExtended & {
+  | (PetBase &
+      Required<Pick<PetBase, 'name'>> & {
+        '@id'?: string;
+        email?: string;
+        callingCode?: PetCallingCode;
+        country?: PetCountry;
+      })
+  | ((PetExtended & Required<Pick<PetExtended, 'id' | 'name'>>) & {
       '@id'?: string;
       email?: string;
       callingCode?: PetCallingCode;

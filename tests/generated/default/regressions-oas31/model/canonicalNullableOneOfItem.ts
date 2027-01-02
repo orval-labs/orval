@@ -6,10 +6,9 @@
  */
 import type { CanonicalNullableOneOfWrapper } from './canonicalNullableOneOfWrapper';
 
-export type CanonicalNullableOneOfItem = CanonicalNullableOneOfWrapper &
-  Required<
-    Pick<
-      CanonicalNullableOneOfWrapper,
-      Extract<keyof CanonicalNullableOneOfWrapper, 'id'>
-    >
-  >;
+export type CanonicalNullableOneOfItem =
+  CanonicalNullableOneOfWrapper extends infer T
+    ? T extends unknown
+      ? T & Required<Pick<T, Extract<keyof T, 'id'>>>
+      : T
+    : never;

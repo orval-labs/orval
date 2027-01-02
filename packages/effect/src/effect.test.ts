@@ -3416,3 +3416,18 @@ describe('references nested in compositions', () => {
     5_000,
   );
 });
+
+describe('required next to a union', () => {
+  it.each(['oneOf', 'anyOf'])('applies to each %s member', (separator) => {
+    const { effect } = gen({
+      required: ['a'],
+      [separator]: [
+        { type: 'object', properties: { a: { type: 'string' } } },
+        { type: 'object', properties: { a: { type: 'number' } } },
+      ],
+    });
+    expect(effect).toContain('"a": S.String');
+    expect(effect).toContain('"a": S.Number');
+    expect(effect).not.toContain('S.optional');
+  });
+});

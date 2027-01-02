@@ -6,5 +6,8 @@
  */
 import type { EnumUnionWrapper } from './enumUnionWrapper';
 
-export type EnumUnionItem = EnumUnionWrapper &
-  Required<Pick<EnumUnionWrapper, Extract<keyof EnumUnionWrapper, 'id'>>>;
+export type EnumUnionItem = EnumUnionWrapper extends infer T
+  ? T extends unknown
+    ? T & Required<Pick<T, Extract<keyof T, 'id'>>>
+    : T
+  : never;

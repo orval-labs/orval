@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import { createTestContextSpec, type TestOverride } from '../test-utils';
-import { parseTypeScript } from '../test-utils/typescript';
+import { parseTypeScript, typeCheck } from '../test-utils/typescript';
 import type {
   ContextSpec,
   OpenApiPrimitiveSchemaType,
@@ -566,7 +566,7 @@ describe('combineSchemas (allOf required handling)', () => {
         nullable: '',
       });
 
-      expect(result.value).toContain('Extract<keyof (');
+      expect(result.value).toContain('Extract<keyof T, ');
       expect(result.value).not.toMatch(/Required<Pick<.+, 'id'>>$/s);
       expect(result.value).toContain('& (Required<Pick<NonNullable<');
       expect(result.value).toContain(", 'id'>> | null)");
@@ -629,7 +629,7 @@ describe('combineSchemas (allOf required handling)', () => {
       nullable: '',
     });
 
-    expect(result.value).toContain('Extract<keyof (');
+    expect(result.value).toContain('Extract<keyof T, ');
     expect(result.value).not.toMatch(/Required<Pick<.+, 'id'>>$/s);
   });
 
@@ -726,7 +726,7 @@ describe('combineSchemas (allOf required handling)', () => {
       nullable: '',
     });
 
-    expect(result.value).toContain("Extract<keyof (NullableWrapper), 'id'>");
+    expect(result.value).toContain("Extract<keyof T, 'id'>");
     expect(result.value).not.toContain("Pick<NullableWrapper, 'id'>>");
   });
 
@@ -762,7 +762,7 @@ describe('combineSchemas (allOf required handling)', () => {
       nullable: '',
     });
 
-    expect(result.value).toContain("Extract<keyof (EnumWrapper), 'id'>");
+    expect(result.value).toContain("Extract<keyof T, 'id'>");
     expect(result.value).not.toContain("Pick<EnumWrapper, 'id'>>");
   });
 
@@ -804,7 +804,7 @@ describe('combineSchemas (allOf required handling)', () => {
       nullable: '',
     });
 
-    expect(result.value).toContain("Extract<keyof (RefSiteWrapper), 'id'>");
+    expect(result.value).toContain("Extract<keyof T, 'id'>");
     expect(result.value).not.toContain("Pick<RefSiteWrapper, 'id'>>");
   });
 
@@ -840,7 +840,7 @@ describe('combineSchemas (allOf required handling)', () => {
       nullable: '',
     });
 
-    expect(result.value).toContain("Extract<keyof (MixedWrapper), 'id'>");
+    expect(result.value).toContain("Extract<keyof T, 'id'>");
     expect(result.value).not.toContain("Pick<MixedWrapper, 'id'>>");
   });
 
@@ -881,7 +881,7 @@ describe('combineSchemas (allOf required handling)', () => {
         nullable: '',
       });
 
-      expect(result.value).toContain("Extract<keyof (ScalarWrapper), 'id'>");
+      expect(result.value).toContain("Extract<keyof T, 'id'>");
       expect(result.value).not.toContain("Pick<ScalarWrapper, 'id'>>");
     },
   );
@@ -1040,9 +1040,7 @@ describe('combineSchemas (allOf required handling)', () => {
       });
 
       if (propagatesNullability) {
-        expect(result.value).toContain(
-          "Extract<keyof (NestedUnionWrapper), 'id'>",
-        );
+        expect(result.value).toContain("Extract<keyof T, 'id'>");
         expect(result.value).not.toContain("Pick<NestedUnionWrapper, 'id'>>");
       } else {
         expect(result.value).toContain("Pick<NestedUnionWrapper, 'id'>>");
@@ -1276,7 +1274,7 @@ describe('combineSchemas (allOf required handling)', () => {
       nullable: '',
     });
 
-    expect(result.value).toContain("Extract<keyof (EnumUnionWrapper), 'id'>");
+    expect(result.value).toContain("Extract<keyof T, 'id'>");
     expect(result.value).not.toContain("Pick<EnumUnionWrapper, 'id'>>");
 
     const unionBase = combineSchemas({
@@ -1334,9 +1332,7 @@ describe('combineSchemas (allOf required handling)', () => {
         nullable: '',
       });
 
-      expect(result.value).toContain(
-        "Extract<keyof (SiblingEnumWrapper), 'id'>",
-      );
+      expect(result.value).toContain("Extract<keyof T, 'id'>");
       expect(result.value).not.toContain("Pick<SiblingEnumWrapper, 'id'>>");
 
       const unionBase = combineSchemas({
@@ -1388,9 +1384,7 @@ describe('combineSchemas (allOf required handling)', () => {
       nullable: '',
     });
 
-    expect(result.value).toContain(
-      "Extract<keyof (CanonicalNullableOneOfWrapper), 'id'>",
-    );
+    expect(result.value).toContain("Extract<keyof T, 'id'>");
     expect(result.value).not.toContain(
       "Pick<CanonicalNullableOneOfWrapper, 'id'>>",
     );
@@ -1680,7 +1674,7 @@ describe('combineSchemas (allOf required handling)', () => {
       nullable: '',
     });
 
-    expect(result.value).toContain("Extract<keyof (OneOfWrapper), 'id'>");
+    expect(result.value).toContain("Extract<keyof T, 'id'>");
     expect(result.value).not.toContain("Pick<OneOfWrapper, 'id'>>");
   });
 
@@ -1748,7 +1742,7 @@ describe('combineSchemas (allOf required handling)', () => {
       nullable: ' | null',
     });
 
-    expect(result.value).toContain("Extract<keyof (TagMetadataItem), 'tagId'>");
+    expect(result.value).toContain("Extract<keyof T, 'tagId'>");
     expect(result.value).not.toMatch(
       /Required<Pick<TagMetadataItem, 'tagId'>>/,
     );
@@ -2147,7 +2141,7 @@ describe('combineSchemas — GHSA-6h9g-hcv4-66p6: type-literal injection via sch
       nullable: '',
     });
 
-    expect(result.value).toContain('Extract<keyof (Base)');
+    expect(result.value).toContain('Extract<keyof T, ');
     expectSingleStatement(result.value);
   });
 
@@ -2499,5 +2493,144 @@ describe('combineSchemas — inline enum branches that share values or keys', ()
   Bee: 'b',
   C: 'c',
 } as const`);
+  });
+});
+
+describe('combineSchemas (required next to a union)', () => {
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+  const object = (properties: object, required?: string[]) =>
+    ({
+      type: 'object',
+      properties,
+      ...(required && { required }),
+    }) as OpenApiSchemaObject;
+  const string = { type: 'string' };
+  const number = { type: 'number' };
+  const combine = (
+    schema: OpenApiSchemaObject,
+    separator: 'oneOf' | 'anyOf' | 'allOf' = 'oneOf',
+  ) =>
+    combineSchemas({
+      schema,
+      name: 'Contact',
+      separator,
+      context: createCombineContext({
+        schemas: {
+          Email: object({ id: string, email: string }),
+          Phone: object({ id: number, phone: string }),
+          Ready: object({ id: string }, ['id']),
+          Other: object({ other: string }),
+          Maybe: {
+            type: ['object', 'null'],
+            properties: { id: { type: 'string' } },
+          },
+          Either: { oneOf: [ref('Email'), ref('Other')] },
+          Nested: { anyOf: [ref('Either'), { type: 'null' }] },
+          Merged: { allOf: [ref('Either'), object({ name: string })] },
+        },
+      }),
+      nullable: '',
+    }).value;
+
+  it.each(['oneOf', 'anyOf'] as const)(
+    'requires the key in each %s member and keeps the named types',
+    (separator) => {
+      expect(
+        combine(
+          { required: ['id'], [separator]: [ref('Email'), ref('Phone')] },
+          separator,
+        ),
+      ).toBe(
+        "Email & Required<Pick<Email, 'id'>> | Phone & Required<Pick<Phone, 'id'>>",
+      );
+    },
+  );
+
+  it('leaves members alone that require the key or do not declare it', () => {
+    expect(
+      combine({ required: ['id'], oneOf: [ref('Ready'), ref('Other')] }),
+    ).toBe('Ready | Other');
+  });
+
+  it('requires the key in inline members', () => {
+    const value = combine({
+      required: ['id'],
+      oneOf: [object({ id: string }), object({ id: number })],
+    });
+    expect(value).toContain('id: string');
+    expect(value).toContain('id: number');
+    expect(value).not.toContain('id?');
+  });
+
+  it('requires the key in the only object of a nullable union', () => {
+    const value = getObject({
+      item: {
+        required: ['id'],
+        oneOf: [object({ id: string }), { type: 'null' }],
+      },
+      name: 'Contact',
+      context: createCombineContext(),
+      nullable: '',
+    }).value;
+    expect(value).toContain('id: string');
+    expect(value).not.toContain('id?');
+  });
+
+  it('requires the key in a referenced nullable object', () => {
+    expect(
+      combine({ required: ['id'], oneOf: [ref('Maybe'), ref('Phone')] }),
+    ).toContain(
+      "(Maybe | null) & (Required<Pick<NonNullable<(Maybe | null)>, 'id'>> | null)",
+    );
+  });
+
+  it.each(['Either', 'Nested', 'Merged'])(
+    'requires the key in each member of the referenced union %s',
+    (name) => {
+      const contact = combine({
+        required: ['id'],
+        oneOf: [ref(name), ref('Phone')],
+      });
+      expect(
+        typeCheck(
+          {
+            'contact.ts': `
+type Email = { id?: string; email?: string };
+type Phone = { id?: number; phone?: string };
+type Other = { other: string };
+type Either = Email | Other;
+type Nested = Either | null;
+type Merged = Either & { name?: string };
+type Contact = ${contact};
+
+export const valid: Contact[] = [
+  { id: 'a', email: 'b' },
+  { id: 1, phone: 'c' },
+  { other: 'd' },
+];
+// @ts-expect-error The email needs its id.
+export const email: Contact = { email: 'b' };
+// @ts-expect-error The phone needs its id.
+export const phone: Contact = { phone: 'c' };
+export const nullable: null extends Contact ? true : false = ${name === 'Nested'};
+`,
+          },
+          { compilerOptions: { strict: true } },
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it('requires the key in a union next to an allOf', () => {
+    expect(
+      combine(
+        {
+          required: ['id'],
+          allOf: [ref('Other')],
+          oneOf: [ref('Email'), ref('Other')],
+        },
+        'allOf',
+      ),
+    ).toContain("Email & Required<Pick<Email, 'id'>> | Other");
   });
 });

@@ -407,6 +407,94 @@ describe('rewriteReusableSchemas', () => {
     expect(b?.isRecursive).toBe(true);
   });
 
+  it('flags a schema whose cycle runs through an inlined ref', () => {
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: {
+            // `required` has `Leaf` inlined, so only the spec has the cycle.
+            Tree: { required: ['next'], oneOf: [ref('Leaf')] },
+            Leaf: { type: 'object', properties: { next: ref('Tree') } },
+            // On a cycle of its own, which the tuple cuts off.
+            Loop: {
+              type: 'object',
+              properties: {
+                tree: ref('Tree'),
+                step: { type: 'array', prefixItems: [ref('Loop')] },
+              },
+            },
+          },
+        },
+      },
+    });
+    const flags = Object.fromEntries(
+      rewriteReusableSchemas(
+        generateReusableSchemaSet(
+          ['Tree', 'Leaf', 'Loop'].map((name) => ref(name).$ref),
+          context,
+          { strict: false, isZodV4: true },
+        ),
+      ).map(({ name, isRecursive }) => [name, !!isRecursive]),
+    );
+    expect(flags).toEqual({ Tree: true, Leaf: true, Loop: false });
+  });
+
+  it('keeps the cycle of a schema that has an alias', () => {
+    const entry = (name: string, usedRefs: string[], refCycle?: string[]) => ({
+      name,
+      ref: `#/components/schemas/${name}`,
+      consts: '',
+      zod: '',
+      usedRefs: new Set(usedRefs),
+      variant: 'classic' as const,
+      refCycle,
+    });
+    const cycle = ['Tree', 'LeafDTO'];
+    const flags = rewriteReusableSchemas(
+      [
+        entry('Tree', ['Tree'], cycle),
+        entry('LeafDTO', ['Tree'], cycle),
+        entry('LeafDto', ['Tree']),
+      ],
+      new Map([['LeafDto', 'LeafDTO']]),
+    ).map(({ name, isRecursive }) => [name, isRecursive]);
+    expect(Object.fromEntries(flags)).toMatchObject({ LeafDTO: true });
+  });
+
+  it.each(['oneOf', 'anyOf', 'allOf'])(
+    'inlines a schema once if its own %s requires more of it',
+    (separator) => {
+      const ref = '#/components/schemas/Node';
+      const context = createTestContextSpec({
+        spec: {
+          components: {
+            schemas: {
+              Node: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  next: { required: ['id'], [separator]: [{ $ref: ref }] },
+                },
+              },
+            },
+          },
+        },
+      });
+      const [node] = rewriteReusableSchemas(
+        generateReusableSchemaSet([ref], context, {
+          strict: false,
+          isZodV4: true,
+        }),
+      );
+      expect(node.zod.replaceAll(/\s+/g, ' ')).toBe(
+        'zod.object({ "id": zod.string().optional(), "next": zod.object({ "id": zod.string(), "next": zod.lazy(() => Node).optional() }).optional() })',
+      );
+      // The inner `next` leaves `id` optional, which the model does not.
+      expect(node.needsAssertion).toBe(true);
+    },
+  );
+
   it('wraps self-loops in z.lazy', () => {
     const entries = [
       {

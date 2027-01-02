@@ -146,6 +146,29 @@ export const PairHolder = v.object({
   pair: v.exactOptional(v.array(v.unknown())),
 });
 
+export const OnlineChannel = v.union([
+  v.object({
+    id: v.exactOptional(v.string()),
+  }),
+  v.object({
+    device: v.string(),
+  }),
+]);
+
+export const Channel = v.union([
+  v.union([
+    v.object({
+      id: v.string(),
+    }),
+    v.object({
+      device: v.string(),
+    }),
+  ]),
+  v.object({
+    id: v.number(),
+  }),
+]);
+
 type Assert<T extends true> = T;
 type Extends<A, B> = [A] extends [B] ? true : false;
 type SchemaModelTypeChecks = {
@@ -180,7 +203,10 @@ type SchemaModelTypeChecks = {
   ];
   // Labelled: skipped, the readOnly of a reference to an array is readonly in the schema output only
   // Grid: skipped, a readOnly array in an array is readonly in the schema, which the model applies to the outer array
-  // Contact: skipped, a required key that only the alternatives declare is required in each of them, which the model does not
+  Contact: [
+    Assert<Extends<v.InferOutput<typeof Contact>, Models.Contact>>,
+    Assert<Extends<Models.Contact, v.InferOutput<typeof Contact>>>,
+  ];
   Receipt: [
     Assert<Extends<v.InferOutput<typeof Receipt>, Models.Receipt>>,
     Assert<Extends<Models.Receipt, v.InferOutput<typeof Receipt>>>,
@@ -194,6 +220,14 @@ type SchemaModelTypeChecks = {
   // NullAlt: skipped, a null, nullable or enum alternative next to properties or allOf is merged by the model and intersected in the schema
   // NullableConst: skipped, a const typed with null is typed without null by the model
   // PairHolder: skipped, prefixItems is validated as an array of unknown
+  OnlineChannel: [
+    Assert<Extends<v.InferOutput<typeof OnlineChannel>, Models.OnlineChannel>>,
+    Assert<Extends<Models.OnlineChannel, v.InferOutput<typeof OnlineChannel>>>,
+  ];
+  Channel: [
+    Assert<Extends<v.InferOutput<typeof Channel>, Models.Channel>>,
+    Assert<Extends<Models.Channel, v.InferOutput<typeof Channel>>>,
+  ];
 };
 declare const schemaModelTypeChecks: SchemaModelTypeChecks;
 

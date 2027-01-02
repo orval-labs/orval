@@ -388,6 +388,35 @@ export const NullableObject = zod
 export type NullableObject = zod.input<typeof NullableObject>;
 export type NullableObjectOutput = zod.output<typeof NullableObject>;
 
+export const OnlineChannel = zod.union([
+  zod.object({
+    id: zod.string().optional(),
+  }),
+  zod.object({
+    device: zod.string(),
+  }),
+]);
+
+export type OnlineChannel = zod.input<typeof OnlineChannel>;
+export type OnlineChannelOutput = zod.output<typeof OnlineChannel>;
+
+export const Channel = zod.union([
+  zod.union([
+    zod.object({
+      id: zod.string(),
+    }),
+    zod.object({
+      device: zod.string(),
+    }),
+  ]),
+  zod.object({
+    id: zod.number(),
+  }),
+]);
+
+export type Channel = zod.input<typeof Channel>;
+export type ChannelOutput = zod.output<typeof Channel>;
+
 type Assert<T extends true> = T;
 type Extends<A, B> = [A] extends [B] ? true : false;
 type SchemaModelTypeChecks = {
@@ -509,6 +538,14 @@ type SchemaModelTypeChecks = {
   NullableObject: [
     Assert<Extends<zod.output<typeof NullableObject>, Models.NullableObject>>,
     Assert<Extends<Models.NullableObject, zod.output<typeof NullableObject>>>,
+  ];
+  OnlineChannel: [
+    Assert<Extends<zod.output<typeof OnlineChannel>, Models.OnlineChannel>>,
+    Assert<Extends<Models.OnlineChannel, zod.output<typeof OnlineChannel>>>,
+  ];
+  Channel: [
+    Assert<Extends<zod.output<typeof Channel>, Models.Channel>>,
+    Assert<Extends<Models.Channel, zod.output<typeof Channel>>>,
   ];
 };
 declare const schemaModelTypeChecks: SchemaModelTypeChecks;

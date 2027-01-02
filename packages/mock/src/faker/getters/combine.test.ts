@@ -2440,3 +2440,104 @@ describe('combineSchemasMock', () => {
     expect(result.value).toBe('faker.string.alpha()');
   });
 });
+
+describe('combineSchemasMock (required next to a union)', () => {
+  it.each(['oneOf', 'anyOf'] as const)(
+    'always mocks a key that the parent of a %s requires',
+    (separator) => {
+      const context = createMockContext();
+      context.spec.components = {
+        schemas: {
+          Email: { type: 'object', properties: { id: { type: 'string' } } },
+        },
+      };
+      const splitMockImplementations: string[] = [];
+      const { value } = combineSchemasMock({
+        item: {
+          name: 'Contact',
+          required: ['id'],
+          [separator]: [
+            { $ref: '#/components/schemas/Email' },
+            { type: 'object', properties: { id: { type: 'number' } } },
+          ],
+        },
+        separator,
+        operationId: 'testOp',
+        tags: ['test'],
+        context,
+        imports: [],
+        existingReferencedProperties: [],
+        splitMockImplementations,
+      });
+      expect(value).toContain('id: faker.string');
+      expect(value).toContain('id: faker.number');
+      expect(value).not.toContain('undefined');
+      // A shared helper would leave the key optional.
+      expect(splitMockImplementations).toEqual([]);
+    },
+  );
+
+  it('always mocks the key in a union that a member extends', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Email: { type: 'object', properties: { id: { type: 'string' } } },
+        Named: {
+          allOf: [
+            { oneOf: [{ $ref: '#/components/schemas/Email' }] },
+            { type: 'object', properties: { name: { type: 'string' } } },
+          ],
+        },
+      },
+    };
+    const splitMockImplementations: string[] = [];
+    const { value } = combineSchemasMock({
+      item: {
+        name: 'Contact',
+        required: ['id'],
+        oneOf: [{ $ref: '#/components/schemas/Named' }],
+      },
+      separator: 'oneOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations,
+    });
+    expect(value).toContain('id: faker.string');
+    expect(splitMockImplementations).toEqual([]);
+  });
+
+  it('does not use the factory of an alias that leaves the key optional', () => {
+    const context = createMockContext();
+    context.output.schemas = 'model';
+    context.output.mock = {
+      indexMockFiles: false,
+      inline: false,
+      generators: [{ type: OutputMockType.FAKER, schemas: true }],
+    };
+    context.spec.components = {
+      schemas: {
+        Email: { type: 'object', properties: { id: { type: 'string' } } },
+        Alias: { $ref: '#/components/schemas/Email' },
+      },
+    };
+    const { value } = combineSchemasMock({
+      item: {
+        name: 'Contact',
+        required: ['id'],
+        oneOf: [{ $ref: '#/components/schemas/Alias' }],
+      },
+      separator: 'oneOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    expect(value).toContain('id: faker.string');
+    expect(value).not.toContain('getAliasMock');
+  });
+});

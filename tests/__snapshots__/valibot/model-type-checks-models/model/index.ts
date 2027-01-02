@@ -7,6 +7,7 @@
 
 export * from './anything';
 export * from './bare';
+export * from './channel';
 export * from './choice';
 export * from './contact';
 export * from './date';
@@ -18,6 +19,7 @@ export * from './marker';
 export * from './merged';
 export * from './nullableConst';
 export * from './nullAlt';
+export * from './onlineChannel';
 export * from './owner';
 export * from './pairHolder';
 export * from './patterned';

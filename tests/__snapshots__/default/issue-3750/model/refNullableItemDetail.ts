@@ -12,31 +12,16 @@ import type { RefNullableObjectWrapper } from './refNullableObjectWrapper';
  * @nullable
  */
 export type RefNullableItemDetail =
-  | ((RefNullableObjectWrapper | null) &
+  | (((RefNullableObjectWrapper | null) &
       unknown &
       ({
         id?: string;
         [key: string]: unknown;
-      } | null) &
-      Required<
-        Pick<
-          (RefNullableObjectWrapper | null) &
-            unknown &
-            ({
-              id?: string;
-              [key: string]: unknown;
-            } | null),
-          Extract<
-            keyof ((RefNullableObjectWrapper | null) &
-              unknown &
-              ({
-                id?: string;
-                [key: string]: unknown;
-              } | null)),
-            'id'
-          >
-        >
-      > &
+      } | null) extends infer T
+      ? T extends unknown
+        ? T & Required<Pick<T, Extract<keyof T, 'id'>>>
+        : T
+      : never) &
       (Required<
         Pick<
           NonNullable<

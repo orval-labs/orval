@@ -39,12 +39,13 @@ export type Pet =
       callingCode?: PetCallingCode;
       country?: PetCountry;
     })
-  | (PetExtended & {
-      '@id'?: string;
-      email?: string;
-      callingCode?: PetCallingCode;
-      country?: PetCountry;
-    });
+  | (PetExtended &
+      Required<Pick<PetExtended, 'id'>> & {
+        '@id'?: string;
+        email?: string;
+        callingCode?: PetCallingCode;
+        country?: PetCountry;
+      });
 
 export interface Error {
   code: number;

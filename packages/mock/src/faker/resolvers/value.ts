@@ -25,7 +25,10 @@ import {
 } from '../../mock-types';
 import type { MockDefinition, MockSchema, MockSchemaObject } from '../../types';
 import { overrideVarName } from '../getters';
-import { collectAllOfRequiredWithDeclared } from '../getters/all-of-required';
+import {
+  collectAllOfRequired,
+  collectOptionalKeys,
+} from '../getters/all-of-required';
 import type { VisitedAllOfState } from '../getters/combine';
 import { type ArrayBounds, getMockScalar } from '../getters/scalar';
 import { appendImportsDelta, mergeReturnedMockImports } from '../imports';
@@ -405,25 +408,24 @@ export function resolveMockValue({
         : 'anyOf';
 
     // A shared factory only encodes the referenced schema's OWN optionality.
-    // When this $ref sits inside an allOf composition, combineSchemasMock
+    // When this $ref sits inside a composition, combineSchemasMock
     // attaches the composition-wide `required` union (schemaReference.required),
     // e.g. a constraint-only sibling `{ required: [id] }` makes the base's
     // optional `id` required. Delegating would keep the factory's
     // `arrayElement([..., undefined])` branch for that property and emit a
     // mock the composed type rejects, so inline the schema body instead.
-    // The target's effective shape is computed recursively: its properties
-    // and required may themselves live behind the target's own allOf chain.
-    const targetEffective = schemaRef
-      ? collectAllOfRequiredWithDeclared(
-          [schemaRef as MockSchema],
-          context,
-          new Set(),
-        )
-      : undefined;
-    const delegationDropsRequired = (schemaReference.required ?? []).some(
-      (requiredName) =>
-        targetEffective?.declared.has(requiredName) &&
-        !targetEffective.required.includes(requiredName),
+    // The target can declare and require the key behind its own composition.
+    const requiredKeys = schemaReference.required ?? [];
+    const optionalKeys =
+      schemaRef && requiredKeys.length > 0
+        ? collectOptionalKeys(schemaRef as MockSchema, context)
+        : new Set<string>();
+    const targetRequired =
+      optionalKeys.size > 0
+        ? collectAllOfRequired([schemaRef as MockSchema], context)
+        : [];
+    const delegationDropsRequired = requiredKeys.some(
+      (key) => optionalKeys.has(key) && !targetRequired.includes(key),
     );
 
     // When schema-level faker factories are being emitted (`schemas: true`),
@@ -542,7 +544,8 @@ export function resolveMockValue({
     if (
       scalar.value &&
       (newSchema.type === 'object' || newSchema.allOf) &&
-      combine?.separator === 'oneOf'
+      combine?.separator === 'oneOf' &&
+      !delegationDropsRequired
     ) {
       const funcName = `get${pascal(operationId)}Response${pascal(newSchema.name)}Mock`;
       if (

@@ -7,12 +7,12 @@ import {
   dereference,
   type DereferenceOptions,
   extendsComponent,
+  findCycles,
   getComponentKey,
   getDynamicAnchorName,
   isCompositionKey,
   isDataKey,
   isObject,
-  nodesOnCycles,
   resolveDynamicRef,
   toComponentRef,
   tryResolveRefSchema,
@@ -149,13 +149,15 @@ const collectRefs = (schema: unknown): Set<string> => {
   return refs;
 };
 
-type CycleCache = WeakMap<object, ReadonlySet<string>>;
+/** Each component on a cycle, with the components of its cycle. */
+type CycleByKey = ReadonlyMap<string, readonly string[]>;
+type CycleCache = WeakMap<object, CycleByKey>;
 
-const findCycleKeys = (
+const findCycleByKey = (
   context: ContextSpec,
   cache: CycleCache,
   getTargets: (schema: unknown, key: string) => Iterable<string>,
-): ReadonlySet<string> => {
+): CycleByKey => {
   const known = cache.get(context.spec);
   if (known) return known;
   const schemas = context.spec.components?.schemas ?? {};
@@ -169,14 +171,28 @@ const findCycleKeys = (
       ),
     ]),
   );
-  const keys = nodesOnCycles(graph);
-  cache.set(context.spec, keys);
-  return keys;
+  const cycleByKey: CycleByKey = new Map(
+    findCycles(graph).flatMap((cycle) => cycle.map((key) => [key, cycle])),
+  );
+  cache.set(context.spec, cycleByKey);
+  return cycleByKey;
 };
 
 const cycles: CycleCache = new WeakMap();
-const getCycleKeys = (context: ContextSpec) =>
-  findCycleKeys(context, cycles, collectRefs);
+const getCycles = (context: ContextSpec) =>
+  findCycleByKey(context, cycles, collectRefs);
+
+/**
+ * The components that the one behind a ref reaches and that lead back to it.
+ * Components of one cycle get the same array.
+ */
+export const getRefCycle = (
+  ref: string,
+  context: ContextSpec,
+): readonly string[] | undefined => {
+  const key = getComponentKey(ref);
+  return key === undefined ? undefined : getCycles(context).get(key);
+};
 
 const usedAnchors = new WeakMap<object, ReadonlySet<string>>();
 
@@ -288,8 +304,8 @@ const unguardedCycles: CycleCache = new WeakMap();
  * One that `getReads` gives up on counts as reading every component, itself
  * included.
  */
-const getUnguardedKeys = (context: ContextSpec) =>
-  findCycleKeys(
+const getUnguardedCycles = (context: ContextSpec) =>
+  findCycleByKey(
     context,
     unguardedCycles,
     (_, key) =>
@@ -309,7 +325,7 @@ const readsItself = (
   node: Record<string, unknown>,
   context: ContextSpec,
 ): boolean => {
-  const unguarded = getUnguardedKeys(context);
+  const unguarded = getUnguardedCycles(context);
   if (unguarded.has(key)) return true;
   const members = Object.fromEntries(
     Object.entries(node).filter(([name]) => isCompositionKey(name)),
@@ -403,7 +419,7 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
         !outer.isParameter &&
         !outer.inlineSchema &&
         extendsComponent(key, outer.schemaName, context)));
-  if (!closesCycle && !(isNested && getCycleKeys(context).has(key))) {
+  if (!closesCycle && !(isNested && getCycles(context).has(key))) {
     return undefined;
   }
   // A model with type parameters has no name without arguments.

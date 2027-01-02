@@ -7,7 +7,7 @@
 
 export type Contact =
   | {
-      email?: string;
+      email: string;
     }
   | {
       phone?: string;
