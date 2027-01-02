@@ -33,6 +33,16 @@ interface RequestParametersOptions {
   params: GetterParams;
 }
 
+/** A parameter as a member of the object. */
+export interface SingleArgumentMember {
+  key: string;
+  prop: GetterProp;
+  /** The key and the local name, for a destructuring pattern. */
+  binding: string;
+  type: string;
+  isOptional: boolean;
+}
+
 /** The key of a parameter in the object. */
 const getKey = ({ name, type }: GetterProp, hasBody: boolean) => {
   if (type === GetterPropType.BODY) return 'data';
@@ -64,16 +74,27 @@ const getBinding = (key: string, prop: GetterProp, params: GetterParams) => {
   return `${binding}${getDefault(params, prop.name)}`;
 };
 
+export interface PlainRequestFunctionsOptions {
+  /** For a client that passes one object itself. */
+  keepsSingleArgument?: boolean;
+}
+
 /**
- * For a client that calls the request functions itself: it passes the arguments
- * one after another and needs a failed call to throw, so `useSingleArgument` and
- * `returnErrors` are turned off.
+ * For a client that calls the request functions itself: it needs a failed call
+ * to throw, and passes the arguments one after another unless it keeps the
+ * single argument, so `returnErrors` and `useSingleArgument` are turned off.
  */
 export const withPlainRequestFunctions = (
   verbOptions: GeneratorVerbOptions,
+  { keepsSingleArgument = false }: PlainRequestFunctionsOptions = {},
 ): GeneratorVerbOptions => {
   const { override } = verbOptions;
-  if (!override.fetch.useSingleArgument && !override.fetch.returnErrors) {
+  const useSingleArgument =
+    keepsSingleArgument && !!override.fetch.useSingleArgument;
+  if (
+    !!override.fetch.useSingleArgument === useSingleArgument &&
+    !override.fetch.returnErrors
+  ) {
     return verbOptions;
   }
   return {
@@ -82,12 +103,42 @@ export const withPlainRequestFunctions = (
       ...override,
       fetch: {
         ...override.fetch,
-        useSingleArgument: false,
+        useSingleArgument,
         returnErrors: false,
       },
     },
   };
 };
+
+/** The members of the object, in the order of the separate parameters. */
+export const getSingleArgumentMembers = ({
+  specProps,
+  props,
+  params,
+}: RequestParametersOptions): SingleArgumentMember[] => {
+  const hasBody = props.some(({ type }) => type === GetterPropType.BODY);
+  return props.map((prop, index) => {
+    const key = getKey(specProps[index], hasBody);
+    const type = prop.definition.slice(prop.name.length);
+    return {
+      key,
+      prop,
+      binding: getBinding(key, prop, params),
+      type: type.replace(/^\??:\s*/, ''),
+      isOptional: type.startsWith('?') || hasDefaults(prop, params),
+    };
+  });
+};
+
+/** The name of the exported type of the object. */
+export const getSingleArgumentTypeName = (
+  typeName: string,
+  { reservedSchemaNames }: Pick<ContextSpec, 'reservedSchemaNames'>,
+) =>
+  getUniqueName(
+    `${pascal(typeName)}Variables`,
+    reservedSchemaNames ?? new Set(),
+  );
 
 /**
  * The parameters of a request function: one after another, or as one object
@@ -96,36 +147,26 @@ export const withPlainRequestFunctions = (
 export const getRequestParameters = (
   { override, typeName }: Pick<GeneratorVerbOptions, 'override' | 'typeName'>,
   { specProps, props, params }: RequestParametersOptions,
-  { reservedSchemaNames }: ContextSpec,
+  context: ContextSpec,
 ): RequestParameters => {
   if (!override.fetch.useSingleArgument || props.length === 0) {
     const implementation = toObjectString(props, 'implementation');
     return { implementation, definition: implementation, declaration: '' };
   }
 
-  const hasBody = props.some(({ type }) => type === GetterPropType.BODY);
-  const members = props.map((prop, index) => {
-    const key = getKey(specProps[index], hasBody);
-    const type = prop.definition.slice(prop.name.length);
-    const isOptional = type.startsWith('?') || hasDefaults(prop, params);
-    return {
-      isOptional,
-      binding: getBinding(key, prop, params),
-      definition: `${key}${isOptional ? '?' : ''}${type.replace(/^\?/, '')}`,
-    };
-  });
+  const members = getSingleArgumentMembers({ specProps, props, params });
   const isOptional = members.every((member) => member.isOptional);
-  const name = getUniqueName(
-    `${pascal(typeName)}Variables`,
-    reservedSchemaNames ?? new Set(),
-  );
+  const name = getSingleArgumentTypeName(typeName, context);
   const readonly = override.useReadonly ? 'readonly ' : '';
 
   return {
     implementation: `{ ${members.map(({ binding }) => binding).join(', ')} }: ${name}${isOptional ? ' = {}' : ''},`,
     definition: `variables${isOptional ? '?' : ''}: ${name},`,
     declaration: `export type ${name} = {\n${members
-      .map(({ definition }) => `  ${readonly}${definition};\n`)
+      .map(
+        ({ key, isOptional, type }) =>
+          `  ${readonly}${key}${isOptional ? '?' : ''}: ${type};\n`,
+      )
       .join('')}};\n\n`,
   };
 };

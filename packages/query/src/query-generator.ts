@@ -55,7 +55,11 @@ import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
 import { generateMutationHook } from './mutation-generator';
-import { getQueryKeyHeaderNames, getQueryKeyProps } from './query-key-headers';
+import {
+  getQueryKeyHeaderNames,
+  getQueryKeyProps,
+  sortQueryKeyProps,
+} from './query-key-headers';
 import type { ResolvedQueryMutators } from './query-mutators';
 import {
   generateQueryOptions,
@@ -66,6 +70,17 @@ import {
   requiresUserSuppliedQueryOptions,
 } from './query-options';
 import {
+  getArgumentBindings,
+  getArgumentDefinition,
+  getArgumentParameter,
+  getCopiedArgumentParameter,
+  getKeyParameter,
+  getMembers,
+  getPathParamsCopy,
+  getSingleArgument,
+  type SingleArgument,
+} from './single-argument';
+import {
   allowsStreamedSuspense,
   isStreamedQueryOperation,
   SSE_STALE_TIME,
@@ -75,8 +90,10 @@ import {
 import {
   escapeRegExpMetaChars,
   getHasSignal,
+  getInfinitePageParamMerge,
   getOperationMetaLiteral,
   getPrefetchCall,
+  isInfinitePageParamProp,
   shouldUseOptionsHook,
 } from './utils';
 
@@ -732,6 +749,9 @@ export const widenOptionalPropsToUndefined = (
       : { ...prop, implementation: widened };
   });
 
+const isPathProp = ({ type }: GetterProp) =>
+  type === GetterPropType.PARAM || type === GetterPropType.NAMED_PATH_PARAMS;
+
 /**
  * Renders the prop list shared by `getXxxQueryKey`, `setXxxQueryData` and
  * `getXxxQueryData` helpers: path params stay required,
@@ -757,11 +777,9 @@ const buildKeyShapedProps = ({
     propsString: toObjectString(
       props.map((prop) => ({
         ...prop,
-        implementation:
-          prop.type === GetterPropType.PARAM ||
-          prop.type === GetterPropType.NAMED_PATH_PARAMS
-            ? prop.implementation
-            : widenNonPath(prop.implementation, prop.type),
+        implementation: isPathProp(prop)
+          ? prop.implementation
+          : widenNonPath(prop.implementation, prop.type),
       })),
       'implementation',
     ),
@@ -953,6 +971,7 @@ const generateQueryImplementation = ({
   queryKeyProperties,
   queryKeyProps,
   exactQueryKeyProps,
+  singleArgument,
   queryParams,
   params,
   props,
@@ -1009,6 +1028,8 @@ const generateQueryImplementation = ({
   queryKeyProperties: string;
   queryKeyProps: GetterProps;
   exactQueryKeyProps: GetterProps;
+  /** Replaces the separate arguments of every generated function. */
+  singleArgument?: SingleArgument;
   params: GetterParams;
   props: GetterProps;
   body: GetterBody;
@@ -1098,43 +1119,50 @@ const generateQueryImplementation = ({
 
   // The override-type overloads end in the same mandatory `options` parameter as
   // the hook, so their props need the same widening (TS1016).
-  const queryPropDefinitions = wrapPropsBodyWithMutatorBodyType({
-    propsString: adapter.getHookPropsDefinitions(
-      requiresUserQueryOptions
-        ? widenOptionalPropsToUndefined(props, 'definition')
-        : props,
-      'definition',
-    ),
-    body,
-    mutator,
-  });
-  const definedInitialDataQueryPropsDefinitions =
-    wrapPropsBodyWithMutatorBodyType({
-      propsString: adapter.getHookPropsDefinitions(
-        widenOptionalPropsToUndefined(props, 'definition'),
-        'definition',
-      ),
-      body,
-      mutator,
-    });
+  const queryPropDefinitions = singleArgument
+    ? getArgumentDefinition(singleArgument, requiresUserQueryOptions)
+    : wrapPropsBodyWithMutatorBodyType({
+        propsString: adapter.getHookPropsDefinitions(
+          requiresUserQueryOptions
+            ? widenOptionalPropsToUndefined(props, 'definition')
+            : props,
+          'definition',
+        ),
+        body,
+        mutator,
+      });
+  const definedInitialDataQueryPropsDefinitions = singleArgument
+    ? getArgumentDefinition(singleArgument, true)
+    : wrapPropsBodyWithMutatorBodyType({
+        propsString: adapter.getHookPropsDefinitions(
+          widenOptionalPropsToUndefined(props, 'definition'),
+          'definition',
+        ),
+        body,
+        mutator,
+      });
 
-  const queryProps = wrapPropsBodyWithMutatorBodyType({
-    propsString: toObjectString(props, 'implementation'),
-    body,
-    mutator,
-  });
+  const queryProps = singleArgument
+    ? getArgumentParameter(singleArgument)
+    : wrapPropsBodyWithMutatorBodyType({
+        propsString: toObjectString(props, 'implementation'),
+        body,
+        mutator,
+      });
 
   // Only the signatures that end in a mandatory `options` parameter may use the
   // widened props; a required parameter cannot follow an optional one (TS1016).
   // The invalidate helper's trailing `options?` is optional, so widening its
-  // props would add a required argument for no reason.
-  const queryPropsBeforeRequiredOptions = requiresUserQueryOptions
-    ? wrapPropsBodyWithMutatorBodyType({
-        propsString: toObjectString(signatureProps, 'implementation'),
-        body,
-        mutator,
-      })
-    : queryProps;
+  // props would add a required argument for no reason. The default value of a
+  // single argument already allows a required parameter after it.
+  const queryPropsBeforeRequiredOptions =
+    requiresUserQueryOptions && !singleArgument
+      ? wrapPropsBodyWithMutatorBodyType({
+          propsString: toObjectString(signatureProps, 'implementation'),
+          body,
+          mutator,
+        })
+      : queryProps;
 
   const infiniteQueryParamType =
     getInfinitePageParamType({
@@ -1158,7 +1186,7 @@ const generateQueryImplementation = ({
   // identifies cached data, so the key brand is never the selected TData.
   const queryKeyDataType = TData;
 
-  const httpFunctionProps = queryParam
+  const separateHttpFunctionProps = queryParam
     ? adapter.getInfiniteQueryHttpProps(
         props,
         queryParam,
@@ -1168,6 +1196,27 @@ const generateQueryImplementation = ({
         isExactOptionalPropertyTypes,
       )
     : adapter.getHttpFunctionQueryProps(queryProperties, httpClient, !!mutator);
+  const pageParamMember =
+    queryParam === undefined
+      ? undefined
+      : singleArgument?.members.find(({ prop }) =>
+          isInfinitePageParamProp(prop, pageParamLocation),
+        );
+  const httpFunctionProps = singleArgument
+    ? pageParamMember && queryParam
+      ? `{ ...${singleArgument.name}, ${pageParamMember.key}: ${getInfinitePageParamMerge(
+          pageParamMember.prop.name,
+          queryParam,
+          isExactOptionalPropertyTypes,
+        )} }`
+      : singleArgument.name
+    : separateHttpFunctionProps;
+  // What the generated functions pass on to each other.
+  const passedProperties = singleArgument?.name ?? queryProperties;
+  const passedKeyProperties =
+    singleArgument && queryKeyProps.length > 0
+      ? singleArgument.name
+      : queryKeyProperties;
 
   const definedInitialDataReturnType = adapter.getQueryReturnType({
     type,
@@ -1368,9 +1417,7 @@ const generateQueryImplementation = ({
   // No generated parameter name contains `$`, but an `operationName` override can.
   const streamedQueryContext =
     operationName === '$context' ? '$queryContext' : '$context';
-  const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
-
-${hookOptions}
+  const queryOptionsFnBody = `${hookOptions}
 ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''}
   const queryKey =  ${
     queryKeyMutator
@@ -1383,7 +1430,7 @@ ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''
           accept,
           acceptExpression,
         )};`
-      : `${adapter.getQueryKeyPrefix()}${queryKeyFnName}(${joinArguments(queryKeyProperties, acceptExpression)});`
+      : `${adapter.getQueryKeyPrefix()}${queryKeyFnName}(${joinArguments(passedKeyProperties, acceptExpression)});`
   }
 
   ${
@@ -1468,7 +1515,18 @@ ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''
              : ''
          }`
    }
-}`;
+`;
+  const queryOptionsBindings =
+    singleArgument &&
+    [
+      getPathParamsCopy(singleArgument),
+      getArgumentBindings(singleArgument, queryOptionsFnBody),
+    ]
+      .filter(Boolean)
+      .join('\n  ');
+  const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${singleArgument ? getCopiedArgumentParameter(singleArgument) : queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
+${queryOptionsBindings ? `\n  ${queryOptionsBindings}` : ''}
+${queryOptionsFnBody}}`;
   const operationPrefix = adapter.hookPrefix;
   const optionalQueryClientArgument = adapter.getOptionalQueryClientArgument();
 
@@ -1497,7 +1555,7 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
     queryArguments: queryArgumentsForOptions,
     queryOptionsVarName,
     queryOptionsFnName,
-    queryProperties,
+    queryProperties: passedProperties,
     isRequestOptions,
     doc,
     hasQueryV5WithQueryMethod: adapter.hasQueryV5WithQueryMethod,
@@ -1523,7 +1581,7 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
           keyAccept,
           acceptName,
         )
-      : `${queryKeyFnName}(${joinArguments(queryKeyProperties, keyAccept && acceptName)})`;
+      : `${queryKeyFnName}(${joinArguments(passedKeyProperties, keyAccept && acceptName)})`;
 
   // queryOptions mutator may augment the queryKey (e.g. tenant prefix).
   // Route invalidate / set / get helpers through the mutator so the key
@@ -1579,7 +1637,12 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   const keyHelperProps = includeHeaders ? props : queryKeyProps;
   const invalidateProps =
     hasQueryKeyHeaders && !includeHeaders
-      ? buildKeyShapedProps({ props: queryKeyProps, body, mutator })
+      ? singleArgument
+        ? getArgumentParameter(
+            singleArgument,
+            getMembers(queryKeyProps, params),
+          )
+        : buildKeyShapedProps({ props: queryKeyProps, body, mutator })
       : queryProps;
   // A mutator can append to the key, so then the key of each media type goes
   // through it. One call invalidates all matches, so a query that several keys
@@ -1632,18 +1695,29 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   // only the entry cached without that argument. `T | undefined` is used
   // instead of `?:` because the `updater` parameter follows and TS1016
   // forbids a required parameter after an optional one.
-  const setQueryDataProps = buildKeyShapedProps({
-    props: keyHelperProps,
-    body,
-    mutator,
-    // Required headers stay required: a mutator can type them strictly.
-    widenNonPath: (impl, type) =>
-      includeHeaders &&
-      type === GetterPropType.HEADER &&
-      !impl.startsWith('headers?')
-        ? impl
-        : allowUndefinedParam(impl),
-  });
+  const setQueryDataProps = singleArgument
+    ? getArgumentParameter(
+        singleArgument,
+        getMembers(keyHelperProps, params).map((member) => ({
+          ...member,
+          isOptional:
+            member.isOptional ||
+            (!isPathProp(member.prop) &&
+              !(includeHeaders && member.prop.type === GetterPropType.HEADER)),
+        })),
+      )
+    : buildKeyShapedProps({
+        props: keyHelperProps,
+        body,
+        mutator,
+        // Required headers stay required: a mutator can type them strictly.
+        widenNonPath: (impl, type) =>
+          includeHeaders &&
+          type === GetterPropType.HEADER &&
+          !impl.startsWith('headers?')
+            ? impl
+            : allowUndefinedParam(impl),
+      });
 
   const shouldGenerateGetQueryData =
     useGetQueryData && isPrimaryQueryType && !hasHookMutator;
@@ -1652,18 +1726,27 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
     : camel(`get-${name}-query-data`);
   // `getQueryData` reads a single cache entry. Each prop keeps its optionality,
   // and `setQueryDataKeyExpr` is reused so read and write target the same slot.
-  const getQueryDataProps = buildKeyShapedProps({
-    props: includeHeaders ? props : exactQueryKeyProps,
-    body,
-    mutator,
-  });
+  const getQueryDataProps = singleArgument
+    ? getArgumentParameter(
+        singleArgument,
+        includeHeaders ? undefined : getMembers(exactQueryKeyProps, params),
+      )
+    : buildKeyShapedProps({
+        props: includeHeaders ? props : exactQueryKeyProps,
+        body,
+        mutator,
+      });
+  const cacheHelperBindings =
+    singleArgument && getArgumentBindings(singleArgument, setQueryDataKeyExpr);
+  const invalidateBindings =
+    singleArgument && getArgumentBindings(singleArgument, invalidateStatements);
 
   // Generate query init (e.g. const queryOptions = fn(...) or const http = inject(HttpClient))
   const queryInit = adapter.generateQueryInit({
     props,
     queryOptionsFnName,
     queryOptionsVarName,
-    queryProperties,
+    queryProperties: passedProperties,
     isRequestOptions,
     mutator,
   });
@@ -1672,7 +1755,7 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   const queryInvocationArgs = adapter.generateQueryInvocationArgs({
     props,
     queryOptionsFnName,
-    queryProperties,
+    queryProperties: passedProperties,
     isRequestOptions,
     mutator,
     operationPrefix,
@@ -1693,13 +1776,15 @@ export type ${pascal(
 export type ${pascal(optionTypeName)}QueryError = ${errorType}
 
 ${adapter.shouldGenerateOverrideTypes() ? overrideTypes : ''}
-${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(\n ${wrapPropsBodyWithMutatorBodyType(
-    {
-      propsString: adapter.getHookPropsDefinitions(signatureProps),
-      body,
-      mutator,
-    },
-  )} ${queryArguments} ${optionalQueryClientArgument} \n ): ${returnType} {
+${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(\n ${
+    singleArgument
+      ? queryProps
+      : wrapPropsBodyWithMutatorBodyType({
+          propsString: adapter.getHookPropsDefinitions(signatureProps),
+          body,
+          mutator,
+        })
+  } ${queryArguments} ${optionalQueryClientArgument} \n ): ${returnType} {
 
   ${queryInit}
 
@@ -1720,7 +1805,7 @@ ${
   shouldGenerateInvalidate
     ? `${invalidateDoc}export const ${invalidateFnName} = async (\n queryClient: QueryClient, ${invalidateProps} options?: InvalidateOptions\n  ): ${promiseTypeName}<QueryClient> => {
 
-  ${invalidateStatements}
+  ${invalidateBindings ? `${invalidateBindings}\n  ` : ''}${invalidateStatements}
 
   return queryClient;
 }\n`
@@ -1733,7 +1818,7 @@ ${
         isReactQuery,
         fnName: setQueryDataFnName,
         propsSig: `${setQueryDataProps}updater: ${TData} | undefined | ((old: ${TData} | undefined) => ${TData} | undefined)`,
-        body: `${setAllMediaTypesStatement}queryClient.setQueriesData<${TData}>({ exact: $exactMatch, queryKey: ${setQueryDataKeyExpr} }, updater);`,
+        body: `${cacheHelperBindings ? `${cacheHelperBindings}\n    ` : ''}${setAllMediaTypesStatement}queryClient.setQueriesData<${TData}>({ exact: $exactMatch, queryKey: ${setQueryDataKeyExpr} }, updater);`,
         acceptProp: cacheHelperAcceptProp,
       })
     : ''
@@ -1743,8 +1828,15 @@ ${
     ? isReactQuery
       ? `${cacheHelperDoc}export const ${getQueryDataFnName} = () => {
   const queryClient = useQueryClient();
-  return (${getQueryDataProps}) =>
-    queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});
+  return (${getQueryDataProps}) =>${
+    cacheHelperBindings
+      ? ` {
+    ${cacheHelperBindings}
+    return queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});
+  };`
+      : `
+    queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});`
+  }
 }\n`
       : `${doc}export const ${getQueryDataFnName} = (queryClient: QueryClient, ${getQueryDataProps}${cacheHelperAcceptProp}) =>
   queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});\n`
@@ -1990,7 +2082,11 @@ export const generateQueryHook = async (
   if (isQuery) {
     const doc = getHookDoc({
       ...hookDocOptions,
-      params: context.output.override.useNamedParameters ? undefined : params,
+      params:
+        context.output.override.useNamedParameters ||
+        override.fetch.useSingleArgument
+          ? undefined
+          : params,
     });
     const queryKeyMutator =
       resolvedQueryMutators?.queryKey ??
@@ -2043,13 +2139,7 @@ export const generateQueryHook = async (
         ? adapter.getQueryKeyHeadersElement(queryKeyHeaderNames)
         : '';
 
-    // The key function takes the headers last, even when the operation requires
-    // them, so an allowlist keeps the position of the other arguments.
-    const queryKeyFnProps = queryKeyProps.toSorted(
-      (a, b) =>
-        Number(a.type === GetterPropType.HEADER) -
-        Number(b.type === GetterPropType.HEADER),
-    );
+    const queryKeyFnProps = sortQueryKeyProps(queryKeyProps);
     const queryKeyProperties = queryKeyFnProps
       .map((param) => {
         return adapter.getQueryPropertyForProp(param, body);
@@ -2113,6 +2203,28 @@ export const generateQueryHook = async (
         self.findIndex((t) => t.queryKeyFnName === obj.queryKeyFnName),
     );
 
+    const singleArgument = getSingleArgument(verbOptions, context, [
+      operationName,
+      mutator?.name,
+      queryOptionsMutator?.name,
+      queryKeyMutator?.name,
+    ]);
+    const getKeySignature = (keyProps: GetterProps) =>
+      singleArgument
+        ? getKeyParameter(
+            getMembers(keyProps, params).map((member) => ({
+              ...member,
+              isOptional: member.isOptional || !isPathProp(member.prop),
+            })),
+            isExactOptionalPropertyTypes,
+          )
+        : buildKeyShapedProps({
+            props: keyProps,
+            body,
+            mutator,
+            widenNonPath: makeOptionalParam,
+          });
+
     let queryKeyFns = '';
 
     if (!queryKeyMutator) {
@@ -2129,12 +2241,7 @@ export const generateQueryHook = async (
         override.fetch.includeHttpErrorResponse,
       );
       for (const queryOption of uniqueQueryOptionsByKeys) {
-        const queryKeyFnSignature = buildKeyShapedProps({
-          props: queryKeyFnProps,
-          body,
-          mutator,
-          widenNonPath: makeOptionalParam,
-        });
+        const queryKeyFnSignature = getKeySignature(queryKeyFnProps);
 
         const routeString = adapter.getQueryKeyRouteString(
           route,
@@ -2228,12 +2335,7 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
       // on them, so dropping them would miss the hook's cache entry. A declared
       // `Accept` header also picks the media type, as it does in the hook.
       for (const queryOption of uniqueQueryOptionsByKeys) {
-        const queryKeyFnSignature = buildKeyShapedProps({
-          props,
-          body,
-          mutator,
-          widenNonPath: makeOptionalParam,
-        });
+        const queryKeyFnSignature = getKeySignature(props);
 
         queryKeyFns += `
 export const ${queryOption.queryKeyFnName} = (${queryKeyFnSignature}${getAcceptProp(accept, '$accept', headerAccept)}) =>
@@ -2276,6 +2378,7 @@ ${queryKeyFns}`;
         queryKeyProperties,
         queryKeyProps,
         exactQueryKeyProps,
+        singleArgument,
         params,
         props,
         body,

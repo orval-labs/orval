@@ -1814,6 +1814,11 @@ export type InvalidateTarget =
       params?: InvalidateTargetParam[] | Record<string, InvalidateTargetParam>;
       invalidateMode?: 'invalidate' | 'reset';
       file?: string;
+      /**
+       * Set by orval: the key of each argument, in the order of `params`, when
+       * the query key function takes them as one object, and empty when not.
+       */
+      argumentKeys?: string[];
     };
 
 export interface MutationInvalidatesRule {
@@ -2430,7 +2435,9 @@ export interface FetchOptions {
   /**
    * Request functions take the path parameters, `data`, `params` and `headers`
    * as one object before `options`: `updatePet({ petId, data }, options)`.
-   * Applies to `client: 'fetch'` and to custom clients built on it.
+   * Applies to `client: 'fetch'`, to `client: 'react-query'` with a fetch-based
+   * `httpClient`, where the hooks and their helpers take the same object, and to
+   * custom clients built on these two.
    *
    * @default false
    */

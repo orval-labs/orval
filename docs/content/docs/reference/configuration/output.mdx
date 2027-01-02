@@ -4195,7 +4195,7 @@ For full control over serialization (including custom encoding, nested objects, 
 **Type:** `Boolean`
 **Default:** `false`
 
-Only for `client: 'fetch'` and a custom client function built on it; the other clients ignore it. The generated functions take the path parameters, the body as `data`, the query as `params` and the headers as `headers` in one object, followed by `options`.
+Only for `client: 'fetch'`, `client: 'react-query'` with a fetch-based [`httpClient`](#httpclient), and a custom client function built on one of them; the others ignore it. The generated functions take the path parameters, the body as `data`, the query as `params` and the headers as `headers` in one object, followed by `options`.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -4225,6 +4225,16 @@ await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } })
 - A path parameter has the key of its separate argument, which is `_params` for one called `params`. One called `data` becomes `data_` when the operation has a body.
 - [`useNamedParameters`](#usenamedparameters) groups the path parameters under `pathParams`, where `data` keeps its name.
 - The `get<Op>Url` helpers keep separate arguments.
+
+With `client: 'react-query'`, the query hooks and the helpers for their options, keys, prefetching and cache take the same object. The contents of the query keys don't change:
+
+```ts
+useGetPet({ petId: '1', params: { verbose: true } }, { query: { staleTime: 1000 } });
+getGetPetQueryOptions({ petId: '1' });
+getGetPetQueryKey({ petId: '1' });
+```
+
+[`mutationInvalidates`](#mutationinvalidates) needs no changes, except for a target with a `file`: write its `params` as an object with the keys of the query, such as `{ petId: 'petId' }`.
 
 ### returnErrors
 

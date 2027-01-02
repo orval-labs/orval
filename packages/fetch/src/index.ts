@@ -150,6 +150,7 @@ import {
 } from './shared-runtime-style';
 import {
   getRequestParameters,
+  type PlainRequestFunctionsOptions,
   withPlainRequestFunctions,
 } from './single-argument';
 
@@ -177,7 +178,12 @@ export {
   isSharedRuntimeStyle,
   normalizeSharedRuntimeVerbOptions,
 } from './shared-runtime-style';
-export { withPlainRequestFunctions } from './single-argument';
+export {
+  getSingleArgumentMembers,
+  getSingleArgumentTypeName,
+  type SingleArgumentMember,
+  withPlainRequestFunctions,
+} from './single-argument';
 
 const resolveSchemaRef = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -278,7 +284,10 @@ export const generateRequestFunction = (
   options: GeneratorOptions,
   requestFunctionOptions: RequestFunctionOptions = {},
 ) => {
-  const verbOptions = withPlainRequestFunctions(declaredVerbOptions);
+  const verbOptions = withPlainRequestFunctions(
+    declaredVerbOptions,
+    requestFunctionOptions,
+  );
   if (isSharedRuntimeStyle(options.context.output)) {
     return generateSharedRequestFunction(verbOptions, options);
   }
@@ -290,7 +299,7 @@ export const generateRequestFunction = (
   return responseTypes + implementation;
 };
 
-interface RequestFunctionOptions {
+interface RequestFunctionOptions extends PlainRequestFunctionsOptions {
   /**
    * With `requestOptions: false`, still accept `options?: { signal }` so a
    * caller such as a TanStack Query `queryFn` can pass its `AbortSignal`.

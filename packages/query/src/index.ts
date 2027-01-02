@@ -27,6 +27,7 @@ import {
   getFetchResponseValidationImports,
   isSharedRuntimeStyle,
   normalizeSharedRuntimeVerbOptions,
+  withPlainRequestFunctions,
 } from '@orval/fetch';
 
 import { getQueryHeader, getRawResponseType } from './client';
@@ -56,6 +57,7 @@ import {
   createQueryClientMutatorResolver,
   type ResolvedQueryMutators,
 } from './query-mutators';
+import { usesSingleArgument } from './single-argument';
 import {
   STREAMED_QUERY_HELPER,
   STREAMED_QUERY_OPTIONS_HELPER,
@@ -63,6 +65,7 @@ import {
 } from './streamed-query';
 import { normalizeQueryOptions } from './utils';
 
+export { getQueryKeyArgumentKeys } from './single-argument';
 export {
   getAngularQueryDependencies,
   getReactQueryDependencies,
@@ -151,7 +154,7 @@ ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : 
 };
 
 const generateQueryWithMutators = async (
-  verbOptions: Parameters<ClientBuilder>[0],
+  declaredVerbOptions: Parameters<ClientBuilder>[0],
   options: Parameters<ClientBuilder>[1],
   outputClient: Parameters<ClientBuilder>[2],
   resolvedQueryMutators?: ResolvedQueryMutators,
@@ -159,7 +162,13 @@ const generateQueryWithMutators = async (
   const adapter = createFrameworkAdapter({
     outputClient,
     packageJson: options.context.output.packageJson,
-    queryVersion: verbOptions.override.query.version,
+    queryVersion: declaredVerbOptions.override.query.version,
+  });
+  const verbOptions = withPlainRequestFunctions(declaredVerbOptions, {
+    keepsSingleArgument: usesSingleArgument(
+      declaredVerbOptions,
+      options.context.output,
+    ),
   });
 
   // With the shared runtime, the fetch request function and its imports come
@@ -168,6 +177,7 @@ const generateQueryWithMutators = async (
     const sharedVerbOptions = normalizeSharedRuntimeVerbOptions(
       verbOptions,
       options.context.output,
+      { keepsSingleArgument: true },
     );
     const { implementation, imports } = generateSharedClient(
       sharedVerbOptions,
