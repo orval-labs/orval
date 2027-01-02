@@ -386,6 +386,48 @@ describe('output.skipIfUnchanged', () => {
     expect(fs.readFileSync(file('gen/index.ts'), 'utf8')).not.toContain('dogs');
   });
 
+  it.each([undefined, 'prettier'] as const)(
+    'skips projects that share a schemas folder (formatter: %s)',
+    async (formatter) => {
+      write('dogs.yaml', SPEC.replaceAll('Pets', 'Dogs'));
+      const project = (name: string): Project => ({
+        name,
+        input: { target: `./${name}.yaml` },
+        output: { target: `./gen/${name}.ts`, formatter },
+      });
+      const runBoth = async () => [
+        await run(project('spec')),
+        await run(project('dogs')),
+      ];
+      await runBoth();
+      // The first project now finds the exports of the second in the barrel.
+      await runBoth();
+      expect(await runBoth()).toEqual([true, true]);
+
+      // The header of the last project stays, as after a full run.
+      const barrel = fs.readFileSync(file('gen/model/index.ts'), 'utf8');
+      expect(barrel).toContain('* Dogs');
+      write('spec.yaml', SPEC.replace('The pets', 'All pets'));
+      expect(await runBoth()).toEqual([false, false]);
+      expect(fs.readFileSync(file('gen/model/index.ts'), 'utf8')).toBe(barrel);
+      expect(await runBoth()).toEqual([true, true]);
+    },
+  );
+
+  it('generates again when another project gives a shared schema other content', async () => {
+    write('dogs/spec.yaml', SPEC);
+    write('dogs/pet.yaml', PET.replace('name', 'breed'));
+    const dogs: Project = {
+      name: 'dogs',
+      input: { target: './dogs/spec.yaml' },
+      output: { target: './gen/dogs.ts' },
+    };
+    for (let i = 0; i < 3; i++) {
+      expect(await run()).toBe(false);
+      expect(await run(dogs)).toBe(false);
+    }
+  });
+
   it('removes a file that clean would remove', async () => {
     const project = { output: { clean: true } };
     await run(project);

@@ -12,10 +12,19 @@ export interface RunTracker {
   inputs: Map<string, string>;
   /** Absolute paths. */
   outputs: Set<string>;
+  /** What the written files that already existed were before the run. */
+  overwritten: Map<string, OverwrittenFile>;
   /** Repeated when a run is skipped. */
   warnings: RunWarning[];
   /** An input that cannot be compared later, such as a URL. */
   untrackedInput?: string;
+}
+
+export interface OverwrittenFile {
+  /** See `getFileState`. */
+  state: string;
+  /** See `hashWithoutHeader`. */
+  content: string;
 }
 
 export interface RunWarning {
@@ -27,7 +36,12 @@ export interface RunWarning {
 const currentTracker = new AsyncLocalStorage<RunTracker>();
 
 export function createRunTracker(): RunTracker {
-  return { inputs: new Map(), outputs: new Set(), warnings: [] };
+  return {
+    inputs: new Map(),
+    outputs: new Set(),
+    overwritten: new Map(),
+    warnings: [],
+  };
 }
 
 export function withRunTracker<T>(
@@ -46,6 +60,24 @@ export function hashFile(filePath: string): string {
   }
 }
 
+/** The size and modification time of a file. */
+export function getFileState(filePath: string): string {
+  const stats = fs.statSync(filePath, { throwIfNoEntry: false });
+  return stats ? `${stats.size}:${stats.mtimeMs}` : 'missing';
+}
+
+const HEADER_RE = /^\s*\/\*\*[\s\S]*?\*\/\s*/;
+
+/**
+ * The hash of generated code without the comment it starts with, which names
+ * the API and so differs between projects that write the same file.
+ */
+export function hashWithoutHeader(content: string): string {
+  return createHash('sha256')
+    .update(content.replace(HEADER_RE, ''))
+    .digest('hex');
+}
+
 /**
  * Record a file the output depends on. Call it before reading the file: when
  * the file changes in between, the recorded hash is the old one and the next
@@ -61,9 +93,26 @@ export function trackInputFile(filePath: string): void {
   tracker.inputs.set(resolvedPath, hashFile(resolvedPath));
 }
 
-/** Record a file the run writes. */
-export function trackOutputFile(filePath: string): void {
-  currentTracker.getStore()?.outputs.add(path.resolve(filePath));
+/**
+ * Record a file the run writes. Call it before writing, with the content the
+ * file has until then.
+ */
+export function trackOutputFile(
+  filePath: string,
+  existingContent?: string,
+): void {
+  const tracker = currentTracker.getStore();
+  if (!tracker) return;
+  const resolvedPath = path.resolve(filePath);
+  // From the second write on, the existing content is the run's own.
+  if (tracker.outputs.has(resolvedPath)) return;
+  tracker.outputs.add(resolvedPath);
+  if (existingContent !== undefined) {
+    tracker.overwritten.set(resolvedPath, {
+      state: getFileState(resolvedPath),
+      content: hashWithoutHeader(existingContent),
+    });
+  }
 }
 
 export function trackWarning(warning: RunWarning): void {

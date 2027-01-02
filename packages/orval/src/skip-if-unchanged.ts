@@ -5,8 +5,10 @@ import path from 'node:path';
 import {
   createLogger,
   createRunTracker,
+  getFileState,
   getGeneratedFileCheck,
   hashFile,
+  hashWithoutHeader,
   type NormalizedOptions,
   resolveInstalledVersion,
   type RunTracker,
@@ -40,6 +42,9 @@ interface RunRecord {
   formatterConfig: string;
   warnings: RunWarning[];
 }
+
+/** The records of this process by path, in the order the projects first ran. */
+const recordsInOrder = new Map<string, RunRecord>();
 
 /**
  * Run `generate` unless it would leave every file as it is
@@ -87,6 +92,7 @@ export async function skipRunIfUnchanged(
         createLogger(packageName).warn(message);
       }
       logger.info('Nothing changed since the last run, skipped generating');
+      recordsInOrder.set(recordPath, record);
       return;
     }
     logger.info(`Generating again: ${summarizeChanges(changes)}`);
@@ -94,13 +100,16 @@ export async function skipRunIfUnchanged(
 
   const tracker = createRunTracker();
   await withRunTracker(tracker, generate);
+  updateEarlierRecords(tracker, recordPath);
 
   if (tracker.untrackedInput) {
     logger.info(
       `Cannot be skipped: ${tracker.untrackedInput} can change unnoticed`,
     );
   } else {
-    writeRecord(recordPath, createRecord(tracker, setup, formatter));
+    const newRecord = createRecord(tracker, setup, formatter);
+    writeRecord(recordPath, newRecord);
+    recordsInOrder.set(recordPath, newRecord);
   }
 }
 
@@ -254,9 +263,36 @@ function createRecord(
   };
 }
 
-function getFileState(filePath: string): string {
-  const stats = fs.statSync(filePath, { throwIfNoEntry: false });
-  return stats ? `${stats.size}:${stats.mtimeMs}` : 'missing';
+/**
+ * Projects that share a folder write some of the same files, each with its own
+ * header. Without this, each would see the files of the other as a change and
+ * none would ever be skipped. Later projects still have to run again, as a full
+ * run ends with the header of the last one.
+ */
+function updateEarlierRecords(
+  { overwritten }: RunTracker,
+  ownRecordPath: string,
+): void {
+  for (const [recordPath, record] of recordsInOrder) {
+    if (recordPath === ownRecordPath) break;
+    let updated = false;
+    for (const [file, before] of overwritten) {
+      if (record.outputs[file] !== before.state) continue;
+      const state = getFileState(file);
+      if (state === before.state || !hasContent(file, before.content)) continue;
+      record.outputs[file] = state;
+      updated = true;
+    }
+    if (updated) writeRecord(recordPath, record);
+  }
+}
+
+function hasContent(file: string, contentHash: string): boolean {
+  try {
+    return hashWithoutHeader(fs.readFileSync(file, 'utf8')) === contentHash;
+  } catch {
+    return false;
+  }
 }
 
 const FORMATTER_CONFIG_RE =

@@ -140,13 +140,14 @@ export async function writeGeneratedFile(
     return;
   }
 
-  trackOutputFile(filePath);
+  const existingContent = await readFileIfExists(filePath);
+  trackOutputFile(filePath, existingContent);
 
   // Skip the write when the file already holds this exact output, so a no-op
   // regeneration does not churn mtime and wake every downstream watcher. Same
   // reasoning as the barrel writers (#3756), applied to generated artifacts
   // as well. (#3787)
-  if ((await readFileIfExists(filePath)) === nextContent) {
+  if (existingContent === nextContent) {
     return;
   }
 
