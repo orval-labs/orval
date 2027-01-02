@@ -352,9 +352,9 @@ export type ZodFunctionEntry<Name extends ZodFunctionName = ZodFunctionName> =
   Name extends ZodFunctionName ? readonly [Name, ZodFunctionArgs[Name]] : never;
 
 /**
- * Narrows an entry to the function `name`. `name` must be one literal name: with
- * a union of names, the false branch narrows too far. Use `isNamed` for a name
- * chosen at run time.
+ * Narrows an entry to the function `name`. `name` must be one literal name.
+ * With a union of names, the false branch narrows too far. Use `isNamed` for a
+ * name chosen at run time.
  */
 export const isFunction = <Name extends ZodFunctionName>(
   entry: readonly [string, unknown],

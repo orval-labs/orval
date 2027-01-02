@@ -96,8 +96,9 @@ export const loosensRequiredKeys = (
   ): value is ZodValidationSchemaDefinition =>
     isObject(value) && Array.isArray(value.functions);
   const loosens = ({ functions }: ZodValidationSchemaDefinition): boolean =>
-    functions.some(([fn, args]) => {
-      if (fn === 'namedRef') return !!(args as NamedRefArgs).lacksRequired;
+    functions.some((entry) => {
+      if (isFunction(entry, 'namedRef')) return !!entry[1].lacksRequired;
+      const [fn, args] = entry;
       if (isDefinition(args)) return loosens(args);
       const children: unknown[] =
         Array.isArray(args) || isObject(args) ? Object.values(args) : [];
