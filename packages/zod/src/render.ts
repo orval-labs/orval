@@ -751,8 +751,7 @@ ${Object.entries(objectArgs)
         if (strict) {
           const allNullable =
             allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
-          const flat = flattenAllOf(allOfArgs);
-          const objectParts = flat.filter(isPlainObjectPart);
+          const objectParts = plan.flatParts.filter(isPlainObjectPart);
           if (objectParts.length >= 2) {
             const mergedObjects = mergeAllOfObjectsMini(
               objectParts,
@@ -761,7 +760,7 @@ ${Object.entries(objectArgs)
             if (mergedObjects !== null) {
               let emittedMerged = false;
               const renderedParts: string[] = [];
-              for (const part of flat) {
+              for (const part of plan.flatParts) {
                 if (isPlainObjectPart(part)) {
                   if (!emittedMerged) {
                     renderedParts.push(mergedObjects.expr);
@@ -1355,8 +1354,7 @@ ${Object.entries(mergedProperties)
       if (strict) {
         const allNullable =
           allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
-        const flat = flattenAllOf(allOfArgs);
-        const objectParts = flat.filter(isPlainObjectPart);
+        const objectParts = plan.flatParts.filter(isPlainObjectPart);
         if (objectParts.length >= 2) {
           const mergedObjects = mergeAllOfObjectsClassic(
             objectParts,
@@ -1366,7 +1364,7 @@ ${Object.entries(mergedProperties)
           if (mergedObjects !== null) {
             let emittedMerged = false;
             const renderedParts: string[] = [];
-            for (const part of flat) {
+            for (const part of plan.flatParts) {
               if (isPlainObjectPart(part)) {
                 if (!emittedMerged) {
                   renderedParts.push(mergedObjects);
