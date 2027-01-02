@@ -2,7 +2,7 @@ import path from 'node:path';
 import { styleText } from 'node:util';
 
 import type { GeneratorMutator, NormalizedMutator, Tsconfig } from '../types';
-import { getFileInfo, getImportExtension, pascal, upath } from '../utils';
+import { getFileInfo, getModuleImportExtension, pascal, upath } from '../utils';
 import { getMutatorInfo } from './mutator-info';
 import { readMutatorSource } from './mutator-source';
 
@@ -25,7 +25,7 @@ export const getImport = (
   // echoes its (`.ts`-defaulting) input parameter.
   const ext =
     mutator.extension ??
-    getImportExtension(path.extname(mutator.path), tsconfig);
+    getModuleImportExtension(path.extname(mutator.path), tsconfig);
   return `${upath.getRelativeImportPath(outputFile, mutator.path)}${ext}`;
 };
 

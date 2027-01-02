@@ -79,6 +79,7 @@ import {
   OutputHttpClient,
   OutputMockType,
   OutputMode,
+  pathWithoutExtension,
   type OverrideOutput,
   pascal,
   PropertySortOrder,
@@ -990,6 +991,23 @@ function validateClientFetch({
       styleText(
         'red',
         `\`override.fetch.clientFetch\` cannot be combined with ${conflict}, which would bypass it.`,
+      ),
+    );
+  }
+  const { clientFetch } = override.fetch;
+  const source = clientFetch.resolvedPath ?? clientFetch.path;
+  const overwriting = (
+    ['runtimeOutputPath', 'clientConfigOutputPath'] as const
+  ).find((option) => {
+    const file = override.fetch[option];
+    // The path of `clientFetch` can leave out the extension.
+    return source === file || source === pathWithoutExtension(file);
+  });
+  if (overwriting) {
+    throw new Error(
+      styleText(
+        'red',
+        `\`override.fetch.${overwriting}\` is the file of \`override.fetch.clientFetch\`, which would be overwritten. Use another path for one of them.`,
       ),
     );
   }

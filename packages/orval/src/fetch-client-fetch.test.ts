@@ -268,6 +268,7 @@ export const events = () => watchPets({ retryDelay: 1 });
             override: { mutator: { path: './mutator.ts', name: 'request' } },
           },
         ],
+        [{ clientFetch: './api-fetch.mts' }, {}],
         [{}, { target: './client.gen.ts', fileExtension: '.gen.ts' }],
       ] as [FetchOptions, Partial<OutputOptions>][])(
         'imports the generated files by their own extension: %o %o',
@@ -276,6 +277,10 @@ export const events = () => watchPets({ retryDelay: 1 });
           await writeFile(
             path.join(workspace, 'package.json'),
             '{ "type": "module" }',
+          );
+          await writeFile(
+            path.join(workspace, 'api-fetch.mts'),
+            'export default fetch;',
           );
           await writeFile(
             path.join(workspace, 'mutator.ts'),
@@ -309,6 +314,34 @@ export const events = () => watchPets({ retryDelay: 1 });
           ).toEqual([]);
         },
       );
+    },
+  );
+
+  it.each([
+    [{ clientConfigOutputPath: './api-fetch.ts' }, 'clientConfigOutputPath'],
+    [
+      {
+        clientConfigOutputPath: './api-fetch.ts',
+        clientFetch: './api-fetch',
+      },
+      'clientConfigOutputPath',
+    ],
+    [{ runtimeOutputPath: './api-fetch.ts' }, 'runtimeOutputPath'],
+    [{ clientFetch: './client.client-config.ts' }, 'clientConfigOutputPath'],
+  ] as [FetchOptions, string][])(
+    'rejects an output path that would overwrite its file: %o',
+    async (fetch, option) => {
+      const source = 'export default fetch;';
+      await writeFile(path.join(workspace, 'client.client-config.ts'), source);
+      await expect(generate(fetch)).rejects.toThrow(
+        `\`override.fetch.${option}\` is the file of \`override.fetch.clientFetch\``,
+      );
+      expect(
+        await readFile(path.join(workspace, 'client.client-config.ts'), 'utf8'),
+      ).toBe(source);
+      expect(
+        await readFile(path.join(workspace, 'api-fetch.ts'), 'utf8'),
+      ).toContain('apiFetch');
     },
   );
 
@@ -380,6 +413,27 @@ export const events = () => watchPets({ retryDelay: 1 });
             { clientConfigOutputPath: './client-config.ts' },
             {},
             { mode },
+            tagged(tag),
+          ),
+        ).rejects.toThrow(option);
+      },
+    );
+
+    it.each([
+      ['client-config', 'clientConfigOutputPath'],
+      ['runtime', 'runtimeOutputPath'],
+    ] as const)(
+      'rejects the tag %s in tags-split mode when only the file lacks the `fileExtension`',
+      async (tag, option) => {
+        await expect(
+          generate(
+            { [option]: `./${tag}.ts` },
+            {},
+            {
+              target: './client.gen.ts',
+              mode: 'tags-split',
+              fileExtension: '.gen.ts',
+            },
             tagged(tag),
           ),
         ).rejects.toThrow(option);

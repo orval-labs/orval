@@ -18,7 +18,6 @@ import {
   type GeneratorVerbOptions,
   getFileInfo,
   getGlobalTypeNames,
-  getImportExtension,
   getModuleImportExtension,
   getImport,
   getOperationTagKey,
@@ -1191,22 +1190,22 @@ const assertNoTagNamedLike = (
   verbOptions: Record<string, GeneratorVerbOptions>,
   output: NormalizedOutputOptions,
 ) => {
-  const file = getFileInfo(output.override.fetch[option], {
-    extension: output.fileExtension,
-  });
-  const canCollide =
-    output.mode === OutputMode.TAGS
-      ? file.dirname === getFileInfo(output.target).dirname
-      : output.mode === OutputMode.TAGS_SPLIT &&
-        !getImportExtension(output.fileExtension, output.tsconfig);
+  const target = output.override.fetch[option];
+  let name: string | undefined;
+  if (output.mode === OutputMode.TAGS) {
+    const file = getFileInfo(target, { extension: output.fileExtension });
+    if (file.dirname === getFileInfo(output.target).dirname) {
+      name = file.filename;
+    }
+  } else if (output.mode === OutputMode.TAGS_SPLIT) {
+    name = path.basename(getRuntimeImportPath(output.target, output, target));
+  }
   if (
-    canCollide &&
-    Object.values(verbOptions).some(
-      (verb) => getOperationTagKey(verb) === file.filename,
-    )
+    name !== undefined &&
+    Object.values(verbOptions).some((verb) => getOperationTagKey(verb) === name)
   ) {
     throw new Error(
-      `The tag "${file.filename}" has the same file name as \`override.fetch.${option}\`. Set that option to a file name that no tag uses.`,
+      `The tag "${name}" has the same file name as \`override.fetch.${option}\`. Set that option to a file name that no tag uses.`,
     );
   }
 };
