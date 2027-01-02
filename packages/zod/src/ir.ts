@@ -203,6 +203,11 @@ export const DECODE_JSON = `(value) => {
 /**
  * The arguments each function of a definition carries. A new function has to be
  * listed here, so that a misspelled name does not compile.
+ *
+ * `functions` stays `[string, unknown][]` for hand-written definitions, so the
+ * accessors check the name and trust the producer for the type of its argument.
+ * Behavior is defined for the entries that follow this map, and the spelling
+ * guarantee applies to typed reads.
  */
 export interface ZodFunctionArgs {
   // Functions that hold definitions. A discriminated union carries its property
@@ -303,8 +308,9 @@ export type ZodFunctionNameWithArgs = {
     : Name;
 }[ZodFunctionName];
 
+/** A function and its arguments, one pair per name in `Name`. */
 export type ZodFunctionEntry<Name extends ZodFunctionName = ZodFunctionName> =
-  readonly [Name, ZodFunctionArgs[Name]];
+  Name extends ZodFunctionName ? readonly [Name, ZodFunctionArgs[Name]] : never;
 
 /** Narrows an entry to the function `name`. */
 export const isFunction = <Name extends ZodFunctionName>(
@@ -336,6 +342,13 @@ export const hasBaseFunction = (
   name: ZodFunctionName,
 ): boolean => functions.at(0)?.[0] === name;
 
+// The argument of `entry`, which the caller has matched by name. A generic name
+// does not narrow the distributive `ZodFunctionEntry`, so this asserts it.
+const argsOf = <Name extends ZodFunctionName>(
+  entry: ZodFunctionEntry<Name> | undefined,
+): ZodFunctionArgs[Name] | undefined =>
+  entry?.[1] as ZodFunctionArgs[Name] | undefined;
+
 /**
  * The arguments of the first `name` function of a definition. Only for functions
  * that always have arguments, so that `undefined` means there is no such
@@ -344,10 +357,10 @@ export const hasBaseFunction = (
 export const getFunctionArgs = <Name extends ZodFunctionNameWithArgs>(
   { functions }: Pick<ZodValidationSchemaDefinition, 'functions'>,
   name: Name,
-): ZodFunctionArgs[Name] | undefined =>
-  functions.find((entry) => isFunction(entry, name))?.[1] as
-    | ZodFunctionArgs[Name]
-    | undefined;
+): ZodFunctionArgs[Name] | undefined => {
+  const match = functions.find((entry) => isFunction(entry, name));
+  return argsOf<Name>(match);
+};
 
 /**
  * The arguments of the base function, when it is `name`. Use `hasBaseFunction`
@@ -356,5 +369,7 @@ export const getFunctionArgs = <Name extends ZodFunctionNameWithArgs>(
 export const getBaseArgs = <Name extends ZodFunctionNameWithArgs>(
   { functions }: Pick<ZodValidationSchemaDefinition, 'functions'>,
   name: Name,
-): ZodFunctionArgs[Name] | undefined =>
-  getFunctionArgs({ functions: functions.slice(0, 1) }, name);
+): ZodFunctionArgs[Name] | undefined => {
+  const base = functions.at(0);
+  return argsOf<Name>(base && isFunction(base, name) ? base : undefined);
+};
