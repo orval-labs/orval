@@ -1154,7 +1154,7 @@ export default defineConfig({
 });
 ```
 
-Orval 把用于比较的信息保存在 `node_modules/.cache/orval` 中。删除该目录或传入 `--no-skip-if-unchanged` 即可强制运行。跳过时会重复显示上次运行的警告。
+Orval 把用于比较的信息保存在 `node_modules/.cache/orval` 中。删除该目录或传入 `--no-skip-if-unchanged` 即可强制运行。跳过时会重复显示上次运行的警告。未跳过时，Orval 会输出发现的第一处变化以及其余变化的数量。
 
 当 Orval 无法判断是否有变化时，始终会重新生成：
 

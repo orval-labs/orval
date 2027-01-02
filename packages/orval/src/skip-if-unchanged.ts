@@ -21,10 +21,15 @@ import { logger } from './logger';
 import { findUpMultiple } from './utils/find-up';
 import { getDefaultFilesHeader } from './utils/options';
 
+/**
+ * A hash per part of what is known before the run: Orval's version and the
+ * options. The keys name the part in the log.
+ */
+type Fingerprint = Record<string, string>;
+
 /** What the last run of a project depended on and produced. */
 interface RunRecord {
-  /** Covers everything known before the run: Orval's version and the options. */
-  fingerprint: string;
+  fingerprint: Fingerprint;
   formatterConfig: string;
   /** Content hash per input file. */
   inputs: Record<string, string>;
@@ -52,7 +57,7 @@ export async function skipRunIfUnchanged(
   }
 
   const generateAlways = (reason: string) => {
-    logger.verbose(`The next run cannot be skipped: ${reason}`);
+    logger.info(`Cannot be skipped: ${reason}`);
     return generate();
   };
 
@@ -67,28 +72,32 @@ export async function skipRunIfUnchanged(
     return generateAlways('there is no node_modules to keep the cache in');
   }
   // Taken before the run, which may change the options.
-  const fingerprint = getFingerprint(workspace, options, projectName);
+  const fingerprint = getFingerprint(workspace, options);
   if (!fingerprint) {
     return generateAlways('the config holds a function');
   }
 
   const { formatter } = options.output;
   const record = readRecord(recordPath);
-  if (record && (await isUnchanged(record, fingerprint, options))) {
-    // They still apply, and `failOnWarnings` has to fail again.
-    for (const { packageName, message } of record.warnings) {
-      createLogger(packageName).warn(message);
+  if (record) {
+    const changes = await getChanges(record, fingerprint, options);
+    if (changes.length === 0) {
+      // They still apply, and `failOnWarnings` has to fail again.
+      for (const { packageName, message } of record.warnings) {
+        createLogger(packageName).warn(message);
+      }
+      logger.info('Nothing changed since the last run, skipped generating');
+      return;
     }
-    logger.info('Nothing changed since the last run, skipped generating');
-    return;
+    logger.info(`Generating again: ${summarizeChanges(changes)}`);
   }
 
   const files = createRunFiles();
   await withRunFiles(files, generate);
 
   if (files.untrackedInput) {
-    logger.verbose(
-      `The next run cannot be skipped: ${files.untrackedInput} can change unnoticed`,
+    logger.info(
+      `Cannot be skipped: ${files.untrackedInput} can change unnoticed`,
     );
   } else {
     writeRecord(recordPath, createRecord(files, fingerprint, formatter));
@@ -122,6 +131,8 @@ const FORMATTER_PACKAGES: Record<SupportedFormatter, string> = {
   [SupportedFormatter.OXFMT]: 'oxfmt',
 };
 
+const ORVAL_VERSION = 'the Orval version';
+
 /**
  * The normalized options already hold the evaluated config, the CLI flags, the
  * tsconfig, the package.json and the installed versions. `undefined` when they
@@ -130,8 +141,7 @@ const FORMATTER_PACKAGES: Record<SupportedFormatter, string> = {
 function getFingerprint(
   workspace: string,
   options: NormalizedOptions,
-  projectName: string | undefined,
-): string | undefined {
+): Fingerprint | undefined {
   const replaceValue = (_key: string, value: unknown): unknown => {
     // The default is a function too, but only changes with Orval's version.
     if (value === getDefaultFilesHeader) return 'default';
@@ -140,72 +150,96 @@ function getFingerprint(
     // the same characters filters differently.
     return value instanceof RegExp ? { regExp: String(value) } : value;
   };
+  const { tsconfig, packageJson, ...output } = options.output;
 
-  // A monorepo often declares it only in the root package.json, which is not
-  // part of the options.
-  const { formatter } = options.output;
-  const formatterVersion =
-    formatter &&
-    resolveInstalledVersion(FORMATTER_PACKAGES[formatter], workspace);
+  // The config comes last, as some of its values follow from the others.
+  const parts: Record<string, unknown> = {
+    [ORVAL_VERSION]: pkg.version,
+    'package.json or an installed version': packageJson,
+    'the tsconfig': tsconfig,
+    // A monorepo often declares the formatter only in the root package.json,
+    // which is not part of the options.
+    'the formatter version':
+      output.formatter &&
+      resolveInstalledVersion(FORMATTER_PACKAGES[output.formatter], workspace),
+    'the working directory': process.cwd(),
+    'the config or a flag': { ...options, output },
+  };
 
   try {
-    return hash(
-      JSON.stringify(
-        [
-          pkg.version,
-          formatterVersion,
-          process.cwd(),
-          workspace,
-          projectName,
-          options,
-        ],
-        replaceValue,
-      ),
+    return Object.fromEntries(
+      Object.entries(parts).map(([name, value]) => [
+        name,
+        // In an array, as `undefined` has no JSON.
+        hash(JSON.stringify([value], replaceValue)),
+      ]),
     );
   } catch {
     return undefined;
   }
 }
 
-async function isUnchanged(
+/** What changed since the recorded run, each as a sentence for the log. */
+async function getChanges(
   record: RunRecord,
-  fingerprint: string,
+  fingerprint: Fingerprint,
   options: NormalizedOptions,
-): Promise<boolean> {
-  return (
-    record.fingerprint === fingerprint &&
-    Object.entries(record.inputs).every(
-      ([file, content]) => hashFile(file) === content,
-    ) &&
-    Object.entries(record.outputs).every(
-      ([file, state]) => getFileState(file) === state,
-    ) &&
-    record.formatterConfig ===
-      hashFormatterConfig(
-        options.output.formatter,
-        Object.keys(record.outputs),
-      ) &&
-    !(await hasFilesToClean(record, options))
+): Promise<string[]> {
+  const changedParts = Object.keys(fingerprint).filter(
+    (name) => record.fingerprint[name] !== fingerprint[name],
   );
+  // Another version may have written the rest of the record differently.
+  if (changedParts.includes(ORVAL_VERSION)) return [`${ORVAL_VERSION} changed`];
+
+  const changes = changedParts.map((name) => `${name} changed`);
+  for (const [file, content] of Object.entries(record.inputs)) {
+    if (hashFile(file) !== content) changes.push(describeChange(file));
+  }
+  if (
+    record.formatterConfig !==
+    hashFormatterConfig(options.output.formatter, Object.keys(record.outputs))
+  ) {
+    changes.push('the formatter config changed');
+  }
+  for (const [file, state] of Object.entries(record.outputs)) {
+    if (getFileState(file) !== state) changes.push(describeChange(file));
+  }
+  for (const file of await getFilesToClean(record, options)) {
+    changes.push(`${toDisplayPath(file)} would be removed by clean`);
+  }
+  return changes;
 }
 
-/** Whether `output.clean` would remove a file that the run does not write. */
-async function hasFilesToClean(
+/** Names one change only, as removing the output folder changes every file. */
+function summarizeChanges([first, ...others]: string[]): string {
+  if (others.length === 0) return first;
+  return `${first} (and ${others.length} more ${others.length === 1 ? 'change' : 'changes'})`;
+}
+
+function describeChange(file: string): string {
+  return `${toDisplayPath(file)} ${fs.existsSync(file) ? 'changed' : 'was removed'}`;
+}
+
+function toDisplayPath(file: string): string {
+  return path.relative(process.cwd(), file);
+}
+
+/** The files `output.clean` would remove that the run does not write. */
+async function getFilesToClean(
   { outputs }: RunRecord,
   options: NormalizedOptions,
-): Promise<boolean> {
-  if (!options.output.clean) return false;
+): Promise<string[]> {
+  if (!options.output.clean) return [];
 
   const files = await listCleanTargets(await getCleanTargets(options));
-  return files.some((file) => {
-    const filePath = path.resolve(file);
-    return !(filePath in outputs) && fs.existsSync(filePath);
-  });
+  return files
+    .map((file) => path.resolve(file))
+    .filter((file) => !(file in outputs) && fs.existsSync(file));
 }
 
 function createRecord(
   { inputs, outputs, warnings }: RunFiles,
-  fingerprint: string,
+  fingerprint: Fingerprint,
   formatter: string | undefined,
 ): RunRecord {
   return {

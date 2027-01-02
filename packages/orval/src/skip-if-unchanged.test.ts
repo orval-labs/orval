@@ -57,6 +57,8 @@ interface Project {
 
 describe('output.skipIfUnchanged', () => {
   let workspace: string;
+  /** What the last run logged. */
+  let messages: string[];
 
   const file = (name: string) => path.join(workspace, name);
   const write = (name: string, content: string) => {
@@ -93,9 +95,8 @@ describe('output.skipIfUnchanged', () => {
       await withReporter(reporter, () =>
         generateSpec(workspace, options, name),
       );
-      return info.mock.calls.some(([message]) =>
-        String(message).startsWith('Nothing changed'),
-      );
+      messages = info.mock.calls.map(([message]) => String(message));
+      return messages.some((message) => message.startsWith('Nothing changed'));
     } finally {
       info.mockRestore();
     }
@@ -245,6 +246,105 @@ describe('output.skipIfUnchanged', () => {
     await run(before);
     expect(await run(after)).toBe(false);
     expect(await run(after)).toBe(true);
+  });
+
+  describe('logs why it generates', () => {
+    const reasons = () =>
+      messages.filter((message) =>
+        /^(?:Generating again|Cannot be skipped)/.test(message),
+      );
+    const shown = (name: string) => path.relative(process.cwd(), file(name));
+
+    it.each<[string, () => void, () => string, Project?]>([
+      [
+        'an input',
+        () => write('pet.yaml', PET.replace('name', 'nick')),
+        () => `${shown('pet.yaml')} changed`,
+      ],
+      [
+        'an edited generated file',
+        () => fs.appendFileSync(file('gen/pets.ts'), '// edited\n'),
+        () => `${shown('gen/pets.ts')} changed`,
+      ],
+      [
+        'a removed generated file',
+        () => fs.rmSync(file('gen/pets.ts')),
+        () => `${shown('gen/pets.ts')} was removed`,
+      ],
+      [
+        'the tsconfig',
+        () => write('tsconfig.json', '{"compilerOptions":{"strict":true}}'),
+        () => 'the tsconfig changed',
+      ],
+      [
+        'the package.json',
+        () => write('package.json', '{"type":"module"}'),
+        () => 'package.json or an installed version changed',
+        { output: { packageJson: './package.json' } },
+      ],
+      [
+        'the formatter config',
+        () => write('.prettierrc', '{"semi":false}'),
+        () => 'the formatter config changed',
+        { output: { formatter: 'prettier' } },
+      ],
+      [
+        'a file that clean removes',
+        () => write('gen/old.ts', ''),
+        () => `${shown('gen/old.ts')} would be removed by clean`,
+        { output: { clean: true } },
+      ],
+    ])('for %s', async (_, change, reason, project) => {
+      await run(project);
+      expect(reasons()).toEqual([]);
+
+      change();
+      await run(project);
+      expect(reasons()).toEqual([`Generating again: ${reason()}`]);
+    });
+
+    it('for the config', async () => {
+      await run();
+      await run({ output: { headers: true } });
+      expect(reasons()).toEqual([
+        'Generating again: the config or a flag changed',
+      ]);
+    });
+
+    it('for a new Orval version, whatever the record looks like', async () => {
+      await run();
+      const cache = file('node_modules/.cache/orval');
+      const [record] = fs.readdirSync(cache);
+      fs.writeFileSync(path.join(cache, record), '{"fingerprint":"old"}');
+      await run();
+      expect(reasons()).toEqual([
+        'Generating again: the Orval version changed',
+      ]);
+    });
+
+    it('and that there is more than one change', async () => {
+      await run();
+      write('pet.yaml', PET.replace('name', 'nick'));
+      fs.rmSync(file('gen/pets.ts'));
+      await run();
+      expect(reasons()).toEqual([
+        `Generating again: ${shown('pet.yaml')} changed (and 1 more change)`,
+      ]);
+
+      write('pet.yaml', PET);
+      fs.rmSync(file('gen'), { recursive: true });
+      await run();
+      expect(reasons()).toEqual([
+        expect.stringMatching(/pet\.yaml changed \(and \d+ more changes\)$/),
+      ]);
+    });
+
+    it('every time when it can never be skipped', async () => {
+      await run({ hooks: { afterAllFilesWrite: 'true' } });
+      expect(reasons()).toEqual([
+        'Cannot be skipped: hooks.afterAllFilesWrite can do anything',
+      ]);
+    });
   });
 
   it('restores an edited generated file', async () => {

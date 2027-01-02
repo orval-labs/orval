@@ -1503,7 +1503,7 @@ export default defineConfig({
 });
 ```
 
-Orval keeps what it needs to compare in `node_modules/.cache/orval`. Delete that folder, or pass `--no-skip-if-unchanged`, to force a run. Warnings of the last run are repeated when it is skipped.
+Orval keeps what it needs to compare in `node_modules/.cache/orval`. Delete that folder, or pass `--no-skip-if-unchanged`, to force a run. Warnings of the last run are repeated when it is skipped. When it is not, Orval logs the first change it found and how many more there are.
 
 Orval always generates when it cannot tell whether something changed:
 
