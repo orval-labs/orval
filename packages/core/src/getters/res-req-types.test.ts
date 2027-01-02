@@ -4891,7 +4891,7 @@ describe.each([
     const getFields = (code: string, body: unknown) => {
       const build = runInNewContext(
         toScript(`(bodyRequestBody) => {\n${code}\nreturn ${form};\n}`),
-        { FormData, URLSearchParams },
+        { FormData, URLSearchParams, encodeURIComponent },
       ) as (body: unknown) => FormData | URLSearchParams;
       return [...build(body)];
     };
@@ -5489,6 +5489,158 @@ describe.each([
         ['rows[0].a', 'A'],
         ['rows[0].b', 'B'],
       ]);
+    });
+
+    it('preserves the JSON fallback for map-shaped array items merged with declared fields in explode mode', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            rows: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { b: { type: 'string' } },
+              },
+            },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: {
+              rows: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  additionalProperties: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(getFields(code, { rows: [{ a: 'A', b: 'B' }] })).toEqual([
+        ['rows[0]', '{"a":"A","b":"B"}'],
+        ['rows[0].b', 'B'],
+      ]);
+    });
+
+    it('preserves numeric conversion when an enum without type is followed by type integer', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [
+            {
+              type: 'object',
+              properties: {
+                status: { enum: [1, 2] },
+              },
+            },
+          ],
+          properties: {
+            status: { type: 'integer' },
+          },
+        },
+        {},
+      );
+
+      expect(code).toContain('bodyRequestBody.status.toString()');
+      expect(getFields(code, { status: 2 })).toEqual([['status', '2']]);
+    });
+
+    it('preserves formatType.encode when a plain string is followed by an encoded string', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [
+            {
+              type: 'object',
+              properties: {
+                tag: { type: 'string' },
+              },
+            },
+          ],
+          properties: {
+            tag: { type: 'string', format: 'encoded-tag' },
+          },
+        },
+        {},
+        {
+          formatType: {
+            'encoded-tag': { type: 'string', encode: 'encodeURIComponent' },
+          },
+        },
+      );
+
+      expect(code).toContain('encodeURIComponent(bodyRequestBody.tag)');
+      expect(getFields(code, { tag: 'a b' })).toEqual([['tag', 'a%20b']]);
+    });
+
+    it('preserves recursive fallback metadata across shared diamond allOf paths', () => {
+      const code = generate(
+        {
+          allOf: [
+            { $ref: '#/components/schemas/Left' },
+            { $ref: '#/components/schemas/Right' },
+          ],
+        },
+        {
+          Left: {
+            allOf: [{ $ref: '#/components/schemas/Leaf' }],
+          },
+          Right: {
+            allOf: [{ $ref: '#/components/schemas/Leaf' }],
+          },
+          Leaf: {
+            type: 'object',
+            properties: {
+              value: { type: 'string' },
+              self: { $ref: '#/components/schemas/Left' },
+            },
+          },
+        },
+        { formData: { arrayHandling: 'explode', disabled: false } },
+      );
+
+      expect(
+        getFields(code, { value: 'root', self: { value: 'nested' } }),
+      ).toEqual([
+        ['value', 'root'],
+        ['self', '{"value":"nested"}'],
+        ['self.value', 'nested'],
+      ]);
+    });
+
+    it('deduplicates shared diamond allOf composition without exponential blowup', () => {
+      const levels = 18; // 1 Leaf + 18 * 2 = 37 components
+      const schemas: Record<string, OpenApiSchemaObject> = {
+        Leaf: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+          },
+        },
+      };
+      let prev = [{ $ref: '#/components/schemas/Leaf' }];
+      for (let i = 0; i < levels; i++) {
+        schemas[`L${i}A`] = { allOf: prev };
+        schemas[`L${i}B`] = { allOf: prev };
+        prev = [
+          { $ref: `#/components/schemas/L${i}A` },
+          { $ref: `#/components/schemas/L${i}B` },
+        ];
+      }
+
+      const start = performance.now();
+      const code = generate({ allOf: prev }, schemas);
+      const elapsedMs = performance.now() - start;
+
+      expect(getFields(code, { name: 'alice' })).toEqual([['name', 'alice']]);
+      expect(elapsedMs).toBeLessThan(200);
     });
   },
 );

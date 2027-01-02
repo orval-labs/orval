@@ -2089,46 +2089,142 @@ interface CollectedFormPropertyEntry {
   key: string;
   value: OpenApiSchemaObject | OpenApiReferenceObject;
   ancestors: Set<OpenApiSchemaObject>;
+  anyAncestors: Set<OpenApiSchemaObject>;
 }
 
+const intersectSetInto = (
+  target: Set<OpenApiSchemaObject>,
+  source: ReadonlySet<OpenApiSchemaObject>,
+  keep: OpenApiSchemaObject,
+) => {
+  for (const item of target) {
+    if (item !== keep && !source.has(item)) {
+      target.delete(item);
+    }
+  }
+};
+
+const unionSetInto = (
+  target: Set<OpenApiSchemaObject>,
+  source: ReadonlySet<OpenApiSchemaObject>,
+) => {
+  for (const item of source) {
+    target.add(item);
+  }
+};
+
 /**
- * Like {@link collectPropertiesThroughAllOf}, but keeps the ancestor chain
- * along each property's own traversal path so sibling `allOf` members are
- * never treated as recursive ancestors of one another. Uses a separate
- * composition cycle guard so object ancestors never drop inherited `allOf`
- * fields, and retains every declaration per key so same-source `allOf` and
- * own properties participate in the merge.
+ * Like {@link collectPropertiesThroughAllOf}, but visits each reachable schema
+ * once in DFS post-order and propagates ancestor metadata across the DAG:
+ * `ancestors` holds schemas on every path (used to decide whether expansion
+ * can continue), while `anyAncestors` holds schemas on at least one path (used
+ * to preserve recursive JSON fallbacks). Shared diamond subgraphs are therefore
+ * expanded once instead of once per path, without retaining duplicate entries.
  */
 function collectFormPropertyEntriesThroughAllOf(
   schema: OpenApiSchemaObject,
   context: ContextSpec,
   ancestors: ReadonlySet<OpenApiSchemaObject> = new Set(),
-  result: Map<string, CollectedFormPropertyEntry[]> = new Map(),
-  traversalAncestors: ReadonlySet<OpenApiSchemaObject> = new Set(),
+  anyAncestors: ReadonlySet<OpenApiSchemaObject> = ancestors,
 ): Map<string, CollectedFormPropertyEntry[]> {
-  if (isBooleanJsonSchema(schema) || traversalAncestors.has(schema)) {
+  const result = new Map<string, CollectedFormPropertyEntry[]>();
+  if (isBooleanJsonSchema(schema)) {
     return result;
   }
-  const nextAncestors = new Set(ancestors).add(schema);
-  const nextTraversalAncestors = new Set(traversalAncestors).add(schema);
-  const schemaAllOf = schema.allOf;
-  if (Array.isArray(schemaAllOf)) {
-    for (const member of schemaAllOf) {
-      const { schema: resolved } = resolveSchemaRef(member, context);
-      collectFormPropertyEntriesThroughAllOf(
-        resolved,
-        context,
-        nextAncestors,
-        result,
-        nextTraversalAncestors,
-      );
+
+  const visited = new Set<OpenApiSchemaObject>();
+  const inStack = new Set<OpenApiSchemaObject>();
+  const childrenByNode = new Map<OpenApiSchemaObject, OpenApiSchemaObject[]>();
+  const postOrder: OpenApiSchemaObject[] = [];
+
+  const visit = (current: OpenApiSchemaObject) => {
+    if (isBooleanJsonSchema(current) || inStack.has(current)) {
+      return;
+    }
+    if (visited.has(current)) {
+      return;
+    }
+    visited.add(current);
+    inStack.add(current);
+
+    const children: OpenApiSchemaObject[] = [];
+    const seenChildren = new Set<OpenApiSchemaObject>();
+    const schemaAllOf = current.allOf;
+    if (Array.isArray(schemaAllOf)) {
+      for (const member of schemaAllOf) {
+        const { schema: resolved } = resolveSchemaRef(member, context);
+        if (isBooleanJsonSchema(resolved) || inStack.has(resolved)) {
+          continue;
+        }
+        if (!seenChildren.has(resolved)) {
+          seenChildren.add(resolved);
+          children.push(resolved);
+        }
+        visit(resolved);
+      }
+    }
+    childrenByNode.set(current, children);
+    inStack.delete(current);
+    postOrder.push(current);
+  };
+
+  visit(schema);
+
+  const allAncestorsByNode = new Map<
+    OpenApiSchemaObject,
+    Set<OpenApiSchemaObject>
+  >();
+  const anyAncestorsByNode = new Map<
+    OpenApiSchemaObject,
+    Set<OpenApiSchemaObject>
+  >();
+  allAncestorsByNode.set(schema, new Set(ancestors).add(schema));
+  anyAncestorsByNode.set(schema, new Set(anyAncestors).add(schema));
+
+  // Reverse DFS post-order is topological for the cycle-free edge set in `childrenByNode`.
+  for (let i = postOrder.length - 1; i >= 0; i--) {
+    const node = postOrder[i];
+    const nodeAll = allAncestorsByNode.get(node);
+    const nodeAny = anyAncestorsByNode.get(node);
+    if (!nodeAll || !nodeAny) {
+      continue;
+    }
+    const children = childrenByNode.get(node);
+    if (!children) {
+      continue;
+    }
+    for (const child of children) {
+      const existingAll = allAncestorsByNode.get(child);
+      if (existingAll) {
+        intersectSetInto(existingAll, nodeAll, child);
+      } else {
+        allAncestorsByNode.set(child, new Set(nodeAll).add(child));
+      }
+      const existingAny = anyAncestorsByNode.get(child);
+      if (existingAny) {
+        unionSetInto(existingAny, nodeAny);
+        existingAny.add(child);
+      } else {
+        anyAncestorsByNode.set(child, new Set(nodeAny).add(child));
+      }
     }
   }
-  const ownProps = getSchemaProperties(schema);
-  if (ownProps) {
+
+  for (const owner of postOrder) {
+    const ownProps = getSchemaProperties(owner);
+    if (!ownProps) {
+      continue;
+    }
+    const ownerAll = allAncestorsByNode.get(owner) ?? new Set([owner]);
+    const ownerAny = anyAncestorsByNode.get(owner) ?? ownerAll;
     for (const [key, value] of Object.entries(ownProps)) {
       const existingEntries = result.get(key);
-      const entry = { key, value, ancestors: nextAncestors };
+      const entry: CollectedFormPropertyEntry = {
+        key,
+        value,
+        ancestors: ownerAll,
+        anyAncestors: ownerAny,
+      };
       if (existingEntries) {
         existingEntries.push(entry);
       } else {
@@ -2139,10 +2235,106 @@ function collectFormPropertyEntriesThroughAllOf(
   return result;
 }
 
+const hasAdditionalPropertiesThroughAllOf = (
+  schema: OpenApiSchemaObject,
+  context: ContextSpec,
+  seen: Set<OpenApiSchemaObject> = new Set(),
+): boolean => {
+  if (isBooleanJsonSchema(schema) || seen.has(schema)) {
+    return false;
+  }
+  seen.add(schema);
+  if (schema.additionalProperties) {
+    return true;
+  }
+  return (
+    Array.isArray(schema.allOf) &&
+    schema.allOf.some((member) =>
+      hasAdditionalPropertiesThroughAllOf(
+        resolveSchemaRef(member, context).schema,
+        context,
+        seen,
+      ),
+    )
+  );
+};
+
+const isMapShapedItemSource = (
+  schema: OpenApiSchemaObject,
+  context: ContextSpec,
+): boolean =>
+  hasAdditionalPropertiesThroughAllOf(schema, context) &&
+  Object.values(collectPropertiesThroughAllOf(schema, context)).every(
+    (prop) => {
+      const { schema: resolved } = resolveSchemaRef(prop, context);
+      return isBooleanJsonSchema(resolved) || !!resolved.readOnly;
+    },
+  );
+
+const mergeTypedFormPropertyMetadata = (
+  existing: MergedFormProperty,
+  incoming: MergedFormProperty,
+  context: ContextSpec,
+) => {
+  const existingType = existing.property.type;
+  const incomingType = incoming.property.type;
+  if (
+    existingType === undefined &&
+    incomingType !== undefined &&
+    !existing.property.oneOf &&
+    !existing.property.anyOf
+  ) {
+    existing.property = {
+      ...existing.property,
+      type: incomingType,
+    } as Exclude<OpenApiSchemaObject, boolean>;
+  }
+
+  const existingValueSchema = unwrapNullableSchema(existing.property, context);
+  const incomingValueSchema = unwrapNullableSchema(incoming.property, context);
+  if (
+    isBooleanJsonSchema(existingValueSchema) ||
+    isBooleanJsonSchema(incomingValueSchema)
+  ) {
+    return;
+  }
+
+  const existingTypes = getNonNullTypes(existingValueSchema);
+  const canMergeFormat =
+    existingValueSchema.enum === undefined &&
+    existingValueSchema.const === undefined &&
+    (existingTypes.length === 0 || existingTypes.includes('string'));
+  if (!canMergeFormat || !incomingValueSchema.format) {
+    return;
+  }
+
+  const existingFormatType = getModelFormatType(existingValueSchema, context);
+  const incomingFormatType = getModelFormatType(incomingValueSchema, context);
+  const shouldTakeEncodeFormat =
+    !existingFormatType?.encode && !!incomingFormatType?.encode;
+  const shouldTakeDateFormat =
+    !existingValueSchema.format &&
+    !existingFormatType &&
+    usesFormValueHelper(context) &&
+    !!getDateFormat(incomingValueSchema, context) &&
+    !getDateFormat(existing.property, context);
+
+  if (shouldTakeEncodeFormat || shouldTakeDateFormat) {
+    existing.property =
+      existingValueSchema === existing.property
+        ? { ...existing.property, format: incomingValueSchema.format }
+        : {
+            ...incomingValueSchema,
+            ...(isSchemaNullable(existing.property) ? { nullable: true } : {}),
+          };
+  }
+};
+
 interface FormPropertySource {
   schema: OpenApiSchemaObject;
   fromComponentSchema: boolean;
   ancestors?: ReadonlySet<OpenApiSchemaObject>;
+  anyAncestors?: ReadonlySet<OpenApiSchemaObject>;
 }
 
 interface MergedFormProperty {
@@ -2153,6 +2345,7 @@ interface MergedFormProperty {
   required: boolean;
   collision: boolean;
   ancestors: ReadonlySet<OpenApiSchemaObject>;
+  anyAncestors: ReadonlySet<OpenApiSchemaObject>;
   mergedObjectSources?: FormPropertySource[];
   mergedArrayItemSources?: FormPropertySource[];
   mergedArrayItemNullable?: boolean;
@@ -2177,10 +2370,12 @@ function collectMergedFormProperties(
   const byKey = new Map<string, MergedFormProperty>();
 
   for (const source of sources) {
+    const initialAncestors = source.ancestors ?? ancestors;
     const propertyEntries = collectFormPropertyEntriesThroughAllOf(
       source.schema,
       context,
-      source.ancestors ?? ancestors,
+      initialAncestors,
+      source.anyAncestors ?? initialAncestors,
     );
     const sourceRequired = collectRequiredThroughAllOf(source.schema, context);
     const collisionKeys = getPropertyNameCollisionKeys(
@@ -2189,7 +2384,12 @@ function collectMergedFormProperties(
     );
 
     for (const entriesForKey of propertyEntries.values()) {
-      for (const { key, value, ancestors: entryAncestors } of entriesForKey) {
+      for (const {
+        key,
+        value,
+        ancestors: entryAncestors,
+        anyAncestors: entryAnyAncestors,
+      } of entriesForKey) {
         const { schema: resolvedProperty } = resolveSchemaRef(value, context);
         // `true` allows any value, like `{}`.
         const property =
@@ -2206,6 +2406,7 @@ function collectMergedFormProperties(
           required: sourceRequired.includes(key),
           collision: collisionKeys.has(key),
           ancestors: entryAncestors,
+          anyAncestors: entryAnyAncestors,
         };
 
         const existing = byKey.get(key);
@@ -2254,6 +2455,7 @@ function collectMergedFormProperties(
                   isUrlEncoded ||
                   !isInlineSchema(existing.value),
                 ancestors: existing.ancestors,
+                anyAncestors: existing.anyAncestors,
               },
             ];
           }
@@ -2264,6 +2466,7 @@ function collectMergedFormProperties(
               isUrlEncoded ||
               !isInlineSchema(incoming.value),
             ancestors: incoming.ancestors,
+            anyAncestors: incoming.anyAncestors,
           });
           continue;
         }
@@ -2327,6 +2530,7 @@ function collectMergedFormProperties(
                       existing.fromComponentSchema ||
                       !isInlineSchema(existingItems),
                     ancestors: existing.ancestors,
+                    anyAncestors: existing.anyAncestors,
                   },
                 ];
                 existing.mergedArrayItemNullable =
@@ -2338,6 +2542,7 @@ function collectMergedFormProperties(
                   incoming.fromComponentSchema ||
                   !isInlineSchema(incomingItems),
                 ancestors: incoming.ancestors,
+                anyAncestors: incoming.anyAncestors,
               });
               existing.mergedArrayItemNullable ||=
                 isSchemaNullable(resolvedIncomingItem);
@@ -2348,6 +2553,7 @@ function collectMergedFormProperties(
 
         existing.required = required;
         existing.collision = collision;
+        mergeTypedFormPropertyMetadata(existing, incoming, context);
       }
     }
   }
@@ -2409,6 +2615,7 @@ function resolveSchemaPropertiesToFormData({
       required: isEntryRequired,
       collision,
       ancestors: entryAncestors,
+      anyAncestors: entryAnyAncestors,
       mergedObjectSources,
       mergedArrayItemSources,
       mergedArrayItemNullable,
@@ -2682,12 +2889,17 @@ function resolveSchemaPropertiesToFormData({
               isUrlEncoded ||
               !isInlineSchema(value),
             ancestors: entryAncestors,
+            anyAncestors: entryAnyAncestors,
           },
         ];
         const expandableSources = sourceList.filter(
           (nested) => !(nested.ancestors ?? entryAncestors).has(nested.schema),
         );
-        const hasRecursiveSource = expandableSources.length < sourceList.length;
+        const hasRecursiveSource = sourceList.some((nested) =>
+          (nested.anyAncestors ?? nested.ancestors ?? entryAnyAncestors).has(
+            nested.schema,
+          ),
+        );
         if (
           context.output.override.formData.arrayHandling ===
             FormDataArrayHandling.EXPLODE &&
@@ -2750,14 +2962,21 @@ function resolveSchemaPropertiesToFormData({
               fromComponentSchema:
                 entryFromComponentSchema || !isInlineSchema(propertyItems),
               ancestors: entryAncestors,
+              anyAncestors: entryAnyAncestors,
             },
           ];
           const expandableItemSources = itemSources.filter(
             (nested) =>
               !(nested.ancestors ?? entryAncestors).has(nested.schema),
           );
-          const hasRecursiveItemSource =
-            expandableItemSources.length < itemSources.length;
+          const hasRecursiveItemSource = itemSources.some((nested) =>
+            (nested.anyAncestors ?? nested.ancestors ?? entryAnyAncestors).has(
+              nested.schema,
+            ),
+          );
+          const hasMapItemSource = expandableItemSources.some((nested) =>
+            isMapShapedItemSource(nested.schema, context),
+          );
           const resolvedValue =
             context.output.override.formData.arrayHandling ===
               FormDataArrayHandling.EXPLODE && expandableItemSources.length > 0
@@ -2778,9 +2997,10 @@ function resolveSchemaPropertiesToFormData({
               : '';
           if (resolvedValue) {
             hasNonPrimitiveChild = true;
-            const itemFallback = hasRecursiveItemSource
-              ? `${variableName}.append(\`${keyPrefix}${escapedKey}[\${${indexName}}]\`, JSON.stringify(value));\n`
-              : '';
+            const itemFallback =
+              hasRecursiveItemSource || hasMapItemSource
+                ? `${variableName}.append(\`${keyPrefix}${escapedKey}[\${${indexName}}]\`, JSON.stringify(value));\n`
+                : '';
             const innerBody = `${itemFallback}${resolvedValue}`;
             const body =
               mergedArrayItemNullable || isSchemaNullable(resolvedItem)
