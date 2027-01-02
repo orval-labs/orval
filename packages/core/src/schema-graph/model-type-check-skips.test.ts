@@ -612,8 +612,6 @@ describe('getModelTypeCheckSkips', () => {
   });
 
   describe('a required key that only the alternatives declare', () => {
-    const reason =
-      'a required key that only the alternatives declare is required in each of them, which the model does not';
     const schemas: Record<string, OpenApiSchemaObject> = {
       Optional: { type: 'object', properties: { name: { type: 'string' } } },
       Declares: {
@@ -686,15 +684,8 @@ describe('getModelTypeCheckSkips', () => {
       },
     };
 
-    it('is skipped for Valibot, which requires it in each alternative', () => {
-      expect(skipsOf(schemas, 'valibot')).toEqual({
-        Leaves: reason,
-        LeavesWithProperties: reason,
-        Mixed: reason,
-      });
-    });
-
-    it('is checked for Zod, which leaves the key out like the model', () => {
+    it('is checked, as the model requires it in each alternative too', () => {
+      expect(skipsOf(schemas, 'valibot')).toEqual({});
       expect(skipsOf(schemas, 'zod')).toEqual({});
     });
   });

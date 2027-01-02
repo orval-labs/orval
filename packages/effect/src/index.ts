@@ -985,13 +985,13 @@ export const generateEffectValidationSchemaDefinition = (
     )[];
 
     // An instance of an allOf satisfies every member, so a key that the parent
-    // or any member requires is required wherever it is declared. The schemas
-    // module assigns the members of a oneOf or anyOf over the properties of the
-    // schema, so it requires the keys of the schema in them as well.
-    const requiredKeys =
-      separator === 'allOf' || isSchemasOutput(context)
-        ? new Set(requiredKeysOf(schema, name))
-        : undefined;
+    // or any member requires is required wherever it is declared. The keys that
+    // the parent of a oneOf or anyOf requires apply to each member as well.
+    const requiredKeys = new Set(
+      separator === 'allOf'
+        ? requiredKeysOf(schema, name)
+        : listedKeysOf(schema, name),
+    );
 
     // Only one of allOf, oneOf and anyOf is rendered. A union beside it that
     // only requires keys is merged as one more member.
@@ -1023,7 +1023,7 @@ export const generateEffectValidationSchemaDefinition = (
             ),
           )
           .map((key) => `"${key}"`),
-        ...[...((isMerge && requiredKeys) || [])]
+        ...(isMerge ? [...requiredKeys] : [])
           .filter((key) => !declared.has(key))
           .map((key) => `required "${key}"`),
       ]);

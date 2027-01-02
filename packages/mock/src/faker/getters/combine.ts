@@ -199,11 +199,10 @@ export function combineSchemasMock({
     ([key]) => key === 'properties',
   );
 
-  const allRequiredFields: string[] = [];
+  // Keys the composed schema requires apply to every member, and those of an
+  // `allOf` member to its siblings too.
+  const allRequiredFields: string[] = [...(itemRequired ?? [])];
   if (separator === 'allOf') {
-    if (itemRequired) {
-      allRequiredFields.push(...itemRequired);
-    }
     allRequiredFields.push(...collectAllOfRequired(separatorItems, context));
   }
 
@@ -394,9 +393,9 @@ export function combineSchemasMock({
         : undefined;
 
     // the required fields in this schema need to be considered
-    // in the sub schema under the allOf key
+    // in each member
     const schema = (() => {
-      if (separator !== 'allOf' || allRequiredFields.length === 0) {
+      if (allRequiredFields.length === 0) {
         return {
           ...member,
           name: item.name,

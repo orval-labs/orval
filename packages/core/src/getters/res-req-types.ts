@@ -1220,9 +1220,7 @@ function getSchemaFormDataAndUrlEncoded({
             ? `  if ([${directKeys.map((k) => JSON.stringify(k)).join(', ')}].includes(key)) return;\n`
             : '';
 
-        // Typed, as TypeScript infers the values of an inline variant, and a
-        // `string` does not compile on the left of `instanceof`.
-        form += `Object.entries(${propName} ?? {}).forEach(([key, value]: [string, any]) => {\n`;
+        form += `Object.entries(${propName} ?? {}).forEach(([key, value]) => {\n`;
         form += skipLine;
         form += `  if (value !== undefined && value !== null) {\n`;
         if (!isUrlEncoded) {

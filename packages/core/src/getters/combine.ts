@@ -5,6 +5,7 @@ import {
   atRequestEnumPath,
   getSourceAllOfIndex,
 } from '../schema-graph/read-only';
+import { stringList } from '../schema-graph/schema-keys';
 import type { SchemaType } from '../types';
 import {
   type ContextSpec,
@@ -33,6 +34,7 @@ import {
   type FormDataContext,
   getNullableObjectMember,
   isClosedEmptyObjectSchema,
+  withRequiredKeys,
 } from './object';
 import {
   getPropertyNamingConvention,
@@ -701,6 +703,103 @@ function getEmittedPropertyNames(
   );
 }
 
+interface RequiredKeys {
+  /** Keys that are in `keyof` of the type. */
+  pickable: string[];
+  /** Keys that may not be in `keyof` of the type. */
+  unresolved: string[];
+  /** Keys that are only in `keyof` of the type without its null branch. */
+  nullable: string[];
+}
+
+/** Intersects a type with its own `keys`, made required. */
+function requireKeys(
+  type: string,
+  { pickable, unresolved, nullable }: RequiredKeys,
+  schemas: (OpenApiSchemaObject | OpenApiReferenceObject | undefined)[],
+  context: ContextSpec,
+): string {
+  const getKeyUnion = (keys: string[]) =>
+    getStringLiteralTypeUnion(getEmittedPropertyNames(keys, schemas, context));
+  let result = type;
+  if (pickable.length > 0) {
+    result = `${result} & Required<Pick<${type}, ${getKeyUnion(pickable)}>>`;
+  }
+  if (unresolved.length > 0) {
+    result = `${result} & Required<Pick<${type}, Extract<keyof (${type}), ${getKeyUnion(unresolved)}>>>`;
+  }
+  if (nullable.length > 0) {
+    result = `${result} & (Required<Pick<NonNullable<${type}>, ${getKeyUnion(nullable)}>> | null)`;
+  }
+  return result;
+}
+
+/**
+ * The keys that a union requires next to its `oneOf`/`anyOf`. They apply to
+ * every member. Keys of the union's own `properties` are left out, as those
+ * are intersected with each member and required there.
+ */
+function getUnionRequiredKeys(schema: OpenApiNonBooleanSchemaObject): string[] {
+  const properties = schema.properties ?? {};
+  return stringList(schema.required).filter(
+    (key) => !Object.hasOwn(properties, key),
+  );
+}
+
+/** Requires `keys` in an inline union member that can declare them. */
+function requireInlineMemberKeys(
+  member: OpenApiSchemaObject | OpenApiReferenceObject,
+  keys: string[],
+): OpenApiSchemaObject | OpenApiReferenceObject {
+  return !isBooleanJsonSchema(member) &&
+    isInlineSchema(member) &&
+    (member.properties || member.allOf || member.oneOf || member.anyOf)
+    ? withRequiredKeys(member, keys)
+    : member;
+}
+
+/** Requires `keys` in the type of a `$ref` union member that declares them. */
+function requireRefMemberKeys(
+  type: string,
+  target: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  keys: string[],
+  context: ContextSpec,
+): string {
+  if (
+    keys.length === 0 ||
+    target === undefined ||
+    isBooleanJsonSchema(target) ||
+    !isInlineSchema(target)
+  ) {
+    return type;
+  }
+  const missing = keys.filter(
+    (key) => !(target.properties?.[key] && target.required?.includes(key)),
+  );
+  const declared = new Set(collectDeepPropertyKeys(target, context, true));
+  const declaredUnlessNull = new Set(
+    collectDeepPropertyKeys(target, context, true, true),
+  );
+  const pickable = missing.filter((key) => declared.has(key));
+  const nullable = missing.filter(
+    (key) => !declared.has(key) && declaredUnlessNull.has(key),
+  );
+  // The members of a nested union are not walked, so only `keyof` knows.
+  const unresolved =
+    target.oneOf || target.anyOf
+      ? missing.filter((key) => !declaredUnlessNull.has(key))
+      : [];
+  if (pickable.length + nullable.length + unresolved.length === 0) {
+    return type;
+  }
+  return requireKeys(
+    type.includes(' | ') ? `(${type})` : type,
+    { pickable, unresolved, nullable },
+    [target],
+    context,
+  );
+}
+
 interface CombineValuesOptions {
   resolvedData: CombinedData;
   resolvedValue?: ScalarValue;
@@ -832,31 +931,16 @@ function combineValues({
       unresolvedRequiredProperties.filter((prop) =>
         pickableNonNullParentProperties.includes(prop),
       );
-    const getRequiredKeyUnion = (keys: string[]) =>
-      getStringLiteralTypeUnion(
-        getEmittedPropertyNames(
-          keys,
-          [parentSchema, ...resolvedData.originalSchema],
-          context,
-        ),
-      );
-    let result = joined;
-    if (pickableRequiredProperties.length > 0) {
-      result = `${result} & Required<Pick<${joined}, ${getRequiredKeyUnion(pickableRequiredProperties)}>>`;
-    }
-    if (unresolvedRequiredProperties.length > 0) {
-      result = `${result} & Required<Pick<${joined}, Extract<keyof (${joined}), ${getRequiredKeyUnion(unresolvedRequiredProperties)}>>>`;
-    }
-    if (nullableParentRequiredProperties.length > 0) {
-      result = `${result} & (Required<Pick<NonNullable<${joined}>, ${getRequiredKeyUnion(nullableParentRequiredProperties)}>> | null)`;
-    }
-    if (
-      pickableRequiredProperties.length > 0 ||
-      unresolvedRequiredProperties.length > 0
-    ) {
-      return result;
-    }
-    return joined;
+    return requireKeys(
+      joined,
+      {
+        pickable: pickableRequiredProperties,
+        unresolved: unresolvedRequiredProperties,
+        nullable: nullableParentRequiredProperties,
+      },
+      [parentSchema, ...resolvedData.originalSchema],
+      context,
+    );
   }
 
   let values = resolvedData.values;
@@ -961,6 +1045,8 @@ export function combineSchemas({
     requiredProperties:
       separator === 'allOf' ? [...(normalizedSchema.required ?? [])] : [],
   };
+  const unionRequiredKeys =
+    separator === 'allOf' ? [] : getUnionRequiredKeys(normalizedSchema);
   for (const [index, subSchema] of items.entries()) {
     // aliasCombinedTypes (v7 compat): create intermediate types like ResponseAnyOf
     // v8 default: propName stays undefined so combined types are inlined directly
@@ -977,7 +1063,7 @@ export function combineSchemas({
       schema:
         separator === 'allOf'
           ? openClosedEmptyCompositionPart(subSchema, context)
-          : subSchema,
+          : requireInlineMemberKeys(subSchema, unionRequiredKeys),
       propName,
       combined: true,
       context: atRequestEnumPath(
@@ -1017,7 +1103,16 @@ export function combineSchemas({
       imports: aliasedImports,
     });
 
-    resolvedData.values.push(value);
+    resolvedData.values.push(
+      isInlineSchema(subSchema)
+        ? value
+        : requireRefMemberKeys(
+            value,
+            resolvedValue.originalSchema,
+            unionRequiredKeys,
+            context,
+          ),
+    );
     resolvedData.imports.push(...aliasedImports);
     resolvedData.schemas.push(...resolvedValue.schemas);
     resolvedData.dependencies.push(...resolvedValue.dependencies);
@@ -1257,7 +1352,10 @@ export function combineSchemas({
     const siblingCombiner = schemaOneOf ? 'oneOf' : 'anyOf';
     const siblingSchemas = schemaOneOf ?? schemaAnyOf;
     resolvedValue = combineSchemas({
-      schema: { [siblingCombiner]: siblingSchemas },
+      schema: {
+        [siblingCombiner]: siblingSchemas,
+        required: normalizedSchema.required,
+      },
       name,
       separator: siblingCombiner,
       context,

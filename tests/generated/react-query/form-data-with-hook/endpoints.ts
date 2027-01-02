@@ -26,7 +26,7 @@ export const useCreatePetsHook = () => {
   return useCallback(
     (pet: Pet, signal?: AbortSignal) => {
       const formData = new FormData();
-      Object.entries(pet ?? {}).forEach(([key, value]: [string, any]) => {
+      Object.entries(pet ?? {}).forEach(([key, value]) => {
         if (['@id', 'email', 'callingCode', 'country'].includes(key)) return;
         if (value !== undefined && value !== null) {
           if (

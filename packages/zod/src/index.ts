@@ -858,14 +858,9 @@ const getRequiredByMember = (
     schema !== undefined && flag
       ? removeDirectionalProperties(schema, flag)
       : schema;
-  // A union does not apply its own `required` to its branches.
-  const target =
-    resolved && !resolved.allOf && (resolved.oneOf || resolved.anyOf)
-      ? { ...resolved, required: undefined }
-      : resolved;
   return [...new Set(additionalRequired)]
     .filter((key) =>
-      isRequiredBySibling(target, circularRef.ref, [key], context),
+      isRequiredBySibling(resolved, circularRef.ref, [key], context),
     )
     .toSorted();
 };
@@ -2623,8 +2618,9 @@ export const generateZodValidationSchemaDefinition = (
      */
     additionalRequired?: string[];
     /**
-     * `$ref`s inlined so far at this object level to apply `additionalRequired`.
-     * Forwarded with it, and kept named if met again. (#4402)
+     * `$ref`s that this schema is inlined from, to apply `additionalRequired` or
+     * to merge with strict siblings. Forwarded to every nested schema, and kept
+     * named if met again, as inlining them once more would never end. (#4402)
      */
     inlinedRefs?: string[];
     /**
@@ -2862,39 +2858,46 @@ export const generateZodValidationSchemaDefinition = (
     // declares (in its own object level or in a `oneOf`/`anyOf` branch) but
     // leaves optional. The named schema cannot carry that, so inline it and
     // let `additionalRequired` mark the key. Refs already inlined on this path
-    // stay named, so a self-referential `allOf` cannot recurse forever.
+    // stay named, so a schema that refers to itself cannot recurse forever.
     const additionalRequired = rules.additionalRequired ?? [];
+    const isInlined = inlinedRefs.includes(schema.$ref);
     const target =
-      allSiblingsChainable &&
-      additionalRequired.length > 0 &&
-      !inlinedRefs.includes(schema.$ref)
+      allSiblingsChainable && additionalRequired.length > 0
         ? tryResolveRefSchema(schema.$ref, context)
         : undefined;
-    const requiredBySibling = isRequiredBySibling(
+    const needsRequired = isRequiredBySibling(
       target,
       schema.$ref,
       additionalRequired,
       context,
     );
+    const requiredBySibling = needsRequired && !isInlined;
 
     const inlineTarget =
       target ??
-      (allSiblingsChainable &&
-      rules.hasStrictSiblings &&
-      !inlinedRefs.includes(schema.$ref)
+      (allSiblingsChainable && rules.hasStrictSiblings
         ? tryResolveRefSchema(schema.$ref, context)
         : undefined);
-    const mergesWithSiblings = shouldInlineForStrictSiblings(
-      inlineTarget,
-      rules.hasStrictSiblings === true,
-      isZodV4,
-      context,
-    );
+    const mergesWithSiblings =
+      !isInlined &&
+      shouldInlineForStrictSiblings(
+        inlineTarget,
+        rules.hasStrictSiblings === true,
+        isZodV4,
+        context,
+      );
 
     if (allSiblingsChainable && !requiredBySibling && !mergesWithSiblings) {
       const refName = getRefInfo(schema.$ref, context).name;
       const functions: [string, unknown][] = [
-        ['namedRef', { name: refName, sourceRef: schema.$ref }],
+        [
+          'namedRef',
+          {
+            name: refName,
+            sourceRef: schema.$ref,
+            ...(needsRequired && { lacksRequired: true }),
+          } satisfies NamedRefArgs,
+        ],
       ];
       const consts: string[] = [];
 
@@ -2956,8 +2959,7 @@ export const generateZodValidationSchemaDefinition = (
         const additionalRequired = rules.additionalRequired ?? [];
         const canInline =
           allSiblingsChainable && !inlinedRefs.includes(sourceRef);
-        const requiredBySibling =
-          canInline &&
+        const needsRequired =
           additionalRequired.length > 0 &&
           isRequiredBySibling(
             dynamicTarget,
@@ -2965,6 +2967,7 @@ export const generateZodValidationSchemaDefinition = (
             additionalRequired,
             context,
           );
+        const requiredBySibling = canInline && needsRequired;
         const mergesWithSiblings =
           canInline &&
           shouldInlineForStrictSiblings(
@@ -2976,7 +2979,14 @@ export const generateZodValidationSchemaDefinition = (
 
         if (allSiblingsChainable && !requiredBySibling && !mergesWithSiblings) {
           const functions: [string, unknown][] = [
-            ['namedRef', { name: resolvedTypeName, sourceRef }],
+            [
+              'namedRef',
+              {
+                name: resolvedTypeName,
+                sourceRef,
+                ...(needsRequired && { lacksRequired: true }),
+              } satisfies NamedRefArgs,
+            ],
           ];
           const consts: string[] = [];
 
@@ -3346,26 +3356,17 @@ export const generateZodValidationSchemaDefinition = (
     // in a `$ref` base + `required` in a constraint-only sibling. (#3171)
     // Keys required by an outer `allOf` this schema is a member of apply to the
     // same object, so they reach these members too, `oneOf`/`anyOf` branches
-    // included. The union's own `required` is not added: its branches are
-    // alternatives. (#4402) Strict mode does add it when the union has sibling
-    // `properties`, as those are merged into each branch.
+    // included. (#4402) So do the keys that the union itself requires.
     const mergesProperties =
       strict && !schema.allOf && isObject(schema.properties);
-    const allOfRequired = schema.allOf
-      ? [
-          ...new Set([
-            ...getObjectLevel(schema, name, context).required,
-            ...(rules?.additionalRequired ?? []),
-          ]),
-        ]
-      : mergesProperties
-        ? [
-            ...new Set([
-              ...getRequiredKeys(schema, name),
-              ...(rules?.additionalRequired ?? []),
-            ]),
-          ]
-        : rules?.additionalRequired;
+    const memberRequired = [
+      ...new Set([
+        ...(schema.allOf
+          ? getObjectLevel(schema, name, context).required
+          : getRequiredKeys(schema, name)),
+        ...(rules?.additionalRequired ?? []),
+      ]),
+    ];
     const hasOpenPartForRename =
       !!getPropertyNamingConvention(context.output) &&
       !!schema.allOf &&
@@ -3450,7 +3451,7 @@ export const generateZodValidationSchemaDefinition = (
           // the required form (no optional) so the `never` still rejects any
           // value while the key is expected to be absent.
           const isForbiddenAndRequired =
-            required.includes(key) || (allOfRequired?.includes(key) ?? false);
+            required.includes(key) || memberRequired.includes(key);
           propertyOverrides[key] = {
             functions: [
               ['never', undefined],
@@ -3524,7 +3525,7 @@ export const generateZodValidationSchemaDefinition = (
         {
           required: true,
           path: pathOf(index),
-          additionalRequired: allOfRequired,
+          additionalRequired: memberRequired,
           inlinedRefs,
           hasStrictSiblings,
           propertyOverrides: (() => {
@@ -3676,7 +3677,7 @@ export const generateZodValidationSchemaDefinition = (
           {
             required: true,
             path,
-            additionalRequired: allOfRequired,
+            additionalRequired: memberRequired,
             inlinedRefs,
             constNameRegistry,
             useReusableSchemas,
@@ -4098,6 +4099,7 @@ export const generateZodValidationSchemaDefinition = (
             defaultOnUnion: true,
             path,
             formatChecked: true,
+            inlinedRefs,
             constNameRegistry,
             useReusableSchemas,
             schemaExtension: rules?.schemaExtension,
@@ -4166,6 +4168,7 @@ export const generateZodValidationSchemaDefinition = (
                   {
                     required: true,
                     path: itemPath,
+                    inlinedRefs,
                     constNameRegistry,
                     useReusableSchemas,
                     schemaExtension: rules?.schemaExtension,
@@ -4193,6 +4196,7 @@ export const generateZodValidationSchemaDefinition = (
                   {
                     required: true,
                     path: joinPath(path, 'items'),
+                    inlinedRefs,
                     constNameRegistry,
                     useReusableSchemas,
                     schemaExtension: rules?.schemaExtension,
@@ -4256,6 +4260,7 @@ export const generateZodValidationSchemaDefinition = (
             {
               required: true,
               path: joinPath(path, 'items'),
+              inlinedRefs,
               constNameRegistry,
               useReusableSchemas,
               schemaExtension: rules?.schemaExtension,
@@ -4526,6 +4531,7 @@ export const generateZodValidationSchemaDefinition = (
                     {
                       required: requiredKeys.has(key),
                       path: joinPath(path, key),
+                      inlinedRefs,
                       constNameRegistry,
                       useReusableSchemas,
                       schemaExtension: rules?.schemaExtension,
@@ -4552,6 +4558,7 @@ export const generateZodValidationSchemaDefinition = (
                 {
                   required: true,
                   path: joinPath(path, 'additionalProperties'),
+                  inlinedRefs,
                   constNameRegistry,
                   useReusableSchemas,
                   schemaExtension: rules?.schemaExtension,
@@ -4608,6 +4615,7 @@ export const generateZodValidationSchemaDefinition = (
               {
                 required: true,
                 path: joinPath(path, 'additionalProperties'),
+                inlinedRefs,
                 constNameRegistry,
                 useReusableSchemas,
                 schemaExtension: rules?.schemaExtension,
@@ -4630,6 +4638,7 @@ export const generateZodValidationSchemaDefinition = (
                 {
                   required: true,
                   path: joinPath(path, 'propertyNames'),
+                  inlinedRefs,
                   constNameRegistry,
                   useReusableSchemas,
                   schemaExtension: rules?.schemaExtension,
@@ -9399,13 +9408,15 @@ const getCircularModelType = (
 };
 
 /**
- * Whether Zod 3 types a required key of an object in the schema as optional. It
- * does so for each value that can be `undefined`, which includes `unknown`, so
- * the schema does not fit the type of its model without an assertion.
+ * Whether the type of the schema has an optional key that its model requires, so
+ * the schema does not fit the type of its model without an assertion. That
+ * happens where a recursive ref `lacksRequired`. Zod 3 also does it for each
+ * value that can be `undefined`, which includes `unknown`.
  */
 export const loosensRequiredKeys = (
   definition: ZodValidationSchemaDefinition,
   context: ContextSpec,
+  isZodV4: boolean,
 ): boolean => {
   const unknownRefs = new Map<string, boolean>();
   const isUnknownRef = ({ sourceRef, circularRef }: NamedRefArgs): boolean => {
@@ -9456,6 +9467,7 @@ export const loosensRequiredKeys = (
     isObject(value) && Array.isArray(value.functions);
   const loosens = ({ functions }: ZodValidationSchemaDefinition): boolean =>
     functions.some(([fn, args]) => {
+      if (fn === 'namedRef') return !!(args as NamedRefArgs).lacksRequired;
       if (isDefinition(args)) return loosens(args);
       const children: unknown[] =
         Array.isArray(args) || isObject(args) ? Object.values(args) : [];
@@ -9463,7 +9475,8 @@ export const loosensRequiredKeys = (
         .filter((child) => isDefinition(child))
         .some(
           (child) =>
-            (isObjectFunction(fn, args) && isUnknown(child)) || loosens(child),
+            (!isZodV4 && isObjectFunction(fn, args) && isUnknown(child)) ||
+            loosens(child),
         );
     });
   return loosens(definition);
@@ -9820,7 +9833,6 @@ const renderZod3InputType = (
   inputTypeNames: ReadonlyMap<string, string>,
   useDistributiveOmit: () => string,
   urlEncoded: boolean,
-  strict: boolean,
   seen = new Set<unknown>(),
 ): string => {
   const withDefaultUndefined = (typeExpr: string, hasDefault: boolean) =>
@@ -9873,7 +9885,6 @@ const renderZod3InputType = (
             inputTypeNames,
             useDistributiveOmit,
             urlEncoded,
-            strict,
             seen,
           );
         } finally {
@@ -9913,7 +9924,6 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
-        strict,
         seen,
       );
     const parts = [
@@ -9984,7 +9994,6 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
-          strict,
           seen,
         );
       }
@@ -10010,7 +10019,6 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
-          strict,
           seen,
         );
       }
@@ -10047,7 +10055,6 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
-        strict,
         seen,
       ),
     );
@@ -10063,7 +10070,6 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
-          strict,
           seen,
         )
       : undefined;
@@ -10111,7 +10117,6 @@ const renderZod3InputType = (
       inputTypeNames,
       useDistributiveOmit,
       urlEncoded,
-      strict,
       seen,
     )})[]`;
     return withWrappers(arrType);
@@ -10120,18 +10125,14 @@ const renderZod3InputType = (
   const additionalSchema = getObjectAdditionalProperties(schema, context);
   const unionMembers = schema.oneOf ?? schema.anyOf;
   if (Array.isArray(unionMembers)) {
-    // The keys that an outer `allOf` requires apply to each member. Those of
-    // the union itself only do in strict mode beside `properties`, as in the
-    // validator.
-    const memberRequired =
-      strict && !schema.allOf && isObject(schema.properties)
-        ? [
-            ...new Set([
-              ...(Array.isArray(schema.required) ? schema.required : []),
-              ...extraRequired,
-            ]),
-          ]
-        : extraRequired;
+    // The keys that an outer `allOf` or the union itself requires apply to each
+    // member, as in the validator.
+    const memberRequired = [
+      ...new Set([
+        ...(Array.isArray(schema.required) ? schema.required : []),
+        ...extraRequired,
+      ]),
+    ];
     const parts = unionMembers.map((member) =>
       renderZod3InputType(
         member,
@@ -10144,7 +10145,6 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
-        strict,
         seen,
       ),
     );
@@ -10168,7 +10168,6 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
-        strict,
         seen,
       );
       return withWrappers(`(${unionExpr}) & (${siblingType})`);
@@ -10197,7 +10196,6 @@ const renderZod3InputType = (
         inputTypeNames,
         useDistributiveOmit,
         urlEncoded,
-        strict,
         seen,
       );
     // An `allOf` without properties can hold scalars, so each member is
@@ -10245,7 +10243,6 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
-          strict,
           seen,
         );
         // Use an index signature rather than `Record<string, ...>` so a
@@ -10317,7 +10314,6 @@ const renderZod3InputType = (
               inputTypeNames,
               useDistributiveOmit,
               urlEncoded,
-              strict,
               seen,
             );
       const optionalMark = !propIsRequired || propAcceptsUndefined ? '?' : '';
@@ -10339,7 +10335,6 @@ const renderZod3InputType = (
           inputTypeNames,
           useDistributiveOmit,
           urlEncoded,
-          strict,
           seen,
         );
         objType = `${baseObj} & { [key: string]: ${valueType} }`;
@@ -10686,9 +10681,8 @@ const generateZodRoute = async (
           schema: componentSchema,
           component,
           needsAssertion:
-            !isZodV4 &&
             !!circular.getModelType &&
-            loosensRequiredKeys(definition, componentContext),
+            loosensRequiredKeys(definition, componentContext, isZodV4),
           outputType:
             circular.getModelType && !isWireStep(step)
               ? getCircularModelType(
@@ -10766,7 +10760,6 @@ const generateZodRoute = async (
           zod3InputTypeNames,
           useDistributiveOmit,
           !!circular.urlEncoded,
-          strict,
         );
         inputAliasLines.push(`type ${inputTypeName} = ${inputType};`);
       }
@@ -11249,6 +11242,7 @@ export {
   resolveIsZodV4,
   supportsZodXor,
 } from './compatible-v4';
+export { getRefCycle } from './circular-refs';
 export { getDecodeAllOfHelper } from './zod-intersection-workaround';
 export {
   renderZodBrand,

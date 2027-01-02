@@ -2440,3 +2440,40 @@ describe('combineSchemasMock', () => {
     expect(result.value).toBe('faker.string.alpha()');
   });
 });
+
+describe('combineSchemasMock (required next to a union)', () => {
+  it.each(['oneOf', 'anyOf'] as const)(
+    'always mocks a key that the parent of a %s requires',
+    (separator) => {
+      const context = createMockContext();
+      context.spec.components = {
+        schemas: {
+          Email: { type: 'object', properties: { id: { type: 'string' } } },
+        },
+      };
+      const splitMockImplementations: string[] = [];
+      const { value } = combineSchemasMock({
+        item: {
+          name: 'Contact',
+          required: ['id'],
+          [separator]: [
+            { $ref: '#/components/schemas/Email' },
+            { type: 'object', properties: { id: { type: 'number' } } },
+          ],
+        },
+        separator,
+        operationId: 'testOp',
+        tags: ['test'],
+        context,
+        imports: [],
+        existingReferencedProperties: [],
+        splitMockImplementations,
+      });
+      expect(value).toContain('id: faker.string');
+      expect(value).toContain('id: faker.number');
+      expect(value).not.toContain('undefined');
+      // A shared helper would leave the key optional.
+      expect(splitMockImplementations).toEqual([]);
+    },
+  );
+});

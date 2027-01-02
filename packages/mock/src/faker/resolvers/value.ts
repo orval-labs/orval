@@ -405,7 +405,7 @@ export function resolveMockValue({
         : 'anyOf';
 
     // A shared factory only encodes the referenced schema's OWN optionality.
-    // When this $ref sits inside an allOf composition, combineSchemasMock
+    // When this $ref sits inside a composition, combineSchemasMock
     // attaches the composition-wide `required` union (schemaReference.required),
     // e.g. a constraint-only sibling `{ required: [id] }` makes the base's
     // optional `id` required. Delegating would keep the factory's
@@ -542,7 +542,8 @@ export function resolveMockValue({
     if (
       scalar.value &&
       (newSchema.type === 'object' || newSchema.allOf) &&
-      combine?.separator === 'oneOf'
+      combine?.separator === 'oneOf' &&
+      !delegationDropsRequired
     ) {
       const funcName = `get${pascal(operationId)}Response${pascal(newSchema.name)}Mock`;
       if (

@@ -6,6 +6,7 @@ import { atRequestEnumPath } from '../schema-graph/read-only';
 import {
   getRequiredOnlyAnyOf,
   requiresDeclaredProperty,
+  stringList,
 } from '../schema-graph/schema-keys';
 import type { SchemaType } from '../types';
 import {
@@ -29,6 +30,7 @@ import {
   toJsLiteral,
   toObjectSchema,
   toTypeLiteral,
+  unique,
 } from '../utils';
 import { conventionName } from '../utils/case';
 import { combineSchemas } from './combine';
@@ -255,12 +257,26 @@ export function isClosedEmptyObjectSchema(
   );
 }
 
+/** The schema with `keys` required as well. */
+export function withRequiredKeys(
+  schema: OpenApiNonBooleanSchemaObject,
+  keys: string[],
+): OpenApiNonBooleanSchemaObject {
+  return keys.length === 0
+    ? schema
+    : {
+        ...schema,
+        required: unique([...stringList(schema.required), ...keys]),
+      };
+}
+
 /**
  * The object member of a nullable object spelled as the explicit OAS 3.1
  * composition `anyOf|oneOf: [{ inline object with properties }, { type: 'null' }]`.
  * {@link getObject} emits only this member and `null` for such a schema. Real
  * unions, `$ref` object members, primitive members, empty objects and `allOf`
- * (an intersection, not a nullable union) give `undefined`.
+ * (an intersection, not a nullable union) give `undefined`. The member also
+ * requires the keys that the composition itself requires.
  */
 export function getNullableObjectMember(
   schema: OpenApiNonBooleanSchemaObject,
@@ -304,7 +320,7 @@ export function getNullableObjectMember(
   return (type === 'object' || type === undefined) &&
     properties !== undefined &&
     Object.keys(properties).length > 0
-    ? member
+    ? withRequiredKeys(member, stringList(schema.required))
     : undefined;
 }
 

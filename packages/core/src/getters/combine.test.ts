@@ -2501,3 +2501,111 @@ describe('combineSchemas — inline enum branches that share values or keys', ()
 } as const`);
   });
 });
+
+describe('combineSchemas (required next to a union)', () => {
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+  const object = (properties: object, required?: string[]) =>
+    ({
+      type: 'object',
+      properties,
+      ...(required && { required }),
+    }) as OpenApiSchemaObject;
+  const string = { type: 'string' };
+  const number = { type: 'number' };
+  const combine = (
+    schema: OpenApiSchemaObject,
+    separator: 'oneOf' | 'anyOf' | 'allOf' = 'oneOf',
+  ) =>
+    combineSchemas({
+      schema,
+      name: 'Contact',
+      separator,
+      context: createCombineContext({
+        schemas: {
+          Email: object({ id: string, email: string }),
+          Phone: object({ id: number, phone: string }),
+          Ready: object({ id: string }, ['id']),
+          Other: object({ other: string }),
+          Maybe: {
+            type: ['object', 'null'],
+            properties: { id: { type: 'string' } },
+          },
+          Either: { oneOf: [ref('Email'), ref('Other')] },
+        },
+      }),
+      nullable: '',
+    }).value;
+
+  it.each(['oneOf', 'anyOf'] as const)(
+    'requires the key in each %s member and keeps the named types',
+    (separator) => {
+      expect(
+        combine(
+          { required: ['id'], [separator]: [ref('Email'), ref('Phone')] },
+          separator,
+        ),
+      ).toBe(
+        "Email & Required<Pick<Email, 'id'>> | Phone & Required<Pick<Phone, 'id'>>",
+      );
+    },
+  );
+
+  it('leaves members alone that require the key or do not declare it', () => {
+    expect(
+      combine({ required: ['id'], oneOf: [ref('Ready'), ref('Other')] }),
+    ).toBe('Ready | Other');
+  });
+
+  it('requires the key in inline members', () => {
+    const value = combine({
+      required: ['id'],
+      oneOf: [object({ id: string }), object({ id: number })],
+    });
+    expect(value).toContain('id: string');
+    expect(value).toContain('id: number');
+    expect(value).not.toContain('id?');
+  });
+
+  it('requires the key in the only object of a nullable union', () => {
+    const value = getObject({
+      item: {
+        required: ['id'],
+        oneOf: [object({ id: string }), { type: 'null' }],
+      },
+      name: 'Contact',
+      context: createCombineContext(),
+      nullable: '',
+    }).value;
+    expect(value).toContain('id: string');
+    expect(value).not.toContain('id?');
+  });
+
+  it('requires the key in a referenced nullable object', () => {
+    expect(
+      combine({ required: ['id'], oneOf: [ref('Maybe'), ref('Phone')] }),
+    ).toContain(
+      "(Maybe | null) & (Required<Pick<NonNullable<(Maybe | null)>, 'id'>> | null)",
+    );
+  });
+
+  it('requires the key in a referenced union', () => {
+    expect(
+      combine({ required: ['id'], oneOf: [ref('Either'), ref('Phone')] }),
+    ).toBe(
+      "Either & Required<Pick<Either, Extract<keyof (Either), 'id'>>> | Phone & Required<Pick<Phone, 'id'>>",
+    );
+  });
+
+  it('requires the key in a union next to an allOf', () => {
+    expect(
+      combine(
+        {
+          required: ['id'],
+          allOf: [ref('Other')],
+          oneOf: [ref('Email'), ref('Other')],
+        },
+        'allOf',
+      ),
+    ).toContain("Email & Required<Pick<Email, 'id'>> | Other");
+  });
+});

@@ -18,7 +18,6 @@ import {
   fillMissingResponseDescriptions,
   importSpecs,
   normalizeNullableRefs,
-  requireKeysInUnionMembers,
   normalizeSseItemSchemas,
   normalizeToOpenApi31,
   normalizeUntypedNullables,
@@ -4955,81 +4954,6 @@ describe('fillMissingResponseDescriptions', () => {
       openapi: '3.2.0',
       paths: { '/': { get: { responses: { '200': {} } } } },
     });
-  });
-});
-
-describe('requireKeysInUnionMembers', () => {
-  const string = { type: 'string' };
-  const normalize = (schemas: Record<string, unknown>) =>
-    (
-      requireKeysInUnionMembers({ components: { schemas } }) as {
-        components: { schemas: Record<string, unknown> };
-      }
-    ).components.schemas;
-
-  it.each(['oneOf', 'anyOf'])(
-    'requires a key in the inline %s members that declare it',
-    (union) => {
-      const { Contact } = normalize({
-        Contact: {
-          required: ['id'],
-          [union]: [
-            { properties: { id: string } },
-            { properties: { id: string, name: string }, required: ['name'] },
-            { properties: { other: string } },
-          ],
-        },
-      });
-
-      expect(Contact).toEqual({
-        required: ['id'],
-        [union]: [
-          { properties: { id: string }, required: ['id'] },
-          {
-            properties: { id: string, name: string },
-            required: ['name', 'id'],
-          },
-          { properties: { other: string } },
-        ],
-      });
-    },
-  );
-
-  it('inlines a ref that leaves the key optional and keeps one that requires it', () => {
-    const { Contact, Optional } = normalize({
-      Contact: {
-        required: ['id'],
-        oneOf: [
-          { $ref: '#/components/schemas/Optional' },
-          { $ref: '#/components/schemas/Required' },
-        ],
-      },
-      Optional: { properties: { id: string } },
-      Required: { properties: { id: string }, required: ['id'] },
-    });
-
-    expect(Contact).toEqual({
-      required: ['id'],
-      oneOf: [
-        { properties: { id: string }, required: ['id'] },
-        { $ref: '#/components/schemas/Required' },
-      ],
-    });
-    expect(Optional).toEqual({ properties: { id: string } });
-  });
-
-  it('leaves discriminated unions and keys the parent declares alone', () => {
-    const oneOf = [{ properties: { id: string } }];
-    const schemas = {
-      Discriminated: {
-        required: ['id'],
-        discriminator: { propertyName: 'type' },
-        oneOf,
-      },
-      Declared: { required: ['id'], properties: { id: string }, oneOf },
-    };
-
-    expect(normalize(structuredClone(schemas))).toEqual(schemas);
   });
 });
 

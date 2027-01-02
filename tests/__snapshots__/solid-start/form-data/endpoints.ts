@@ -33,7 +33,7 @@ export const SwaggerPetstore = {
         ? undefined
         : (() => {
             const formData = new FormData();
-            Object.entries(pet ?? {}).forEach(([key, value]: [string, any]) => {
+            Object.entries(pet ?? {}).forEach(([key, value]) => {
               if (['@id', 'email', 'callingCode', 'country'].includes(key))
                 return;
               if (value !== undefined && value !== null) {
