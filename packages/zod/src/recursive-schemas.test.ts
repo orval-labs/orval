@@ -1081,10 +1081,7 @@ describe.each([
       for (const first of [sized, { ...sized, required: ['size'] }]) {
         const ends = components([first, ref('Tree')], {});
         for (const schema of await load('Tree', true, ends)) {
-          // Zod 4 does not parse this default, as it takes an output value.
-          expect(schema.safeParse({}).data).toEqual({
-            child: options.version === 3 ? { size: 1 } : {},
-          });
+          expect(schema.safeParse({}).data).toEqual({ child: { size: 1 } });
         }
       }
       if (options.version === 4) {

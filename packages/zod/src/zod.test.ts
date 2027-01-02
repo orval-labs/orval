@@ -3382,6 +3382,46 @@ describe('generateZodValidationSchemaDefinition`', () => {
       },
     );
 
+    it.each(['anyOf', 'oneOf', 'allOf'])(
+      'reads the default of a union as input when each member that fits omits a default, %s',
+      (keyword) => {
+        const withMode: OpenApiSchemaObject = {
+          type: 'object',
+          required: ['mode'],
+          properties: {
+            mode: { type: 'string', enum: ['a'], default: 'a' },
+            n: { type: 'number' },
+          },
+        };
+        const withNumber: OpenApiSchemaObject = {
+          type: 'object',
+          required: ['n'],
+          properties: { n: { type: 'number' } },
+        };
+        const members = [withMode, withNumber];
+        const getFunctions = (value: unknown, isZodV4 = true) =>
+          generateZodValidationSchemaDefinition(
+            {
+              ...(keyword === 'allOf'
+                ? { allOf: [{ anyOf: members }] }
+                : { [keyword]: members }),
+              default: value,
+            } as OpenApiSchemaObject,
+            context,
+            'nested',
+            false,
+            isZodV4,
+            { required: false },
+          ).functions.map(([fn]) => fn);
+
+        expect(getFunctions({})).toContain('prefault');
+        expect(getFunctions({ mode: 'a' })).toContain('default');
+        // The second member takes this one as it is.
+        expect(getFunctions({ n: 1 })).toContain('default');
+        expect(getFunctions({}, false)).toContain('default');
+      },
+    );
+
     it('keeps tuple (prefixItems) defaults inline for contextual tuple typing (#3984)', () => {
       const result = generateZodValidationSchemaDefinition(
         {

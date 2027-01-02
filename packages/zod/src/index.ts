@@ -1348,16 +1348,36 @@ const omitsNestedDefault = (
   schema: unknown,
   name: string,
   context: ContextSpec,
+  unionParents: readonly unknown[] = [],
 ): boolean => {
   const own = resolveDefaultSchema(schema, context);
-  if (!own) return false;
+  if (!own || (!isObject(value) && !Array.isArray(value))) return false;
+
+  for (const { members, parents } of collectUnions(
+    schema,
+    context,
+    unionParents,
+  )) {
+    const fitting = members.filter(({ resolved }) =>
+      canBeUnionMember(value, resolved, name, context, true),
+    );
+    // A member that fits the default as it is makes it a valid output value.
+    if (
+      fitting.length > 0 &&
+      fitting.every(({ raw }) =>
+        omitsNestedDefault(value, raw, name, context, parents),
+      )
+    ) {
+      return true;
+    }
+  }
+
   if (Array.isArray(value)) {
     const prefixItems = (own.prefixItems ?? []) as unknown[];
     return value.some((item, index) =>
       omitsNestedDefault(item, prefixItems[index] ?? own.items, name, context),
     );
   }
-  if (!isObject(value)) return false;
   return Object.entries(getObjectLevel(own, name, context).properties).some(
     ([key, property]) =>
       Object.hasOwn(value, key)
