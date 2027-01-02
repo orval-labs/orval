@@ -6,6 +6,7 @@ import {
   getFormDataFieldFileType,
   isOctetStreamContentType,
 } from '../utils/content-type';
+import { getUndeclaredRequiredKeys } from '../utils/required';
 import {
   CIRCULAR_REF_WARNING,
   dereferenceWithPolicy,
@@ -177,14 +178,6 @@ const isBigInteger = (schema: Record<string, unknown>): boolean => {
   );
 };
 
-// The keys the schema requires that none of its own properties declares.
-const undeclaredRequiredKeys = (schema: Record<string, unknown>): string[] => {
-  const properties = isObject(schema.properties) ? schema.properties : {};
-  return stringList(schema.required).filter(
-    (key) => !Object.hasOwn(properties, key),
-  );
-};
-
 // Whether the schema requires a key that none of its properties declares.
 // Members of an `allOf` are read through their parent, which declares the
 // key, and a schema that holds a composition leaves the key to its members.
@@ -196,7 +189,7 @@ const requiresUndeclaredProperty = (
   role !== 'allOf' &&
   !hasComposition(schema) &&
   !isUntyped(schema) &&
-  undeclaredRequiredKeys(schema).length > 0;
+  getUndeclaredRequiredKeys(schema).length > 0;
 
 // Whether a component is written as a constant object: every property is a
 // `const`, and the model then requires every key.

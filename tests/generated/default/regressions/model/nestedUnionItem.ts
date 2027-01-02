@@ -6,5 +6,8 @@
  */
 import type { NestedUnionWrapper } from './nestedUnionWrapper';
 
-export type NestedUnionItem = NestedUnionWrapper &
-  Required<Pick<NestedUnionWrapper, Extract<keyof NestedUnionWrapper, 'id'>>>;
+export type NestedUnionItem = NestedUnionWrapper extends infer T
+  ? T extends unknown
+    ? T & Required<Pick<T, Extract<keyof T, 'id'>>>
+    : T
+  : never;

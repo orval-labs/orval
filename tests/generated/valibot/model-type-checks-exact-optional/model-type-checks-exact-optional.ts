@@ -146,6 +146,62 @@ export const PairHolder = v.object({
   pair: v.exactOptional(v.array(v.unknown())),
 });
 
+export const EmailChannel = v.object({
+  id: v.exactOptional(v.string()),
+  email: v.exactOptional(v.string()),
+});
+
+export const PushChannel = v.object({
+  device: v.string(),
+});
+
+export const PhoneChannel = v.object({
+  id: v.exactOptional(v.number()),
+  phone: v.exactOptional(v.string()),
+});
+
+export const OnlineChannel = v.union([EmailChannel, PushChannel]);
+
+export const NamedOnlineChannel = v.intersect([
+  OnlineChannel,
+  v.object({
+    name: v.exactOptional(v.string()),
+  }),
+]);
+
+export const Channel = v.union([
+  v.union([
+    v.object({
+      id: v.string(),
+      email: v.exactOptional(v.string()),
+    }),
+    PushChannel,
+  ]),
+  v.object({
+    id: v.number(),
+    phone: v.exactOptional(v.string()),
+  }),
+]);
+
+export const NamedChannel = v.union([
+  v.intersect([
+    v.union([
+      v.object({
+        id: v.string(),
+        email: v.exactOptional(v.string()),
+      }),
+      PushChannel,
+    ]),
+    v.object({
+      name: v.exactOptional(v.string()),
+    }),
+  ]),
+  v.object({
+    id: v.number(),
+    phone: v.exactOptional(v.string()),
+  }),
+]);
+
 type Assert<T extends true> = T;
 type Extends<A, B> = [A] extends [B] ? true : false;
 type SchemaModelTypeChecks = {
@@ -197,6 +253,44 @@ type SchemaModelTypeChecks = {
   // NullAlt: skipped, a null, nullable or enum alternative next to properties or allOf is merged by the model and intersected in the schema
   // NullableConst: skipped, a const typed with null is typed without null by the model
   // PairHolder: skipped, prefixItems is validated as an array of unknown
+  EmailChannel: [
+    Assert<Extends<v.InferOutput<typeof EmailChannel>, Models.EmailChannel>>,
+    Assert<Extends<Models.EmailChannel, v.InferOutput<typeof EmailChannel>>>,
+  ];
+  PushChannel: [
+    Assert<Extends<v.InferOutput<typeof PushChannel>, Models.PushChannel>>,
+    Assert<Extends<Models.PushChannel, v.InferOutput<typeof PushChannel>>>,
+  ];
+  PhoneChannel: [
+    Assert<Extends<v.InferOutput<typeof PhoneChannel>, Models.PhoneChannel>>,
+    Assert<Extends<Models.PhoneChannel, v.InferOutput<typeof PhoneChannel>>>,
+  ];
+  OnlineChannel: [
+    Assert<Extends<v.InferOutput<typeof OnlineChannel>, Models.OnlineChannel>>,
+    Assert<Extends<Models.OnlineChannel, v.InferOutput<typeof OnlineChannel>>>,
+  ];
+  NamedOnlineChannel: [
+    Assert<
+      Extends<
+        v.InferOutput<typeof NamedOnlineChannel>,
+        Models.NamedOnlineChannel
+      >
+    >,
+    Assert<
+      Extends<
+        Models.NamedOnlineChannel,
+        v.InferOutput<typeof NamedOnlineChannel>
+      >
+    >,
+  ];
+  Channel: [
+    Assert<Extends<v.InferOutput<typeof Channel>, Models.Channel>>,
+    Assert<Extends<Models.Channel, v.InferOutput<typeof Channel>>>,
+  ];
+  NamedChannel: [
+    Assert<Extends<v.InferOutput<typeof NamedChannel>, Models.NamedChannel>>,
+    Assert<Extends<Models.NamedChannel, v.InferOutput<typeof NamedChannel>>>,
+  ];
 };
 declare const schemaModelTypeChecks: SchemaModelTypeChecks;
 

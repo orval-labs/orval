@@ -6,6 +6,7 @@ import {
   isNullOnlyEnum,
   isSchemaNullable,
   type MockOptions,
+  withRequiredKeys,
 } from '@orval/core';
 
 import type { MockDefinition, MockSchema, MockSchemaObject } from '../../types';
@@ -394,28 +395,10 @@ export function combineSchemasMock({
 
     // the required fields in this schema need to be considered
     // in each member
-    const schema = (() => {
-      if (allRequiredFields.length === 0) {
-        return {
-          ...member,
-          name: item.name,
-          path: item.path ?? '#',
-        };
-      }
-
-      const valWithRequired = member as MockSchema & { required?: string[] };
-      const valRequired = valWithRequired.required;
-      const combinedRequired = valRequired
-        ? [...allRequiredFields, ...valRequired]
-        : allRequiredFields;
-
-      return {
-        ...member,
-        name: item.name,
-        path: item.path ?? '#',
-        required: [...new Set(combinedRequired)],
-      };
-    })();
+    const schema = withRequiredKeys(
+      { ...member, name: item.name, path: item.path ?? '#' },
+      allRequiredFields,
+    );
 
     const resolvedValue = resolveMockValue({
       schema,

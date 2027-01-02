@@ -388,6 +388,83 @@ export const NullableObject = zod
 export type NullableObject = zod.input<typeof NullableObject>;
 export type NullableObjectOutput = zod.output<typeof NullableObject>;
 
+export const EmailChannel = zod.object({
+  id: zod.string().optional(),
+  email: zod.string().optional(),
+});
+
+export type EmailChannel = zod.input<typeof EmailChannel>;
+export type EmailChannelOutput = zod.output<typeof EmailChannel>;
+
+export const PushChannel = zod.object({
+  device: zod.string(),
+});
+
+export type PushChannel = zod.input<typeof PushChannel>;
+export type PushChannelOutput = zod.output<typeof PushChannel>;
+
+export const PhoneChannel = zod.object({
+  id: zod.number().optional(),
+  phone: zod.string().optional(),
+});
+
+export type PhoneChannel = zod.input<typeof PhoneChannel>;
+export type PhoneChannelOutput = zod.output<typeof PhoneChannel>;
+
+export const OnlineChannel = zod.union([EmailChannel, PushChannel]);
+
+export type OnlineChannel = zod.input<typeof OnlineChannel>;
+export type OnlineChannelOutput = zod.output<typeof OnlineChannel>;
+
+export const NamedOnlineChannel = OnlineChannel.and(
+  zod.object({
+    name: zod.string().optional(),
+  }),
+);
+
+export type NamedOnlineChannel = zod.input<typeof NamedOnlineChannel>;
+export type NamedOnlineChannelOutput = zod.output<typeof NamedOnlineChannel>;
+
+export const Channel = zod.union([
+  zod.union([
+    zod.object({
+      id: zod.string(),
+      email: zod.string().optional(),
+    }),
+    PushChannel,
+  ]),
+  zod.object({
+    id: zod.number(),
+    phone: zod.string().optional(),
+  }),
+]);
+
+export type Channel = zod.input<typeof Channel>;
+export type ChannelOutput = zod.output<typeof Channel>;
+
+export const NamedChannel = zod.union([
+  zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        email: zod.string().optional(),
+      }),
+      PushChannel,
+    ])
+    .and(
+      zod.object({
+        name: zod.string().optional(),
+      }),
+    ),
+  zod.object({
+    id: zod.number(),
+    phone: zod.string().optional(),
+  }),
+]);
+
+export type NamedChannel = zod.input<typeof NamedChannel>;
+export type NamedChannelOutput = zod.output<typeof NamedChannel>;
+
 type Assert<T extends true> = T;
 type Extends<A, B> = [A] extends [B] ? true : false;
 type SchemaModelTypeChecks = {
@@ -509,6 +586,38 @@ type SchemaModelTypeChecks = {
   NullableObject: [
     Assert<Extends<zod.output<typeof NullableObject>, Models.NullableObject>>,
     Assert<Extends<Models.NullableObject, zod.output<typeof NullableObject>>>,
+  ];
+  EmailChannel: [
+    Assert<Extends<zod.output<typeof EmailChannel>, Models.EmailChannel>>,
+    Assert<Extends<Models.EmailChannel, zod.output<typeof EmailChannel>>>,
+  ];
+  PushChannel: [
+    Assert<Extends<zod.output<typeof PushChannel>, Models.PushChannel>>,
+    Assert<Extends<Models.PushChannel, zod.output<typeof PushChannel>>>,
+  ];
+  PhoneChannel: [
+    Assert<Extends<zod.output<typeof PhoneChannel>, Models.PhoneChannel>>,
+    Assert<Extends<Models.PhoneChannel, zod.output<typeof PhoneChannel>>>,
+  ];
+  OnlineChannel: [
+    Assert<Extends<zod.output<typeof OnlineChannel>, Models.OnlineChannel>>,
+    Assert<Extends<Models.OnlineChannel, zod.output<typeof OnlineChannel>>>,
+  ];
+  NamedOnlineChannel: [
+    Assert<
+      Extends<zod.output<typeof NamedOnlineChannel>, Models.NamedOnlineChannel>
+    >,
+    Assert<
+      Extends<Models.NamedOnlineChannel, zod.output<typeof NamedOnlineChannel>>
+    >,
+  ];
+  Channel: [
+    Assert<Extends<zod.output<typeof Channel>, Models.Channel>>,
+    Assert<Extends<Models.Channel, zod.output<typeof Channel>>>,
+  ];
+  NamedChannel: [
+    Assert<Extends<zod.output<typeof NamedChannel>, Models.NamedChannel>>,
+    Assert<Extends<Models.NamedChannel, zod.output<typeof NamedChannel>>>,
   ];
 };
 declare const schemaModelTypeChecks: SchemaModelTypeChecks;

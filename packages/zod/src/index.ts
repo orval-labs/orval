@@ -28,6 +28,7 @@ import {
   getModuleIdentifiers,
   getDynamicAnchorName,
   getCustomFormatType,
+  getOptionalKeys,
   getFormatTypeError,
   getFormDataFieldFileType,
   getGlobalTypeNames,
@@ -777,24 +778,12 @@ const isRequiredBySibling = (
   context: ContextSpec,
 ): boolean => {
   if (typeof target !== 'object') return false;
-  const targetLevel = getObjectLevel(target, refLabel, context);
-  const separator = target.oneOf ? 'oneOf' : 'anyOf';
-  const declared = new Set([
-    ...Object.keys(targetLevel.properties),
-    ...(target.oneOf ?? target.anyOf ?? []).flatMap((branch, index) => {
-      const resolved = resolveUnionMemberSchema(branch, context);
-      if (!resolved) return [];
-      const branchName =
-        isObject(branch) && typeof branch.$ref === 'string'
-          ? branch.$ref
-          : `${refLabel}.${separator}[${index}]`;
-      return Object.keys(
-        getObjectLevel(resolved, branchName, context).properties,
-      );
-    }),
-  ]);
+  const { required } = getObjectLevel(target, refLabel, context);
+  const optional = getOptionalKeys(target, (member) =>
+    resolveUnionMemberSchema(member, context),
+  );
   return additionalRequired.some(
-    (key) => declared.has(key) && !targetLevel.required.includes(key),
+    (key) => optional.has(key) && !required.includes(key),
   );
 };
 

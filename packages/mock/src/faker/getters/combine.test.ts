@@ -2476,4 +2476,36 @@ describe('combineSchemasMock (required next to a union)', () => {
       expect(splitMockImplementations).toEqual([]);
     },
   );
+
+  it('always mocks the key in a union that a member extends', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Email: { type: 'object', properties: { id: { type: 'string' } } },
+        Named: {
+          allOf: [
+            { oneOf: [{ $ref: '#/components/schemas/Email' }] },
+            { type: 'object', properties: { name: { type: 'string' } } },
+          ],
+        },
+      },
+    };
+    const splitMockImplementations: string[] = [];
+    const { value } = combineSchemasMock({
+      item: {
+        name: 'Contact',
+        required: ['id'],
+        oneOf: [{ $ref: '#/components/schemas/Named' }],
+      },
+      separator: 'oneOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations,
+    });
+    expect(value).toContain('id: faker.string');
+    expect(splitMockImplementations).toEqual([]);
+  });
 });

@@ -30,7 +30,7 @@ import {
   toJsLiteral,
   toObjectSchema,
   toTypeLiteral,
-  unique,
+  withRequiredKeys,
 } from '../utils';
 import { conventionName } from '../utils/case';
 import { combineSchemas } from './combine';
@@ -255,19 +255,6 @@ export function isClosedEmptyObjectSchema(
     item.oneOf === undefined &&
     item.anyOf === undefined
   );
-}
-
-/** The schema with `keys` required as well. */
-export function withRequiredKeys(
-  schema: OpenApiNonBooleanSchemaObject,
-  keys: string[],
-): OpenApiNonBooleanSchemaObject {
-  return keys.length === 0
-    ? schema
-    : {
-        ...schema,
-        required: unique([...stringList(schema.required), ...keys]),
-      };
 }
 
 /**
