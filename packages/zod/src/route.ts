@@ -58,7 +58,10 @@ import { isFilledDefault } from './defaults';
 import { dereference, usesReusableSchemas } from './dereference';
 import { renderZodExport, zodMiniCall } from './export-emitter';
 import {
+  hasAnyFunction,
   isComponentSchemaRef,
+  isFunction,
+  type ZodFunctionName,
   type ZodParamsInjection,
   type ZodValidationSchemaDefinition,
 } from './ir';
@@ -67,7 +70,7 @@ import {
   type GetCircularDefinition,
   getItemContext,
   getPropertyContext,
-  type NamedRefArgs,
+  isAnyObjectEntry,
 } from './json-input';
 import {
   mergeRefinementImports,
@@ -737,8 +740,16 @@ export const isObjectResponseSchema = (
     return false;
   }
 
-  const objectRoots = new Set(['object', 'looseObject', 'strictObject']);
-  const objectModifiers = new Set(['strict', 'passthrough', 'describe']);
+  const objectRoots = new Set<string>([
+    'object',
+    'looseObject',
+    'strictObject',
+  ] satisfies ZodFunctionName[]);
+  const objectModifiers = new Set<string>([
+    'strict',
+    'passthrough',
+    'describe',
+  ] satisfies ZodFunctionName[]);
 
   return (
     objectRoots.has(root[0]) &&
@@ -768,15 +779,20 @@ export const hasResponseSchema = (
   // value; `zod.date()` (`useDates`) and `zod.instanceof()` (binary bodies)
   // make the conversion throw. Only the first function is the type: a later
   // `date` is the string `.date()` format validator.
-  const unsupportedTypes = new Set(['allOf', 'date', 'instanceof']);
+  const unsupportedTypes = new Set<string>([
+    'allOf',
+    'date',
+    'instanceof',
+  ] satisfies ZodFunctionName[]);
   const seenRefs = new Set<string>();
   const containsUnsupported = (value: unknown): boolean => {
     if (Array.isArray(value)) return value.some(containsUnsupported);
     if (!isObject(value)) return false;
     if (Array.isArray(value.functions)) {
       const functions = value.functions as [string, unknown][];
-      if (functions[0]?.[0] === 'namedRef') {
-        const { circularRef } = functions[0][1] as NamedRefArgs;
+      const root = functions.at(0);
+      if (root && isFunction(root, 'namedRef')) {
+        const { circularRef } = root[1];
         if (!circularRef || seenRefs.has(circularRef.key)) return false;
         seenRefs.add(circularRef.key);
         const circularContext = {
@@ -799,9 +815,7 @@ export const hasResponseSchema = (
         (functions[0] !== undefined && unsupportedTypes.has(functions[0][0])) ||
         // A key-renaming `.transform()`, and a `formatType` transform or
         // codec, have no JSON Schema representation.
-        functions.some(
-          ([fn]) => fn === 'renameKeys' || fn === 'transform' || fn === 'codec',
-        ) ||
+        hasAnyFunction({ functions }, ['renameKeys', 'transform', 'codec']) ||
         functions.some(([, args]) => containsUnsupported(args))
       );
     }
@@ -1727,8 +1741,9 @@ const generateZodRoute = async (
     ...(inputBody.zod && { body: bodyName }),
   };
 
-  const queryDefinitions = (parsedParameters.queryParams.functions[0]?.[1] ??
-    {}) as Record<string, ZodValidationSchemaDefinition>;
+  const queryRoot = parsedParameters.queryParams.functions.at(0);
+  const queryDefinitions =
+    (queryRoot && isAnyObjectEntry(queryRoot) ? queryRoot[1] : undefined) ?? {};
 
   return {
     requestSchemas,
