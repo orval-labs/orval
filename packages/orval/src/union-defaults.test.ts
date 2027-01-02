@@ -53,6 +53,24 @@ const target = {
                     ],
                     default: {},
                   },
+                  never: { anyOf: [members[0], { not: {} }], default: {} },
+                  mismatch: {
+                    anyOf: [
+                      {
+                        ...members[0],
+                        properties: {
+                          ...members[0].properties,
+                          n: { type: 'integer' },
+                        },
+                      },
+                      {
+                        type: 'object',
+                        required: ['n'],
+                        properties: { n: { type: 'string' } },
+                      },
+                    ],
+                    default: { n: 1 },
+                  },
                   open: {
                     anyOf: [members[0], {}],
                     default: { payload: 'keep' },
@@ -135,6 +153,8 @@ describe('defaults of unions that omit a nested default', () => {
         nested: { any: filled },
         set: { n: 1 },
         composed: filled,
+        never: filled,
+        mismatch: { mode: 'a', n: 1 },
         open: { payload: 'keep' },
       });
     },

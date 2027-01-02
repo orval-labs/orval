@@ -1348,28 +1348,28 @@ const omitsNestedDefault = (
   schema: unknown,
   name: string,
   context: ContextSpec,
-  unionParents: readonly unknown[] = [],
+  // The result of each union that read this value.
+  results = new Map<unknown, boolean>(),
 ): boolean => {
   const own = resolveDefaultSchema(schema, context);
   if (!own || (!isObject(value) && !Array.isArray(value))) return false;
 
-  for (const { members, parents } of collectUnions(
-    schema,
-    context,
-    unionParents,
-  )) {
+  for (const { members, key } of collectUnions(schema, context)) {
+    const known = results.get(key);
+    if (known) return true;
+    if (known === false) continue;
+    results.set(key, false);
     const fitting = members.filter(({ resolved }) =>
       canBeUnionMember(value, resolved, name, context, PARSED_MEMBER),
     );
     // A member that fits the default as it is makes it a valid output value.
-    if (
+    const omits =
       fitting.length > 0 &&
       fitting.every(({ raw }) =>
-        omitsNestedDefault(value, raw, name, context, parents),
-      )
-    ) {
-      return true;
-    }
+        omitsNestedDefault(value, raw, name, context, results),
+      );
+    results.set(key, omits);
+    if (omits) return true;
   }
 
   if (Array.isArray(value)) {
@@ -1397,14 +1397,22 @@ const isBinarySchema = (schema: OpenApiNonBooleanSchemaObject): boolean =>
 // properties.
 const acceptsType = (
   value: unknown,
-  valueType: string,
-  schema: OpenApiNonBooleanSchemaObject,
+  schema: unknown,
   context: ContextSpec,
 ): boolean => {
+  const valueTypes =
+    value === null
+      ? ['null']
+      : Array.isArray(value)
+        ? ['array']
+        : Number.isInteger(value)
+          ? ['integer', 'number']
+          : [typeof value];
   const seen = new Set<unknown>();
   const pending: unknown[] = [schema];
   while (pending.length > 0) {
     const current = pending.pop();
+    if (current === false) return false;
     const layer = resolveDefaultSchema(current, context);
     if (!layer || !isObject(current)) continue;
     const key = getSchemaNodeKey(current);
@@ -1412,10 +1420,14 @@ const acceptsType = (
     seen.add(key);
     const types =
       layer.type ?? (isObject(layer.properties) ? 'object' : undefined);
-    if (types !== undefined && ![types].flat().includes(valueType as never)) {
+    if (
+      types !== undefined &&
+      ![types].flat().some((type) => valueTypes.includes(type))
+    ) {
       return false;
     }
     if (
+      (isObject(layer.not) && Object.keys(layer.not).length === 0) ||
       (layer.enum && !layer.enum.includes(value)) ||
       (layer.const !== undefined && layer.const !== value)
     ) {
@@ -1429,7 +1441,8 @@ const acceptsType = (
 // Whether a default can belong to a union member, going by its type and, for an
 // object, by the member's required keys and enum properties. With `fillsDefaults`
 // a required key can also come from the default of its property. With
-// `readsUntyped` the member does not need a type of its own.
+// `readsUntyped` the member does not need a type of its own, and the types of its
+// properties count too.
 const canBeUnionMember = (
   value: unknown,
   member: OpenApiNonBooleanSchemaObject | undefined,
@@ -1441,7 +1454,7 @@ const canBeUnionMember = (
   if (!member) return false;
   const hasType =
     member.type === undefined && readsUntyped
-      ? acceptsType(value, valueType, member, context)
+      ? acceptsType(value, member, context)
       : [member.type].flat().some((type) => type === valueType);
   if (!hasType) return false;
   if (!isObject(value)) return true;
@@ -1460,8 +1473,8 @@ const canBeUnionMember = (
         schema?.enum ?? (schema?.const === undefined ? [] : [schema.const]);
       return (
         !Object.hasOwn(value, key) ||
-        allowed.length === 0 ||
-        allowed.includes(value[key])
+        ((allowed.length === 0 || allowed.includes(value[key])) &&
+          (!readsUntyped || acceptsType(value[key], property, context)))
       );
     })
   );
@@ -1659,18 +1672,14 @@ const canParseAllMembers = (
 
 /**
  * The unions that parse the value of a node: its own and those in its `allOf`.
- * Pass the `parents` of a union on when reading the same value with a member of
- * it. A member can hold that union again, which would never end.
+ * A member can hold the same union again, or share another one with the next
+ * member. So read each `key` once for a value, or the walk may not end.
  */
-const collectUnions = (
-  node: unknown,
-  context: ContextSpec,
-  parents: readonly unknown[] = [],
-) => {
+const collectUnions = (node: unknown, context: ContextSpec) => {
   const unions: {
     schema: OpenApiNonBooleanSchemaObject;
     members: ReturnType<typeof collectUnionMembers>;
-    parents: readonly unknown[];
+    key: unknown;
   }[] = [];
   const seen = new Set<unknown>();
   // A stack, as a long `allOf` chain is too deep for recursion.
@@ -1683,11 +1692,11 @@ const collectUnions = (
     if (!schema || seen.has(key)) continue;
     seen.add(key);
     const members = schema.oneOf ?? schema.anyOf;
-    if (members && !parents.includes(members)) {
+    if (members) {
       unions.push({
         schema,
         members: collectUnionMembers(members, context, new Set([key])),
-        parents: [...parents, members],
+        key: members,
       });
     }
     pending.push(...(schema.allOf ?? []).toReversed());
@@ -1725,20 +1734,21 @@ const isEndlessDefault = (
   const reachesStart = (
     value: unknown,
     node: unknown,
-    unionParents: readonly unknown[] = [],
+    readUnions = new Set<unknown>(),
   ): boolean => {
     const own = resolveDefaultSchema(node, context);
     if (!own) return false;
-    for (const { schema: union, members, parents } of collectUnions(
+    for (const { schema: union, members, key } of collectUnions(
       node,
       context,
-      unionParents,
     )) {
+      if (readUnions.has(key)) continue;
+      readUnions.add(key);
       const stopsEarly = !canParseAllMembers(union, context, isZodV4);
       for (const { raw, resolved } of members) {
         if (!canBeUnionMember(value, resolved, name, context, PARSED_MEMBER))
           continue;
-        if (reachesStart(value, raw, parents)) return true;
+        if (reachesStart(value, raw, readUnions)) return true;
         if (stopsEarly && surelyAccepts(value, resolved, context)) break;
       }
     }
@@ -2031,19 +2041,19 @@ const fillNestedDefaults = (
   name: string,
   context: ContextSpec,
   isZodV4: boolean,
-  unionParents: readonly unknown[] = [],
+  readUnions = new Set<unknown>(),
 ): unknown => {
-  const fill = (
-    entry: unknown,
-    entryNode: unknown,
-    parents?: readonly unknown[],
-  ) => fillNestedDefaults(entry, entryNode, name, context, isZodV4, parents);
+  const fill = (entry: unknown, entryNode: unknown, read?: Set<unknown>) =>
+    fillNestedDefaults(entry, entryNode, name, context, isZodV4, read);
   const own = resolveDefaultSchema(node, context);
   if (!own) return value;
-  const unions = collectUnions(node, context, unionParents);
+  const unions = collectUnions(node, context).filter(
+    ({ key }) => !readUnions.has(key),
+  );
+  for (const { key } of unions) readUnions.add(key);
 
   if (!isObject(value) && !Array.isArray(value)) {
-    for (const { members, parents } of unions) {
+    for (const { members } of unions) {
       const fitting = members.filter(
         ({ resolved }) =>
           canBeUnionMember(value, resolved, name, context) &&
@@ -2057,7 +2067,7 @@ const fillNestedDefaults = (
         isDateSchema(first.resolved, context) &&
         !Number.isNaN(Date.parse(String(value)));
       if (first && (fitting.length === 1 || isFirstDate)) {
-        return fill(value, first.raw, parents);
+        return fill(value, first.raw, readUnions);
       }
     }
     if (findCustomFormatType(node as OpenApiSchemaObject, context)) {
@@ -2078,7 +2088,7 @@ const fillNestedDefaults = (
   // Each part of the schema fills in the value itself, not what another part made
   // of it. A union does so with the member that accepts the value.
   let memberValue: unknown = value;
-  for (const { members, parents } of unions) {
+  for (const { members } of unions) {
     const fitting = members.filter(({ resolved }) =>
       canBeUnionMember(value, resolved, name, context, PARSED_MEMBER),
     );
@@ -2086,7 +2096,7 @@ const fillNestedDefaults = (
       fitting.length === 1 ||
       surelyAccepts(value, fitting.at(0)?.resolved, context)
     ) {
-      const filled = fill(value, fitting[0].raw, parents);
+      const filled = fill(value, fitting[0].raw, readUnions);
       if (filled === undefined) return undefined;
       memberValue = mergeFilled(memberValue, filled);
     } else if (
