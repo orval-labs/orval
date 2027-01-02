@@ -50,20 +50,13 @@ export type ResultCallOptions<ThrowOnError extends boolean = boolean> =
       ? { throwOnError: ThrowOnError }
       : unknown);
 
-export type ResultError<Info = unknown> = Error & {
-  status?: number;
-  info?: Info;
-};
-
 export type ResultOf<
   Data,
-  Info = unknown,
+  R = { default: unknown },
   ThrowOnError extends boolean = false,
 > = ThrowOnError extends true
   ? Data
-  :
-      | { data: Data; error: undefined }
-      | { data: undefined; error: ResultError<Info> };
+  : { data: Data; error: undefined } | { data: undefined; error: ErrorOf<R> };
 
 export interface ExecuteArgs<Options extends object = CallOptions> {
   url: string;
@@ -169,6 +162,19 @@ type StatusFor<R, K extends keyof R> = K extends number
         ? number
         : Exclude<HTTPStatusCodes, DeclaredStatuses<R>>
       : never;
+
+export type ErrorOf<R> =
+  | {
+      [K in keyof R]: Error & {
+        // The finite default branch only covers failed responses.
+        status: Exclude<
+          StatusFor<R, K>,
+          K extends 'default' ? HTTPStatusCode2xx : never
+        >;
+        info?: R[K];
+      };
+    }[keyof R]
+  | (Error & { status?: never; info?: never });
 
 export type ResponseOf<R, H = Headers, Keys extends keyof R = keyof R> = {
   [K in Keys]: R[K] extends Stream<infer T>
@@ -1449,12 +1455,12 @@ export const execute = async <R>(
 
 export const executeResult = async <
   Data,
-  Info = unknown,
+  R = { default: unknown },
   ThrowOnError extends boolean = false,
 >(
   getArgs: () => ExecuteArgs<ResultCallOptions>,
   throwOnError?: ThrowOnError,
-): Promise<ResultOf<Data, Info, ThrowOnError>> => {
+): Promise<ResultOf<Data, R, ThrowOnError>> => {
   try {
     const args = getArgs();
     const { throwOnError: _throwOnError, ...options } = args.options ?? {};
@@ -1465,7 +1471,7 @@ export const executeResult = async <
     });
     return (throwOnError ? data : { data, error: undefined }) as ResultOf<
       Data,
-      Info,
+      R,
       ThrowOnError
     >;
   } catch (cause) {
@@ -1485,6 +1491,6 @@ export const executeResult = async <
             ),
             { cause },
           );
-    return { data: undefined, error } as ResultOf<Data, Info, ThrowOnError>;
+    return { data: undefined, error } as ResultOf<Data, R, ThrowOnError>;
   }
 };

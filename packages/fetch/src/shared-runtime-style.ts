@@ -41,13 +41,16 @@ import {
   GetterPropType,
   hasSchemaImport,
   isFormDataContentType,
+  isInlineSchema,
   isPrimitiveResponseType,
   jsDoc,
   jsStringLiteralEscape,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
+  type OpenApiResponseObject,
   OutputClient,
   OutputHttpClient,
+  resolveRef,
   rewriteImportsForResponseValidation,
   toJsLiteral,
   toObjectString,
@@ -176,32 +179,6 @@ const withReturnedErrors = (
       },
     },
   };
-};
-
-/**
- * The type of a thrown error's `info`, which follows how the runtime decodes
- * the body: always as text, or by the media type of the response. A wildcard
- * can stand for JSON, so it has the declared type. A response without a body
- * adds nothing, as `info` is optional.
- */
-const getErrorInfoType = (
-  { types }: GeneratorVerbOptions['response'],
-  isText: boolean,
-) => {
-  const infoTypes = new Set(
-    types.errors
-      .filter(({ value }) => value !== 'void')
-      .flatMap((entry) =>
-        getResponseContentTypes([entry]).map((contentType) =>
-          !isText &&
-          (isContentTypeJson(contentType) ||
-            /^(\*|application)\/\*/.test(contentType))
-            ? entry.value || 'unknown'
-            : 'string',
-        ),
-      ),
-  );
-  return infoTypes.size > 0 ? [...infoTypes].join(' | ') : 'unknown';
 };
 
 /**
@@ -430,6 +407,69 @@ const statusKeyLiteral = (key: string) => {
   if (key === 'default') return key;
   assertSafeResponseStatusKey(key);
   return /^\d+$/.test(key) ? key : `'${key.toUpperCase()}'`;
+};
+
+/**
+ * Maps the error statuses to the types of `info`, which follow how the runtime
+ * decodes the body: always as text, or by the media type of the response. A
+ * wildcard can stand for JSON, so it has the declared type.
+ */
+const getErrorResponseMap = (
+  { types, originalSchema }: GeneratorVerbOptions['response'],
+  responseType: string | undefined,
+  context: ContextSpec,
+) => {
+  const byStatus = Map.groupBy(types.errors, ({ key }) => key);
+  const members: string[] = [];
+  const bodyless = responseType === 'auto' ? "'' | undefined" : 'undefined';
+  const canBeJson = (type: string) =>
+    isContentTypeJson(type) || /^(\*|application)\/\*/.test(type);
+
+  for (const key of Object.keys(originalSchema ?? {})) {
+    const response = originalSchema?.[key];
+    if (!response || key.startsWith('2') || key.startsWith('x-')) continue;
+    const status = statusKeyLiteral(key);
+    if (responseType === 'text') {
+      members.push(`${status}: string`);
+      continue;
+    }
+
+    const entries = byStatus.get(key);
+    if (!entries) {
+      const { content } = isInlineSchema(response)
+        ? response
+        : resolveRef<OpenApiResponseObject>(response, context).schema;
+      const mediaTypes = Object.keys(content ?? {});
+      let info = 'unknown';
+      if (mediaTypes.length === 0) info = bodyless;
+      else if (responseType === 'auto' && !mediaTypes.some(canBeJson))
+        info = 'string';
+      members.push(`${status}: ${info}`);
+      continue;
+    }
+
+    const infoTypes = new Set(
+      entries.flatMap((entry) => {
+        if (entry.value === 'void' || entry.contentType === '')
+          return [bodyless];
+        const untyped = entry.untypedMediaTypes ?? [];
+        if (
+          untyped.some((type) => responseType !== 'auto' || canBeJson(type))
+        ) {
+          return ['unknown'];
+        }
+        return [...getResponseContentTypes([entry]), ...untyped].map((type) =>
+          canBeJson(type) ? entry.value || 'unknown' : 'string',
+        );
+      }),
+    );
+    const info = infoTypes.has('unknown')
+      ? 'unknown'
+      : [...infoTypes].join(' | ');
+    members.push(`${status}: ${info}`);
+  }
+
+  return members.length ? `{ ${members.join('; ')} }` : '{ default: unknown }';
 };
 
 /**
@@ -1069,7 +1109,7 @@ export const generateSharedRequestFunction = (
   }`;
   const fetchImplementation = override.fetch.returnErrors
     ? `${declaration} <ThrowOnError extends boolean = false>(${requestParameters.implementation} options?: ResultCallOptions<ThrowOnError>) =>
-  executeResult<${resultType}, ${getErrorInfoType(response, (errorResponseType ?? responseType) === 'text')}, ThrowOnError>(() => (${executeOptions}), options?.throwOnError);
+  executeResult<${resultType}, ${getErrorResponseMap(response, errorResponseType ?? responseType, context)}, ThrowOnError>(() => (${executeOptions}), options?.throwOnError);
 `
     : `${declaration} ${inferredMutator && override.fetch.asyncInferredMutator ? 'async ' : ''}(${requestParameters.implementation} options?: ${optionsType}) =>
   execute${inferredMutator ? '' : `<${resultType}>`}(${executeOptions}${inferredMutator ? `, ${getSharedMutatorAlias(context.output)}<${resultType}>` : ''})${mutatorDateTransform};

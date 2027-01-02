@@ -5,6 +5,8 @@ import {
   dynamicImport,
   type FetchOptions,
   type OpenApiDocument,
+  type OpenApiReferenceObject,
+  type OpenApiResponseObject,
   type OutputOptions,
   type OverrideOutput,
 } from '@orval/core';
@@ -22,7 +24,7 @@ import { generateSpec } from './generate-spec';
 import { normalizeOptions } from './utils/options';
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
-const json = (schema: object, description = 'JSON.') => ({
+const json = (schema: ReturnType<typeof ref>, description = 'JSON.') => ({
   description,
   content: { 'application/json': { schema } },
 });
@@ -84,6 +86,7 @@ const spec = {
           200: json(ref('Pet')),
           204: { description: 'Nothing.' },
           401: { description: 'No body.' },
+          403: { $ref: '#/components/responses/Forbidden' },
           404: {
             description: 'Any.',
             content: { '*/*': { schema: ref('NotFound') } },
@@ -104,9 +107,32 @@ const spec = {
               },
             },
           },
+          403: { $ref: '#/components/responses/Forbidden' },
+          500: {
+            description: 'Typed text or schemaless JSON.',
+            content: {
+              'text/plain': { schema: { type: 'string' } },
+              'application/json': {},
+            },
+          },
           404: {
             description: 'Any.',
             content: { '*/*': { schema: ref('NotFound') } },
+          },
+        },
+      },
+    },
+    '/fallback': {
+      get: {
+        operationId: 'getFallback',
+        responses: {
+          200: json(ref('Pet')),
+          '3XX': json(ref('Redirect')),
+          404: json(ref('NotFound')),
+          '4XX': json(ref('Problem')),
+          default: {
+            description: 'Text.',
+            content: { 'text/plain': { schema: { type: 'string' } } },
           },
         },
       },
@@ -136,6 +162,7 @@ const spec = {
   },
   components: {
     responses: {
+      Forbidden: { description: 'No body.' },
       Conflict: {
         description: 'Text or JSON.',
         content: {
@@ -145,6 +172,11 @@ const spec = {
       },
     },
     schemas: {
+      Redirect: {
+        type: 'object',
+        required: ['location'],
+        properties: { location: { type: 'string' } },
+      },
       Problem: {
         type: 'object',
         required: ['title'],
@@ -187,10 +219,11 @@ const generate = async (
   fetch: FetchOptions = {},
   override: OverrideOutput = {},
   output: Partial<OutputOptions> = {},
+  input = spec,
 ) => {
   const options = await normalizeOptions(
     {
-      input: { target: spec },
+      input: { target: input },
       output: {
         target: './client.ts',
         schemas: './model',
@@ -229,14 +262,14 @@ const notFound = () =>
   Response.json({ message: 'No such pet' }, { status: 404 });
 
 /** Typechecks a file that uses the generated client. */
-const diagnose = (consumer: string) =>
+const diagnose = (consumer: string, exactOptionalPropertyTypes = true) =>
   typeCheck(
     { 'consumer.ts': consumer },
     {
       cwd: workspace,
       compilerOptions: {
         strict: true,
-        exactOptionalPropertyTypes: true,
+        exactOptionalPropertyTypes,
         noUncheckedIndexedAccess: true,
         noUnusedLocals: true,
         skipLibCheck: true,
@@ -369,19 +402,22 @@ describe('fetch returnErrors', () => {
     await generate();
     expect(
       diagnose(`import { deletePet, getHealth, getMixed, getPet, getPhoto } from './client';
-import type { NotFound, Pet } from './model';
+import type { NotFound, Pet, Problem } from './model';
 import type { ResultCallOptions } from './runtime';
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 const check = <T extends true>(value?: T) => value;
+const readStatus = (error: Error & { status?: number }) => error.status;
 
 export const use = async (throwOnError: boolean, signal: AbortSignal) => {
   const { data, error } = await getPet('1', { signal });
   if (error) {
+    readStatus(error);
     check<Equal<typeof data, undefined>>();
-    check<Equal<typeof error.status, number | undefined>>();
+    check<Equal<typeof error.status, 404 | 503 | undefined>>();
     check<Equal<typeof error.info, NotFound | string | undefined>>();
+    check<Equal<typeof error.name, string>>();
     return error.message;
   }
   check<Equal<typeof data, Pet>>();
@@ -401,9 +437,13 @@ export const use = async (throwOnError: boolean, signal: AbortSignal) => {
   if (!photo.error) check<Equal<typeof photo.data, Blob>>();
 
   const health = await getHealth();
-  if (health.error) check<Equal<typeof health.error.info, unknown>>();
+  if (health.error) {
+    check<Equal<typeof health.error.status, number | undefined>>();
+    check<Equal<typeof health.error.info, unknown>>();
+  }
 
   const mixed = await getMixed();
+  if (mixed.error) check<Equal<typeof mixed.error.info, NotFound | Problem | string | undefined>>();
   if (mixed.error && typeof mixed.error.info === 'object') {
     const { info } = mixed.error;
     return 'title' in info ? info.title : info.message;
@@ -425,16 +465,298 @@ export const use = async (throwOnError: boolean, signal: AbortSignal) => {
     ).toEqual([]);
   });
 
+  it('narrows error info by status', async () => {
+    await generate({}, { useReadonly: true });
+    const consumer = `import { getFallback, getMixed, getPet } from './client';
+import type { NotFound, Problem, Redirect } from './model';
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+const check = <T extends true>(value?: T) => value;
+
+export const use = async () => {
+  const { error } = await getPet('1');
+  if (error?.status === 404) check<Equal<typeof error.info, NotFound | undefined>>();
+  if (error?.status === 503) check<Equal<typeof error.info, string | undefined>>();
+  // @ts-expect-error getPet does not declare 409
+  if (error?.status === 409) return;
+  if (error && error.status === undefined) check<Equal<typeof error.info, undefined>>();
+
+  const mixed = (await getMixed()).error;
+  if (mixed?.status === 401) check<Equal<typeof mixed.info, '' | undefined>>();
+  if (mixed?.status === 403) check<Equal<typeof mixed.info, '' | undefined>>();
+  if (mixed?.status === 409) check<Equal<typeof mixed.info, Problem | string | undefined>>();
+
+  const fallback = (await getFallback()).error;
+  if (fallback?.status === 302) check<Equal<typeof fallback.info, Redirect | undefined>>();
+  if (fallback?.status === 403) check<Equal<typeof fallback.info, Problem | undefined>>();
+  if (fallback?.status === 404) check<Equal<typeof fallback.info, NotFound | undefined>>();
+  if (fallback?.status === 502) check<Equal<typeof fallback.info, string | undefined>>();
+  // @ts-expect-error a successful response is not an error
+  if (fallback?.status === 200) return;
+};
+`;
+    expect(diagnose(consumer)).toEqual([]);
+    expect(diagnose(consumer, false)).toEqual([]);
+  });
+
+  it('includes untyped and filtered error statuses and skips response extensions', async () => {
+    await generate(
+      {},
+      { operations: { getPet: { contentType: { exclude: ['text/plain'] } } } },
+      {},
+      {
+        ...spec,
+        paths: {
+          ...spec.paths,
+          '/untyped': {
+            get: {
+              operationId: 'getUntyped',
+              responses: {
+                200: json(ref('Pet')),
+                404: json(ref('NotFound')),
+                500: {
+                  description: 'Untyped JSON.',
+                  content: { 'application/json': {} },
+                },
+                503: {
+                  description: 'Typed text or untyped JSON.',
+                  content: {
+                    'text/plain': { schema: { type: 'string' } },
+                    'application/json': {},
+                  },
+                },
+                'x-extra': { description: 'Extension.' },
+              },
+            },
+          },
+        },
+      },
+    );
+    const { getUntyped } = await load();
+    stubFetch(() => Response.json({ retry: true }, { status: 503 }));
+    expect((await getUntyped()).error?.info).toEqual({ retry: true });
+    expect(
+      diagnose(`import { getPet, getUntyped } from './client';
+import type { NotFound } from './model';
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+const check = <T extends true>(value?: T) => value;
+
+export const use = async () => {
+  const untyped = (await getUntyped()).error;
+  if (untyped) check<Equal<typeof untyped.status, 404 | 500 | 503 | undefined>>();
+  if (untyped?.status === 404) check<Equal<typeof untyped.info, NotFound | undefined>>();
+  if (untyped?.status === 500) check<Equal<typeof untyped.info, unknown>>();
+  if (untyped?.status === 503) check<Equal<typeof untyped.info, unknown>>();
+
+  const filtered = (await getPet('1')).error;
+  if (filtered?.status === 404) check<Equal<typeof filtered.info, NotFound | undefined>>();
+  if (filtered?.status === 503) check<Equal<typeof filtered.info, unknown>>();
+};
+`),
+    ).toEqual([]);
+  });
+
+  it.each(['text', 'auto'] as const)(
+    'matches declared error bodies to the %s decoder',
+    async (mode) => {
+      const text = { schema: { type: 'string' as const } };
+      const typedJson = { schema: ref('NotFound') };
+      const payload = { message: 'No such pet' };
+      const jsonType = 'application/json';
+      const textType = 'text/plain';
+      const droppedType = 'application/dropped+json';
+      const cases: {
+        response: Pick<OpenApiResponseObject, 'content'>;
+        bodies?: readonly (readonly [string, string | typeof payload])[];
+        auto?: string;
+      }[] = [
+        { response: {} },
+        { response: { content: {} } },
+        {
+          response: { content: { [jsonType]: typedJson } },
+          bodies: [[jsonType, payload]],
+          auto: 'NotFound',
+        },
+        {
+          response: { content: { [textType]: text } },
+          bodies: [[textType, 'Missing']],
+          auto: 'string',
+        },
+        {
+          response: { content: { [jsonType]: {} } },
+          bodies: [[jsonType, payload]],
+          auto: 'unknown',
+        },
+        {
+          response: { content: { [textType]: {} } },
+          bodies: [[textType, 'Missing']],
+          auto: 'string',
+        },
+        {
+          response: { content: { [textType]: text, [jsonType]: {} } },
+          bodies: [
+            [textType, 'Missing'],
+            [jsonType, payload],
+          ],
+          auto: 'unknown',
+        },
+        {
+          response: { content: { [jsonType]: typedJson, [textType]: {} } },
+          bodies: [
+            [jsonType, payload],
+            [textType, 'Missing'],
+          ],
+          auto: 'NotFound | string',
+        },
+        {
+          response: { content: { [droppedType]: typedJson } },
+          bodies: [[droppedType, payload]],
+          auto: 'unknown',
+        },
+      ];
+      const components = Object.fromEntries(
+        cases.map(({ response }, index) => [
+          `ErrorBody${index}`,
+          { description: 'Error.', ...response },
+        ]),
+      );
+      const responses = Object.fromEntries<
+        OpenApiResponseObject | OpenApiReferenceObject
+      >(
+        Object.entries(components).flatMap(([name, response], index) => [
+          [400 + index, response],
+          [420 + index, { $ref: `#/components/responses/${name}` }],
+        ]),
+      );
+      await generate(
+        {},
+        {
+          operations: {
+            getMatrix: {
+              contentType: {
+                exclude:
+                  mode === 'text' ? [jsonType, droppedType] : [droppedType],
+              },
+            },
+          },
+        },
+        {},
+        {
+          ...spec,
+          paths: {
+            ...spec.paths,
+            '/matrix': {
+              get: {
+                operationId: 'getMatrix',
+                responses: {
+                  ...responses,
+                  200: { description: 'OK.', content: { [textType]: text } },
+                },
+              },
+            },
+          },
+          components: {
+            ...spec.components,
+            responses: { ...spec.components?.responses, ...components },
+          },
+        },
+      );
+      const { getMatrix } = await load();
+      const checks: string[] = [];
+      for (const [index, { bodies, auto }] of cases.entries()) {
+        for (const status of [400 + index, 420 + index]) {
+          const info = mode === 'text' ? 'string' : (auto ?? "''");
+          checks.push(
+            `if (error?.status === ${status}) check<Equal<typeof error.info, ${info} | undefined>>();`,
+          );
+          for (const [contentType, body] of bodies ?? []) {
+            const rawBody =
+              typeof body === 'string' ? body : JSON.stringify(body);
+            stubFetch(
+              () =>
+                new Response(rawBody, {
+                  status,
+                  headers: { 'content-type': contentType },
+                }),
+            );
+            expect((await getMatrix()).error).toMatchObject({
+              status,
+              info: mode === 'text' ? rawBody : body,
+            });
+          }
+          if (!bodies) {
+            stubFetch(() => new Response(null, { status }));
+            expect((await getMatrix()).error).toMatchObject({
+              status,
+              info: mode === 'text' ? '' : undefined,
+            });
+            stubFetch(
+              () =>
+                new Response(null, {
+                  status,
+                  headers: { 'content-type': textType },
+                }),
+            );
+            expect((await getMatrix()).error).toMatchObject({
+              status,
+              info: '',
+            });
+          }
+        }
+      }
+      expect(
+        diagnose(`import { getMatrix } from './client';
+${mode === 'auto' ? "import type { NotFound } from './model';" : ''}
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+const check = <T extends true>(value?: T) => value;
+export const use = async () => {
+  const { error } = await getMatrix();
+  ${checks.join('\n  ')}
+};
+`),
+      ).toEqual([]);
+    },
+  );
+
   it('types `error.info` as text when the runtime reads it as text', async () => {
     await generate();
     const { getReport } = await load();
     stubFetch(notFound);
     expect((await getReport()).error?.info).toBe('{"message":"No such pet"}');
+    stubFetch(() => new Response(null, { status: 403 }));
+    expect((await getReport()).error?.info).toBe('');
+    stubFetch(() => Response.json({ retry: true }, { status: 500 }));
+    expect((await getReport()).error?.info).toBe('{"retry":true}');
     expect(
       diagnose(`import { getReport } from './client';
-export const use = async () => (await getReport()).error?.info?.toUpperCase();
+export const use = async () => {
+  const { error } = await getReport();
+  if (error?.status === 403) error.info?.toUpperCase();
+  if (error?.status === 500) error.info?.toUpperCase();
+};
 `),
     ).toEqual([]);
+  });
+
+  it('decodes empty error bodies in auto mode based on their content type', async () => {
+    await generate();
+    const { getMixed } = await load();
+    for (const status of [401, 403]) {
+      stubFetch(() => new Response(null, { status }));
+      expect((await getMixed()).error?.info).toBeUndefined();
+      stubFetch(
+        () =>
+          new Response(null, {
+            status,
+            headers: { 'content-type': 'text/plain' },
+          }),
+      );
+      expect((await getMixed()).error?.info).toBe('');
+    }
   });
 
   it('returns a failed validation as `error`', async () => {
