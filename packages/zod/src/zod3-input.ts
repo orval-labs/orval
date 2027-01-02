@@ -20,10 +20,10 @@ import {
   resolveDefaultSchema,
 } from './defaults';
 import { tryResolveRefSchema } from './dereference';
-import type { ZodValidationSchemaDefinition } from './ir';
+import { isFunction, type ZodValidationSchemaDefinition } from './ir';
 import {
   isObjectFunction,
-  isUnionFunction,
+  isUnionEntry,
   type NamedRefArgs,
 } from './json-input';
 import type { parseZodValidationSchemaDefinition } from './render';
@@ -72,23 +72,24 @@ export const loosensRequiredKeys = (
   };
   const isUnknown = ({ functions }: ZodValidationSchemaDefinition): boolean => {
     const [first, ...rest] = functions;
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (!first || rest.some(([fn]) => fn === 'optional' || fn === 'nullish')) {
+    if (
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
+      !first ||
+      rest.some(
+        (entry) =>
+          isFunction(entry, 'optional') || isFunction(entry, 'nullish'),
+      )
+    ) {
       return false;
     }
-    const [fn, args] = first;
-    if (fn === 'unknown' || fn === 'any') return true;
-    if (isUnionFunction(fn)) {
-      return (args as ZodValidationSchemaDefinition[]).some((member) =>
-        isUnknown(member),
-      );
+    if (isFunction(first, 'unknown') || isFunction(first, 'any')) return true;
+    if (isUnionEntry(first)) {
+      return first[1].some((member) => isUnknown(member));
     }
-    if (fn === 'allOf') {
-      return (args as ZodValidationSchemaDefinition[]).every((member) =>
-        isUnknown(member),
-      );
+    if (isFunction(first, 'allOf')) {
+      return first[1].every((member) => isUnknown(member));
     }
-    return fn === 'namedRef' && isUnknownRef(args as NamedRefArgs);
+    return isFunction(first, 'namedRef') && isUnknownRef(first[1]);
   };
   const isDefinition = (
     value: unknown,
