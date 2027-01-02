@@ -417,6 +417,31 @@ export const mergeAllOfObjectParts = (
   };
 };
 
+// The merge that both emitters start from: the flattened parts, and the one
+// object they make, or null when a part isn't a plain object. The object is
+// nullable when every `allOf` member is, unless the caller decided that.
+export const mergeAllOfObjects = (
+  allOfArgs: ZodValidationSchemaDefinition[],
+  nullableOverride?: boolean,
+  allowOpenParts = false,
+): {
+  parts: ZodValidationSchemaDefinition[];
+  merged: MergedAllOfObject | null;
+} => {
+  const allNullable =
+    nullableOverride ??
+    (allOfArgs.length > 0 && allOfArgs.every(isNullablePart));
+  const defaultEntry = mergeAllOfDefaults(allOfArgs);
+  const parts = flattenAllOf(allOfArgs);
+  const merged = mergeAllOfObjectParts(
+    parts,
+    allNullable,
+    defaultEntry,
+    allowOpenParts,
+  );
+  return { parts, merged };
+};
+
 // Whether a definition can render as an object. A named schema is rendered
 // elsewhere, so it counts. A bare `type: object` declares no key to share.
 const mayBeObject = ({ functions }: ZodValidationSchemaDefinition): boolean => {
@@ -1630,4 +1655,31 @@ export const lossyAllOfMerge = (
     }
   }
   return undefined;
+};
+
+export interface AllOfPlan {
+  /** The parts of the `allOf`, with nested `allOf`s flattened. */
+  flatParts: ZodValidationSchemaDefinition[];
+  /** Whether the object parts have to merge into one object so renames apply once. */
+  renameMerge: boolean;
+  /** Whether to try the object merge before anything else. */
+  mergesObjects: boolean;
+}
+
+// How an `allOf` renders, decided once so that both emitters agree.
+export const planAllOf = (
+  allOfArgs: ZodValidationSchemaDefinition[],
+  strict: boolean,
+): AllOfPlan => {
+  const flatParts = flattenAllOf(allOfArgs);
+  const hasOpenPart = flatParts.some(
+    (part) =>
+      isAbsorbedOpenPart(part) ||
+      hasBaseFunction(part, 'looseObject') ||
+      hasAnyFunction(part, ['passthrough']),
+  );
+  const renameMerge =
+    hasRenamedKeys(flatParts) &&
+    (strict || (hasOpenPart && !lossyAllOfMerge(flatParts, false, true)));
+  return { flatParts, renameMerge, mergesObjects: strict || renameMerge };
 };
