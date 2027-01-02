@@ -22,7 +22,7 @@ import { type CapturedRequest, startWireServer } from './wire-contract/server';
 const CLIENT_TIMEOUT = 2000;
 const TEST_TIMEOUT = 5000;
 
-/** The operations of `specifications/wire-contract.yaml`, in both clients. */
+/** The operations of `specifications/wire-contract.yaml`, in every client. */
 interface Api {
   getItem: (id: string) => Promise<unknown>;
   getDay: (day: Date) => Promise<unknown>;
@@ -604,9 +604,22 @@ const headerCases: WireCase[] = [
 
 const cases = [...pathCases, ...queryCases, ...bodyCases, ...headerCases];
 
+interface KyOptions {
+  prefix: string;
+  timeout: number;
+  retry: number;
+}
+
+type KyModule = {
+  [K in keyof Api]: Api[K] extends (...args: infer Args) => infer Result
+    ? (...args: [...Args, options?: KyOptions]) => Result
+    : never;
+};
+
 const variants = [
   { name: 'fetch', client: 'fetch', cases },
   { name: 'axios', client: 'axios', cases },
+  { name: 'ky', client: 'fetch', httpClient: 'ky', cases },
   {
     name: 'fetch with urlEncodeParameters',
     client: 'fetch',
@@ -616,6 +629,13 @@ const variants = [
   {
     name: 'axios with urlEncodeParameters',
     client: 'axios',
+    urlEncodeParameters: true,
+    cases: escapedPathCases,
+  },
+  {
+    name: 'ky with urlEncodeParameters',
+    client: 'fetch',
+    httpClient: 'ky',
     urlEncodeParameters: true,
     cases: escapedPathCases,
   },
@@ -641,6 +661,7 @@ beforeAll(async () => {
         output: {
           target,
           client: variant.client,
+          ...('httpClient' in variant && { httpClient: variant.httpClient }),
           headers: true,
           urlEncodeParameters:
             'urlEncodeParameters' in variant && variant.urlEncodeParameters,
@@ -695,8 +716,46 @@ const connectAxios = (
     }),
   );
 
+// `ky` uses the fetch request builder (`client: 'fetch'`, `httpClient: 'ky'`)
+// and passes `options` as each function's trailing argument.
+const connectKy = ({ name }: Variant, baseUrl: string): Api => {
+  const mod = modules.get(name) as KyModule;
+  const options: KyOptions = {
+    prefix: baseUrl,
+    timeout: CLIENT_TIMEOUT,
+    retry: 0,
+  };
+  return {
+    getItem: (id) => mod.getItem(id, options),
+    getDay: (day) => mod.getDay(day, options),
+    getEvent: (at) => mod.getEvent(at, options),
+    getScalars: (params) => mod.getScalars(params, options),
+    getRepeated: (params) => mod.getRepeated(params, options),
+    getCsv: (params) => mod.getCsv(params, options),
+    search: (params) => mod.search(params, options),
+    getDeep: (params) => mod.getDeep(params, options),
+    getFormObject: (params) => mod.getFormObject(params, options),
+    getDays: (params) => mod.getDays(params, options),
+    getInstants: (params) => mod.getInstants(params, options),
+    createDocument: (body) => mod.createDocument(body, options),
+    replaceDocument: (body) => mod.replaceDocument(body, options),
+    updateDocument: (body) => mod.updateDocument(body, options),
+    deleteDocuments: (body) => mod.deleteDocuments(body, options),
+    sendText: (body) => mod.sendText(body, options),
+    sendMixed: (body) => mod.sendMixed(body, options),
+    submitForm: (body) => mod.submitForm(body, options),
+    upload: (body) => mod.upload(body, options),
+    putBinary: (body) => mod.putBinary(body, options),
+    getWithHeaders: (headers) => mod.getWithHeaders(headers, options),
+    postWithHeader: (body, headers) =>
+      mod.postWithHeader(body, headers, options),
+    deleteWithHeader: (headers) => mod.deleteWithHeader(headers, options),
+  };
+};
+
 const connect = (variant: Variant, baseUrl: string) => {
   if (variant.client === 'axios') return connectAxios(variant, baseUrl);
+  if ('httpClient' in variant) return connectKy(variant, baseUrl);
   // The generated fetch client requests a relative URL.
   const realFetch = globalThis.fetch;
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
