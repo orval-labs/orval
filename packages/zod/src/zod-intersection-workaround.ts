@@ -16,10 +16,15 @@
 import type { DecodeStep, ZodVariantOption } from '@orval/core';
 
 import { getZodTypeName } from './compatible-v4';
-import type { ZodValidationSchemaDefinition } from './ir';
 import {
+  hasAnyFunction,
+  isFunction,
+  type ZodValidationSchemaDefinition,
+} from './ir';
+import {
+  childDefinitions,
   type DecodeArgs,
-  isUnionFunction,
+  isUnionEntry,
   mapDefinitions,
   type NamedRefArgs,
   someEntry,
@@ -193,11 +198,11 @@ export const isWireStep = (step: DecodeStep | undefined): boolean =>
 const isLooserOnWire = (definition: ZodValidationSchemaDefinition): boolean =>
   someEntry(
     definition,
-    ([fn, args]) =>
-      fn === 'decode' ||
-      fn === 'codec' ||
-      (fn === 'refine' && Array.isArray(args)) ||
-      (fn === 'namedRef' && !!(args as NamedRefArgs).circularRef),
+    (entry) =>
+      isFunction(entry, 'decode') ||
+      isFunction(entry, 'codec') ||
+      (isFunction(entry, 'refine') && Array.isArray(entry[1])) ||
+      (isFunction(entry, 'namedRef') && !!entry[1].circularRef),
   );
 
 interface WireOptions {
@@ -220,9 +225,7 @@ export const toWireDefinition = (
   keepsDefault = false,
 ): ZodValidationSchemaDefinition => {
   const { strict, mergesDefaults, closedDefinitions } = options;
-  const keepsKeys = definition.functions.some(
-    ([fn]) => fn === 'passthrough' || fn === 'catchall',
-  );
+  const keepsKeys = hasAnyFunction(definition, ['passthrough', 'catchall']);
   const toWire = (item: ZodValidationSchemaDefinition) =>
     toWireDefinition(item, options);
   const wire: ZodValidationSchemaDefinition = {
@@ -251,13 +254,15 @@ export const toWireDefinition = (
               ];
         }
         case 'namedRef': {
-          const ref = args as NamedRefArgs;
-          if (!ref.circularRef) return [entry];
+          if (!isFunction(entry, 'namedRef') || !entry[1].circularRef) {
+            return [entry];
+          }
+          const ref = entry[1];
           const step = ref.step === 'open' ? 'openWire' : 'wire';
           return [[fn, { ...ref, step }]];
         }
         case 'allOf': {
-          const parts = args as ZodValidationSchemaDefinition[];
+          const parts = childDefinitions(entry);
           const keepsDefaults = strict && mergesDefaults(parts);
           return [
             [
@@ -289,9 +294,7 @@ export const toWireDefinition = (
         case 'oneOf': {
           // An exclusive union would reject a value that only one member
           // accepts once it is decoded.
-          const isExclusive = !(args as ZodValidationSchemaDefinition[]).some(
-            isLooserOnWire,
-          );
+          const isExclusive = !childDefinitions(entry).some(isLooserOnWire);
           const [, members] = mapDefinitions(entry, toWire);
           return [[isExclusive ? fn : 'anyOf', members]];
         }
@@ -315,17 +318,17 @@ export const toOpenDefinition = (
 ): ZodValidationSchemaDefinition => ({
   ...definition,
   functions: definition.functions
-    .filter(([fn]) => fn !== 'strict')
+    .filter((entry) => !isFunction(entry, 'strict'))
     .map((entry): [string, unknown] => {
-      const [fn, args] = entry;
-      if (isUnionFunction(fn) && (args as unknown[]).length > 1) return entry;
-      if (fn === 'namedRef') {
-        return (args as NamedRefArgs).circularRef
-          ? [fn, { ...(args as NamedRefArgs), step: 'open' }]
+      const [fn] = entry;
+      if (isUnionEntry(entry) && entry[1].length > 1) return entry;
+      if (isFunction(entry, 'namedRef')) {
+        return entry[1].circularRef
+          ? [fn, { ...entry[1], step: 'open' }]
           : entry;
       }
       const [, opened] = mapDefinitions(entry, toOpenDefinition);
-      return fn === 'object' || fn === 'strictObject'
+      return isFunction(entry, 'object') || isFunction(entry, 'strictObject')
         ? ['openObject', opened]
         : [fn, opened];
     }),
