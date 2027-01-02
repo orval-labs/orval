@@ -2,6 +2,7 @@ import vm from 'node:vm';
 
 import {
   OutputClient,
+  type OpenApiDocument,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
 } from '@orval/core';
@@ -941,6 +942,18 @@ describe.each([
         { child: {} },
       ],
       [
+        'a union of `allOf` members without a type',
+        {
+          Tree: object({
+            child: {
+              anyOf: [{ allOf: [ref('Tree')] }, { type: 'null' }],
+              default: {},
+            },
+          }),
+        },
+        { child: {} },
+      ],
+      [
         'an inline object',
         {
           Tree: object({
@@ -1081,10 +1094,7 @@ describe.each([
       for (const first of [sized, { ...sized, required: ['size'] }]) {
         const ends = components([first, ref('Tree')], {});
         for (const schema of await load('Tree', true, ends)) {
-          // Zod 4 does not parse this default, as it takes an output value.
-          expect(schema.safeParse({}).data).toEqual({
-            child: options.version === 3 ? { size: 1 } : {},
-          });
+          expect(schema.safeParse({}).data).toEqual({ child: { size: 1 } });
         }
       }
       if (options.version === 4) {
@@ -1118,6 +1128,57 @@ describe.each([
       for (const schema of await load('Tree', true, rejectsOwn)) {
         expect(schema.safeParse({}).data).toEqual({ child: {} });
       }
+    });
+
+    it('generates a default of a union that holds itself', async () => {
+      const components = {
+        Tree: object({
+          union: { ...ref('Outer'), default: {} },
+          child: { ...ref('Tree'), default: { union: {} } },
+        }),
+        Outer: object(
+          { name: { type: 'string', default: 'a' } },
+          { anyOf: [ref('Inner'), object({ size: { type: 'number' } })] },
+        ),
+        Inner: object({ text: name }, { anyOf: [ref('Again')] }),
+        Again: { type: 'object', allOf: [ref('Outer')] },
+      } as unknown as typeof schemas;
+
+      const { request } = await generate('Tree', options, true, components);
+
+      expect(request).toContain('"union"');
+    });
+
+    it('reads unions that members share once', async () => {
+      const depth = 22;
+      const components: Record<string, object> = {};
+      for (let level = 0; level < depth; level++) {
+        const next = level + 1 < depth ? [ref(`Union${level + 1}`)] : [];
+        for (const side of ['Left', 'Right']) {
+          components[`${side}${level}`] = object(
+            { [`${side}${level}`]: { type: 'string', default: 'a' } },
+            { allOf: next },
+          );
+        }
+        components[`Union${level}`] = {
+          anyOf: [ref(`Left${level}`), ref(`Right${level}`)],
+        };
+      }
+
+      // Reading them again for each member takes longer than a test may run.
+      const definition = generateZodValidationSchemaDefinition(
+        { allOf: [ref('Union0')], default: {} } as OpenApiSchemaObject,
+        createTestContextSpec({
+          spec: { components: { schemas: components } } as OpenApiDocument,
+        }),
+        'shared',
+        false,
+        options.version === 4,
+        { useReusableSchemas: true },
+      );
+      expect(definition.functions.map(([fn]) => fn)).toContain(
+        options.version === 4 ? 'prefault' : 'default',
+      );
     });
 
     it.each(['anyOf', 'oneOf', 'nested'])(
