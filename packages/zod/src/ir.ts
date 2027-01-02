@@ -82,27 +82,70 @@ export const decodeDiscriminatorSeparator = (
 // sibling properties, keyed by the rewritten member. Kept out of the schema
 // object itself: anything carried on the schema can also be written by the
 // spec, and an override is spliced into the output as code. (#3780)
-export const siblingPropertyOverrides = new WeakMap<
+const siblingPropertyOverrides = new WeakMap<
   OpenApiNonBooleanSchemaObject,
   Record<string, ZodValidationSchemaDefinition>
 >();
 
+export const getSiblingPropertyOverrides = (
+  schema: OpenApiNonBooleanSchemaObject,
+): Record<string, ZodValidationSchemaDefinition> | undefined =>
+  siblingPropertyOverrides.get(schema);
+
+export const setSiblingPropertyOverrides = (
+  schema: OpenApiNonBooleanSchemaObject,
+  overrides: Record<string, ZodValidationSchemaDefinition>,
+): void => {
+  siblingPropertyOverrides.set(schema, overrides);
+};
+
 // Object definitions whose source schema explicitly set
 // `additionalProperties: false`, so `lossyAllOfMerge` can tell them apart from
 // plain strict objects even inside nested unions.
-export const explicitlyClosedDefinitions =
+const explicitlyClosedDefinitions =
   new WeakSet<ZodValidationSchemaDefinition>();
+
+export const markExplicitlyClosed = (
+  definition: ZodValidationSchemaDefinition,
+): void => {
+  explicitlyClosedDefinitions.add(definition);
+};
+
+export const isExplicitlyClosed = (
+  definition: ZodValidationSchemaDefinition,
+): boolean => explicitlyClosedDefinitions.has(definition);
 
 // The value of an object default, keyed by its `default` or
 // `prefault` entry, as the entry itself only holds rendered code.
-export const objectDefaults = new WeakMap<
-  [string, unknown],
+const objectDefaults = new WeakMap<
+  readonly [string, unknown],
   Record<string, unknown>
 >();
 
 // The `default` entries that Zod 3, which parses each default, has to set
 // without `.default()`, see `isEndlessDefault`.
-export const unparsedDefaults = new WeakSet<readonly [string, unknown]>();
+const unparsedDefaults = new WeakSet<readonly [string, unknown]>();
+
+/** Records the object value of a default entry, which only holds code. */
+export const setObjectDefault = (
+  entry: readonly [string, unknown],
+  value: Record<string, unknown>,
+): void => {
+  objectDefaults.set(entry, value);
+};
+
+export const getObjectDefault = (
+  entry: readonly [string, unknown],
+): Record<string, unknown> | undefined => objectDefaults.get(entry);
+
+export const markUnparsedDefault = (
+  entry: readonly [string, unknown],
+): void => {
+  unparsedDefaults.add(entry);
+};
+
+export const isUnparsedDefault = (entry: readonly [string, unknown]): boolean =>
+  unparsedDefaults.has(entry);
 
 /** An object key renamed by `override.namingConvention.properties`. */
 export interface PropertyRename {

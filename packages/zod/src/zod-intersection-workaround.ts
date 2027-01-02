@@ -18,7 +18,9 @@ import type { DecodeStep, ZodVariantOption } from '@orval/core';
 import { getZodTypeName } from './compatible-v4';
 import {
   hasAnyFunction,
+  isExplicitlyClosed,
   isFunction,
+  markExplicitlyClosed,
   type ZodValidationSchemaDefinition,
 } from './ir';
 import {
@@ -209,8 +211,6 @@ interface WireOptions {
   strict: boolean;
   /** Whether the strict merge of these parts reads a default from them. */
   mergesDefaults: (parts: ZodValidationSchemaDefinition[]) => boolean;
-  /** The definitions with an explicit `additionalProperties: false`. */
-  closedDefinitions: WeakSet<ZodValidationSchemaDefinition>;
 }
 
 /**
@@ -224,7 +224,7 @@ export const toWireDefinition = (
   options: WireOptions,
   keepsDefault = false,
 ): ZodValidationSchemaDefinition => {
-  const { strict, mergesDefaults, closedDefinitions } = options;
+  const { strict, mergesDefaults } = options;
   const keepsKeys = hasAnyFunction(definition, ['passthrough', 'catchall']);
   const toWire = (item: ZodValidationSchemaDefinition) =>
     toWireDefinition(item, options);
@@ -304,7 +304,7 @@ export const toWireDefinition = (
       }
     }),
   };
-  if (closedDefinitions.has(definition)) closedDefinitions.add(wire);
+  if (isExplicitlyClosed(definition)) markExplicitlyClosed(wire);
   return wire;
 };
 

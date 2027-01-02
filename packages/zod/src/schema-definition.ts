@@ -89,19 +89,21 @@ import {
   type DateTimeOptions,
   decodeDiscriminatorSeparator,
   encodeDiscriminatorSeparator,
-  explicitlyClosedDefinitions,
   getBaseArgs,
   getFunctionArgs,
+  getSiblingPropertyOverrides,
   hasAnyFunction,
   hasBaseFunction,
   INT32_MAX,
   INT32_MIN,
   isComponentSchemaRef,
+  isExplicitlyClosed,
   isFunction,
-  objectDefaults,
-  siblingPropertyOverrides,
+  markExplicitlyClosed,
+  markUnparsedDefault,
+  setObjectDefault,
+  setSiblingPropertyOverrides,
   type TimeOptions,
-  unparsedDefaults,
   type ZodMetaArgs,
   type ZodValidationSchemaDefinition,
 } from './ir';
@@ -379,9 +381,9 @@ export const generateZodValidationSchemaDefinition = (
               : `{ ...${inlineDefault} }`,
           ];
           if (isObject(siblingSchema.default)) {
-            objectDefaults.set(entry, siblingSchema.default);
+            setObjectDefault(entry, siblingSchema.default);
           }
-          if (skipsParsing && !isZodV4) unparsedDefaults.add(entry);
+          if (skipsParsing && !isZodV4) markUnparsedDefault(entry);
           functions.push(entry);
         } else {
           consts.push(`export const ${defaultVarName} = ${defaultLiteral};`);
@@ -1040,7 +1042,7 @@ export const generateZodValidationSchemaDefinition = (
           typeof member === 'object' ? member.description : undefined,
       };
       if (propertyOverrides) {
-        siblingPropertyOverrides.set(rewritten, propertyOverrides);
+        setSiblingPropertyOverrides(rewritten, propertyOverrides);
       }
       return rewritten;
     };
@@ -1098,7 +1100,7 @@ export const generateZodValidationSchemaDefinition = (
           propertyOverrides: (() => {
             const rewritten = withSiblingProperties(schema, pathOf(index));
             return isObject(rewritten)
-              ? siblingPropertyOverrides.get(rewritten)
+              ? getSiblingPropertyOverrides(rewritten)
               : undefined;
           })(),
           constNameRegistry,
@@ -1305,9 +1307,7 @@ export const generateZodValidationSchemaDefinition = (
         const isClosed =
           index < strictMerges.length &&
           (closed ||
-            flattenAllOf(parts).some((part) =>
-              explicitlyClosedDefinitions.has(part),
-            ));
+            flattenAllOf(parts).some((part) => isExplicitlyClosed(part)));
         const reason = lossyAllOfMerge(parts, isClosed);
         if (reason) reportUnsupported(context, reason, path);
       }
@@ -1621,9 +1621,9 @@ export const generateZodValidationSchemaDefinition = (
       defaultVarName,
     ];
     if (isObject(schema.default)) {
-      objectDefaults.set(entry, schema.default);
+      setObjectDefault(entry, schema.default);
     }
-    if (skipsParsing && !isZodV4) unparsedDefaults.add(entry);
+    if (skipsParsing && !isZodV4) markUnparsedDefault(entry);
     functions.push(entry);
   };
 
@@ -2527,7 +2527,7 @@ export const generateZodValidationSchemaDefinition = (
     consts: unique(consts),
   };
   if (schema.additionalProperties === false) {
-    explicitlyClosedDefinitions.add(result);
+    markExplicitlyClosed(result);
   }
   return result;
 };

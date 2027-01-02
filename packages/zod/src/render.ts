@@ -44,13 +44,12 @@ import {
 import {
   DECODE_JSON,
   decodeDiscriminatorSeparator,
-  explicitlyClosedDefinitions,
   getBaseArgs,
   hasAnyFunction,
   hasBaseFunction,
   isFunction,
+  isUnparsedDefault,
   type PropertyRename,
-  unparsedDefaults,
   type ZodFunctionName,
   type ZodMetaArgs,
   type ZodParamsContext,
@@ -382,7 +381,6 @@ export const parseZodValidationSchemaDefinition = (
     toWireDefinition(definition, {
       strict,
       mergesDefaults: (parts) => !!mergeAllOfDefaults(parts),
-      closedDefinitions: explicitlyClosedDefinitions,
     });
   // Merges an intersection that decodes a value into one object, or splits it
   // into its checks and the function that decodes the result, see `jsonInput`.
@@ -1302,7 +1300,7 @@ ${Object.entries(mergedProperties)
   ): string => {
     const [fn, args = ''] = property;
 
-    if (unparsedDefaults.has(property)) {
+    if (isUnparsedDefault(property)) {
       return renderZod3UnparsedDefault(String(args));
     }
 

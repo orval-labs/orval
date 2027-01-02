@@ -5,16 +5,17 @@ import { isObject, isString, type ZodVariantOption } from '@orval/core';
 import { zodMiniCall } from './export-emitter';
 import {
   decodeDiscriminatorSeparator,
-  explicitlyClosedDefinitions,
   getBaseArgs,
   getFunctionArgs,
+  getObjectDefault,
   hasAnyFunction,
   hasBaseFunction,
   INT32_MAX,
   INT32_MIN,
+  isExplicitlyClosed,
   isFunction,
-  objectDefaults,
-  unparsedDefaults,
+  isUnparsedDefault,
+  markExplicitlyClosed,
   type ZodFunctionName,
   type ZodValidationSchemaDefinition,
 } from './ir';
@@ -36,7 +37,7 @@ interface MergedDefault {
   fn: 'default' | 'prefault';
   expr: string;
   consts: string[];
-  /** Whether Zod 3 has to set it without parsing, see `unparsedDefaults`. */
+  /** Whether Zod 3 has to set it without parsing, see `isUnparsedDefault`. */
   isUnparsed?: boolean;
 }
 
@@ -87,8 +88,8 @@ const getDefaultEntry = (
   return {
     fn: entry[0] as 'default' | 'prefault',
     expr: entry[1],
-    value: objectDefaults.get(entry),
-    isUnparsed: unparsedDefaults.has(entry),
+    value: getObjectDefault(entry),
+    isUnparsed: isUnparsedDefault(entry),
   };
 };
 
@@ -344,8 +345,7 @@ export const mergeAllOfObjectParts = (
   let hasAbsorbedOpenPart = false;
   const keySchemas: ZodValidationSchemaDefinition[] = [];
   const hasExplicitlyClosed =
-    allowOpenParts &&
-    allOfArgs.some((part) => explicitlyClosedDefinitions.has(part));
+    allowOpenParts && allOfArgs.some((part) => isExplicitlyClosed(part));
   let catchall: ZodValidationSchemaDefinition | undefined;
   for (const part of allOfArgs) {
     const { functions } = part;
@@ -590,9 +590,7 @@ const withNullable = (
     functions,
     consts: part.consts,
   };
-  if (explicitlyClosedDefinitions.has(part)) {
-    explicitlyClosedDefinitions.add(copy);
-  }
+  if (isExplicitlyClosed(part)) markExplicitlyClosed(copy);
   return copy;
 };
 
@@ -626,7 +624,7 @@ export const flattenAllOf = (
         preRefines.push(entry);
       }
     }
-    const partClosed = explicitlyClosedDefinitions.has(part);
+    const partClosed = isExplicitlyClosed(part);
     if (
       preRefines.length === 0 &&
       postRefines.length === 0 &&
@@ -686,8 +684,8 @@ export const flattenAllOf = (
       functions: nextFunctions,
       consts: [...target.consts, ...part.consts],
     };
-    if (partClosed || explicitlyClosedDefinitions.has(target)) {
-      explicitlyClosedDefinitions.add(updated);
+    if (partClosed || isExplicitlyClosed(target)) {
+      markExplicitlyClosed(updated);
     }
     return inner.with(targetIdx, updated);
   });
@@ -793,17 +791,17 @@ export const exceedsDistributionLimit = (
 };
 
 // Mark a part list as carrying an explicit `additionalProperties: false`
-// closure by cloning its last part into `explicitlyClosedDefinitions`.
+// closure by marking a clone of its last part, see `markExplicitlyClosed`.
 const withExplicitClosure = (
   parts: ZodValidationSchemaDefinition[],
 ): ZodValidationSchemaDefinition[] => {
   const last = parts.at(-1);
-  if (!last || explicitlyClosedDefinitions.has(last)) return parts;
+  if (!last || isExplicitlyClosed(last)) return parts;
   const copy: ZodValidationSchemaDefinition = {
     functions: [...last.functions],
     consts: [...last.consts],
   };
-  explicitlyClosedDefinitions.add(copy);
+  markExplicitlyClosed(copy);
   return [...parts.slice(0, -1), copy];
 };
 
@@ -898,14 +896,12 @@ export const distributeOverUnion = (
           functions: part.functions.filter((entry) => !onNull.includes(entry)),
           consts: part.consts,
         };
-        if (explicitlyClosedDefinitions.has(part)) {
-          explicitlyClosedDefinitions.add(copy);
-        }
+        if (isExplicitlyClosed(part)) markExplicitlyClosed(copy);
         return copy;
       })
     : rawRest;
 
-  const unionClosed = explicitlyClosedDefinitions.has(union);
+  const unionClosed = isExplicitlyClosed(union);
   const [[separator], ...modifiers] = union.functions;
   const { before: modBeforeNull, after: modAfterNull } =
     splitFunctionsAtNullable(modifiers);
