@@ -1,21 +1,26 @@
 /* oxlint-disable unicorn/no-array-reduce */
+/* oxlint-disable typescript/no-unsafe-assignment */
 
 import {
+  allocateConstName,
   assertSafeNumericConstraint,
+  type BoundRefinement,
+  buildDynamicScope,
   callFormatTypeFunction,
   camel,
   type CircularRefTarget,
-  conventionName,
-  type BoundRefinement,
   type ClientBuilder,
   type ClientDependenciesBuilder,
   type ClientGeneratorsBuilder,
+  COMPONENT_SCHEMAS_PREFIX,
   type ContextSpec,
+  conventionName,
   type DecodeStep,
+  dereference as coreDereference,
   type DereferenceOptions,
-  type JsonInputContext,
-  allocateConstName,
-  buildDynamicScope,
+  encodeJsonPointerSegment,
+  EnumGeneration,
+  FACTORY_MARKER,
   findCustomFormatType,
   findMediaType,
   generateMutator,
@@ -25,33 +30,38 @@ import {
   type GeneratorOptions,
   type GeneratorVerbOptions,
   getAtPath,
-  getModuleIdentifiers,
-  getDynamicAnchorName,
   getCustomFormatType,
-  getOptionalKeys,
+  getDynamicAnchorName,
+  getEnumImplementation,
+  getEnumMembers,
+  getEnumValueInfo,
   getFormatTypeError,
   getFormDataFieldFileType,
   getGlobalTypeNames,
   getKey,
+  getModuleIdentifiers,
   getNumberWord,
+  getOptionalKeys,
   getPatternSource,
   getPropertyNamingConvention,
-  FACTORY_MARKER,
   getReferencedFormatTypeImports,
   getRefInfo,
   getRenamedPropertyKeys,
-  getUnionMemberContext,
   getRequiredKeys,
-  isBindingIdentifier,
-  isBrandablePrimitiveSchema,
+  getUnionMemberContext,
+  hasEnumMetadata,
   isBigIntModel,
+  isBindingIdentifier,
   isBoolean,
+  isBrandablePrimitiveSchema,
   isDateFormatType,
   isDynamicReference,
   isNumber,
   isObject,
+  isOctetStreamContentType,
   isSchemaNullable,
   isString,
+  type JsonInputContext,
   jsStringEscape,
   jsStringLiteralEscape,
   type NormalizedOverrideOutput,
@@ -64,29 +74,18 @@ import {
   type OpenApiSchemaObject,
   OutputClient,
   pascal,
-  toObjectSchema,
   resolveDynamicRef,
   resolveRef,
   safeNumericConstraint,
+  type SchemaExtension,
   schemaRenamesKeys,
   stringify,
-  type ZodCoerceType,
-  type ZodVariantOption,
-  getEnumMembers,
-  hasEnumMetadata,
-  getEnumValueInfo,
-  getEnumImplementation,
-  EnumGeneration,
-  type SchemaExtension,
-  isOctetStreamContentType,
-} from '@orval/core';
-import {
-  COMPONENT_SCHEMAS_PREFIX,
-  dereference as coreDereference,
-  encodeJsonPointerSegment,
+  toObjectSchema,
   tryResolveRefSchema as coreTryResolveRefSchema,
   unique,
   unsupportedError,
+  type ZodCoerceType,
+  type ZodVariantOption,
 } from '@orval/core';
 import jsesc from 'jsesc';
 
@@ -100,34 +99,53 @@ import {
   toPropertyRef,
 } from './circular-refs';
 import {
+  assertZodTarget,
   getLooseObjectFunctionName,
   getObjectFunctionName,
-  getZodImportSource,
   getParameterFunctions,
   getZodDateFormat,
   getZodDateTimeFormat,
+  getZodImportSource,
   getZodTimeFormat,
   getZodTypeName,
-  assertZodTarget,
   resolveIsZodV4,
   supportsZodXor,
 } from './compatible-v4';
 import {
+  appendZodRefinements,
   assertZodMethodName,
   PURE_COMMENT,
-  renderZodExport,
   renderZodBrand,
+  renderZodExport,
   renderZodRefine,
-  appendZodRefinements,
   zodMiniCall,
 } from './export-emitter';
+import {
+  type DateTimeOptions,
+  DECODE_JSON,
+  decodeDiscriminatorSeparator,
+  encodeDiscriminatorSeparator,
+  explicitlyClosedDefinitions,
+  INT32_MAX,
+  INT32_MIN,
+  isComponentSchemaRef,
+  objectDefaults,
+  type PropertyRename,
+  siblingPropertyOverrides,
+  type TimeOptions,
+  unparsedDefaults,
+  type ZodMetaArgs,
+  type ZodParamsContext,
+  type ZodParamsInjection,
+  type ZodValidationSchemaDefinition,
+} from './ir';
 import {
   childDefinitions,
   type DecodeArgs,
   decodesInput,
+  getBigIntFunctions,
   getBlobFunctions,
   type GetCircularDefinition,
-  getBigIntFunctions,
   getComponentInput,
   getItemContext,
   getPropertyContext,
@@ -139,16 +157,16 @@ import {
 import { logger } from './logger';
 import {
   areExclusive,
-  isUnsupportedError,
-  withoutUnsupportedError,
-  joinPath,
-  haveDistinctDiscriminators,
   hasRenderablePropertyNames,
+  haveDistinctDiscriminators,
+  isUnsupportedError,
+  joinPath,
   reportIgnoredKeywords,
   reportUncheckedConstraints,
   reportUncheckedEncoding,
   reportUncheckedFormat,
   reportUnsupported,
+  withoutUnsupportedError,
 } from './unsupported';
 import {
   isWireStep,
@@ -158,6 +176,13 @@ import {
   toPartStep,
   toWireDefinition,
 } from './zod-intersection-workaround';
+
+export type {
+  ZodMetaArgs,
+  ZodParamsContext,
+  ZodParamsInjection,
+  ZodValidationSchemaDefinition,
+} from './ir';
 
 export const getZodDependencies: ClientDependenciesBuilder = (
   _hasGlobalMutator,
@@ -357,21 +382,6 @@ function formatSpreadDefault(value: unknown): string {
   return entries.length === 0 ? '{}' : `{ ...{ ${entries.join(', ')} } }`;
 }
 
-export interface ZodValidationSchemaDefinition {
-  functions: [string, unknown][];
-  consts: string[];
-  /**
-   * Decodes the JSON text of a query parameter before validating it, or only
-   * when the text itself is not valid.
-   */
-  decodeJson?: 'always' | 'fallback';
-  /**
-   * Key schema of an `additionalProperties` record, rendered from a string
-   * `propertyNames`.
-   */
-  propertyNames?: ZodValidationSchemaDefinition;
-}
-
 const minAndMaxTypes = new Set(['number', 'integer', 'string', 'array']);
 
 const NUMERIC_BOUNDS = [
@@ -381,12 +391,14 @@ const NUMERIC_BOUNDS = [
   'exclusiveMaximum',
   'multipleOf',
 ];
+
 const BOUNDS_BY_TYPE: Record<string, string[] | undefined> = {
   number: NUMERIC_BOUNDS,
   integer: NUMERIC_BOUNDS,
   string: ['minLength', 'maxLength'],
   array: ['minItems', 'maxItems'],
 };
+
 const ALL_BOUNDS = new Set(Object.values(BOUNDS_BY_TYPE).flat());
 
 /** Drops the bounds that belong to the other types of a `type` array. */
@@ -396,9 +408,6 @@ const withOwnBounds = (schema: OpenApiSchemaObject, type: string) =>
       ([key]) => !ALL_BOUNDS.has(key) || BOUNDS_BY_TYPE[type]?.includes(key),
     ),
   );
-
-const INT32_MIN = -2_147_483_648;
-const INT32_MAX = 2_147_483_647;
 
 /**
  * Whether a schema's default has to be emitted inline rather than hoisted into
@@ -651,59 +660,6 @@ const removeDirectionalProperties = (
   }
 
   return result as OpenApiNonBooleanSchemaObject;
-};
-
-interface DateTimeOptions {
-  offset?: boolean;
-  local?: boolean;
-  precision?: number;
-}
-
-interface TimeOptions {
-  precision?: -1 | 0 | 1 | 2 | 3;
-}
-
-/* oxlint-disable typescript/no-unsafe-assignment */
-
-const COMPONENT_SCHEMAS_REF_PATTERN = /^#\/components\/schemas\/[^/]+$/;
-
-const isComponentSchemaRef = (ref: string): boolean =>
-  COMPONENT_SCHEMAS_REF_PATTERN.test(ref);
-
-// --- Discriminated unions -------------------------------------------------
-//
-// A `oneOf`/`anyOf` carrying an OpenAPI `discriminator` maps naturally onto
-// `zod.discriminatedUnion(key, [...])`, which gives per-branch validation
-// errors instead of the useless "no union member matched" that a plain
-// `zod.union` produces. Orval shipped this once (PR #1907) but reverted it
-// (PR #2118, issue #2085) because `zod.discriminatedUnion` only accepts
-// *object* options: an inheritance branch (`allOf`) renders as a
-// `zod.object().and(...)` intersection, which zod rejects at construction and
-// crashes the generated module.
-//
-// The fix is to only emit a discriminated union when every branch can be
-// rendered as a single `ZodObject`, and fall back to a plain union otherwise.
-// The go/no-go decision is made here (against the resolved spec, where we have
-// full type information); the render side just trusts the marker and forces
-// `allOf` branches to merge into one object.
-//
-// The property name is smuggled through the definition's function name because
-// the definition tuple only carries `[name, args]` (see PR #1907, which used
-// the same approach).
-const DISCRIMINATOR_MARK = '::discriminator::';
-
-const encodeDiscriminatorSeparator = (base: string, property: string): string =>
-  `${base}${DISCRIMINATOR_MARK}${property}`;
-
-const decodeDiscriminatorSeparator = (
-  fn: string,
-): { base: string; property: string } | null => {
-  const index = fn.indexOf(DISCRIMINATOR_MARK);
-  if (index === -1) return null;
-  return {
-    base: fn.slice(0, index),
-    property: fn.slice(index + DISCRIMINATOR_MARK.length),
-  };
 };
 
 // Whether a schema declares properties or closes its object shape at its own
@@ -2275,32 +2231,6 @@ const getDependentRequiredRefinements = (
   );
 };
 
-// The `zod.never()` overrides for a member rewritten against its parent's
-// sibling properties, keyed by the rewritten member. Kept out of the schema
-// object itself: anything carried on the schema can also be written by the
-// spec, and an override is spliced into the output as code. (#3780)
-const siblingPropertyOverrides = new WeakMap<
-  OpenApiNonBooleanSchemaObject,
-  Record<string, ZodValidationSchemaDefinition>
->();
-
-// Object definitions whose source schema explicitly set
-// `additionalProperties: false`, so `lossyAllOfMerge` can tell them apart from
-// plain strict objects even inside nested unions.
-const explicitlyClosedDefinitions =
-  new WeakSet<ZodValidationSchemaDefinition>();
-
-// The value of an object default, keyed by its `default` or
-// `prefault` entry, as the entry itself only holds rendered code.
-const objectDefaults = new WeakMap<
-  [string, unknown],
-  Record<string, unknown>
->();
-
-// The `default` entries that Zod 3, which parses each default, has to set
-// without `.default()`, see `isEndlessDefault`.
-const unparsedDefaults = new WeakSet<readonly [string, unknown]>();
-
 // The parameter gives the default the type of the schema, which keeps its tuples.
 const renderZod3UnparsedDefault = (expr: string): string =>
   `.optional().transform((value = ${expr}) => value)`;
@@ -2611,15 +2541,6 @@ const isDiscriminatableMember = (
   if (!isPlainObjectSchema(resolved)) return false;
   return hasLiteralDiscriminator(resolved, property, context);
 };
-
-/** An object key renamed by `override.namingConvention.properties`. */
-interface PropertyRename {
-  /** The key as the spec (and the wire) spells it. */
-  from: string;
-  /** The key after applying the naming convention. */
-  to: string;
-  required: boolean;
-}
 
 /**
  * The keys of one object that `namingConvention.properties` renames. The Zod
@@ -5101,31 +5022,6 @@ export const generateZodValidationSchemaDefinition = (
   return result;
 };
 
-/**
- * Runtime shape passed to the user-supplied `override.zod.params` function for
- * every emitted validator. Exported so consumers can type their function with
- * `import type { ZodParamsContext } from 'orval'` instead of hand-writing it.
- */
-export interface ZodParamsContext {
-  /** The OpenAPI `operationId`, or `''` for shared component schemas. */
-  operationId: string;
-  /** `'schema'` is used for shared component schemas with no owning operation. */
-  location: 'param' | 'query' | 'header' | 'body' | 'response' | 'schema';
-  /** Generated schema name, e.g. `CreateUserBody`, or the component name. */
-  schemaName: string;
-  /** Path to the current property within the schema. Only object property names are appended. */
-  fieldPath: string[];
-  /** The Zod method being emitted, e.g. `'string'`, `'min'`, `'email'`. */
-  validator: string;
-}
-
-export interface ZodParamsInjection extends Pick<
-  ZodParamsContext,
-  'operationId' | 'location' | 'schemaName'
-> {
-  mutator: GeneratorMutator;
-}
-
 // Undeclared keys an object lets through: `'any'` for `additionalProperties:
 // true` / `{}`, or the `.catchall()` schema for a typed `additionalProperties`.
 type AdditionalKeys = 'any' | ZodValidationSchemaDefinition | undefined;
@@ -6736,15 +6632,6 @@ const PARAMS_MERGE_INTO_OPTIONS_VALIDATORS = new Set([
   // Zod v3 `.ip({ version })`
   'ip',
 ]);
-
-export interface ZodMetaArgs {
-  id?: string;
-  title?: string;
-  description?: string;
-  deprecated?: boolean;
-  /** The code of the default. */
-  default?: string;
-}
 
 // The object literal for a `.meta(...)` call, built explicitly rather than via
 // `stringify` so the strings are JS-escaped and the key order is stable: id,
@@ -8391,7 +8278,9 @@ const withCircularRefs = (options: DereferenceOptions): DereferenceOptions => ({
   isVerbatimKey: (key) =>
     isCircularRefKey(key) || (options.isVerbatimKey?.(key) ?? false),
 });
+
 const circularDereferenceOptions = withCircularRefs(dereferenceOptions);
+
 const strictCircularDereferenceOptions = withCircularRefs(
   strictDereferenceOptions,
 );
@@ -8405,6 +8294,7 @@ const tryResolveRefSchema = ($ref: string, context: ContextSpec) =>
   coreTryResolveRefSchema($ref, context, logResolveError);
 
 const CHAINABLE_SIBLINGS = new Set(['default', 'description']);
+
 const isChainable = (key: string) => CHAINABLE_SIBLINGS.has(key);
 
 /**
@@ -9169,8 +9059,6 @@ export const hasResponseSchema = (
   return !containsUnsupported(input);
 };
 
-/* oxlint-enable typescript/no-unsafe-assignment */
-
 /**
  * Returns the `schema` a parameter declares when it is a direct
  * `#/components/schemas/*` `$ref`, following only parameter-level `$ref`s.
@@ -9197,16 +9085,6 @@ const getDeclaredComponentSchemaRef = (
     ? (schema as OpenApiReferenceObject)
     : undefined;
 };
-
-// The generated clients send every value but a string as JSON.
-const DECODE_JSON = `(value) => {
-    if (typeof value !== 'string') return value;
-    try {
-      return JSON.parse(value);
-    } catch {
-      return value;
-    }
-  }`;
 
 export const parseParameters = ({
   data,
@@ -11412,8 +11290,11 @@ export {
   resolveIsZodV4,
   supportsZodXor,
 } from './compatible-v4';
+
 export { getRefCycle } from './circular-refs';
+
 export { getDecodeAllOfHelper } from './zod-intersection-workaround';
+
 export {
   renderZodBrand,
   renderZodExport,
