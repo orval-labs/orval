@@ -52,8 +52,8 @@ export function injectShowPetById<TData = Pet, TError = unknown>(
 
 export const injectCreatePets = <TError = Error, TContext = unknown>(
   options?:
-    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
-    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
+    | { mutation?: CreateMutationOptions<...>; http?: HttpClientOptions }
+    | (() => { mutation?: CreateMutationOptions<...>; http?: HttpClientOptions }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
@@ -82,7 +82,9 @@ export class PetDetailComponent {
 }
 ```
 
-An operation with several success media types requests the first declared JSON media type by default, or the first declared media type when none is JSON. Pass `accept` in the options to pick another one whose runtime value matches its schema type, for example `injectReport(() => ({ accept: 'text/plain' }))` for an operation `report` without parameters. Parameters come before the options. Each media type has its own cache entry. Operations with a custom mutator do not take `accept`, and neither do operations with only one such type, such as JSON plus XML with an object schema.
+Pass the options of one request under `http`, for example `injectListPets(params, { http: { timeout: 5000, headers: { 'X-Request-Id': id } } })`. The type is that of Angular's `HttpClient` without `observe` and `responseType`, and without `signal`, which TanStack Query supplies. `http` is not part of the query key. From lowest to highest precedence: `override.requestOptions`, `http`, `override.lockedRequestOptions`. Headers merge by name, ignoring case. Per-call headers override OpenAPI parameters, which override static headers. Choosing a response media type preserves static query parameters. A call that passes a signal that is already aborted rejects before the request function runs a `paramsFilter` or a mutator.
+
+An operation with several success media types requests the first declared JSON media type by default, or the first declared media type when none is JSON. Pass `accept` in the options to pick another one whose runtime value matches its schema type, for example `injectReport(() => ({ accept: 'text/plain' }))` for an operation `report` without parameters. Parameters come before the options. Each media type has its own cache entry. Operations with a custom mutator do not take `accept`, and neither do operations with only one such type, such as JSON plus XML with an object schema. An `Accept` header in `override.requestOptions.headers` changes the default to another offered type. In `override.lockedRequestOptions.headers` it fixes the type and removes the `accept` option. Orval warns about a type that the operation does not offer and ignores it. `Accept` in `http.headers` never picks the type.
 
 When `runtimeValidation: true` and `schemas.type: 'zod'`, responses pipe through Zod:
 
@@ -157,17 +159,17 @@ export const customAngularClient = <Result>(
     signal?: AbortSignal;
     responseType?: 'arraybuffer' | 'blob' | 'json' | 'text';
   },
-  http?: HttpClient,
-): Promise<Result> => {
-  if (!http) throw new Error('HttpClient is required.');
-  return lastValueFrom(
+  http: HttpClient,
+): Promise<Result> =>
+  lastValueFrom(
     http.request<Result>(method, url, {
       params,
       body: data,
       responseType: (responseType ?? 'json') as 'json',
     }),
   );
-};
 
 export default customAngularClient;
 ```
+
+With `angular-query`, a third argument receives the options of one call. The functions then take them as `request`, typed from that argument, and `override.requestOptions` and `override.lockedRequestOptions` go into it too. When the mutator requires that argument, `request` is required too, and `requestOptions: false` is an error. A mutator with two arguments gets no options, and its functions have no `request` option. Orval warns when the config sets options for it.

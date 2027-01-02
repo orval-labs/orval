@@ -17,7 +17,11 @@ import { generateRequestFunction as generateFetchRequestFunction } from '@orval/
 
 import {
   generateAxiosRequestFunction,
+  getHookOptions,
+  getHooksOptionImplementation,
+  getMutationRequestArgs,
   getQueryArgumentsRequestType,
+  getQueryOptions,
 } from '../client';
 import {
   getPackageByQueryClient,
@@ -53,11 +57,19 @@ import {
   getMutationOnSuccessBody,
   isInfinitePageParamProp,
 } from '../utils';
-import { createAngularAdapter } from './angular';
+import { angularRequestOptions, createAngularAdapter } from './angular';
 import { createReactAdapter } from './react';
 import { createSolidAdapter } from './solid';
 import { createSvelteAdapter } from './svelte';
 import { createVueAdapter } from './vue';
+
+// File headers and option checks run outside the per-operation adapter.
+export const getRequestOptionsAdapter = (
+  client: OutputClient | OutputClientFunc,
+) =>
+  client === OutputClientConst.ANGULAR_QUERY
+    ? angularRequestOptions
+    : undefined;
 
 /** Fill in defaults for fields that most adapters leave empty or share a common implementation. */
 const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
@@ -67,6 +79,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
   const composed: FrameworkAdapter = {
     // --- Original defaults (false / empty string) ---
     isAngularHttp: false,
+    requiresRequestOptions: () => false,
     getHttpFirstParam: () => '',
     getMutationHttpPrefix: () => '',
     getRequestUnrefStatements: () => '',
@@ -80,7 +93,36 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
     getHttpFunctionQueryProps: (qp) => qp,
     getQueryType: (type) => type,
     getDateResponses: ({ response }) => [response],
-    omitsMutationRequestOptions: () => false,
+    getHookOptions: (context) => getHookOptions(context),
+    getQueryRequestArguments: (context) => getQueryOptions(context),
+    getMutationOptionsStatement: ({
+      isRequestOptions,
+      httpClient,
+      mutationKeyFnName,
+      mutator,
+      useRuntimeFetcher,
+    }) =>
+      getHooksOptionImplementation(
+        isRequestOptions,
+        httpClient,
+        mutationKeyFnName,
+        mutator,
+        useRuntimeFetcher,
+      ),
+    getMutationRequestArguments: ({
+      isRequestOptions,
+      httpClient,
+      mutator,
+      useRuntimeFetcher,
+      fetcherInOptions,
+    }) =>
+      getMutationRequestArgs(
+        isRequestOptions,
+        httpClient,
+        mutator,
+        useRuntimeFetcher,
+        fetcherInOptions,
+      ),
 
     // --- Boolean defaults ---
     shouldDestructureNamedPathParams: () => true,

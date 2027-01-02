@@ -119,24 +119,21 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const filteredParams = params
-      ? paramsSerializerMutator(
-          Object.fromEntries(
-            Object.entries({
-              ...params,
-              ...paramsToObject(options?.params),
-            }).filter(
-              ([key, value]) =>
-                value != null ||
-                (value === null &&
-                  [
-                    'requirednullableString',
-                    'requirednullableStringTwo',
-                  ].includes(key)),
-            ),
-          ) as any,
-        )
-      : undefined;
+    const filteredParams = paramsSerializerMutator(
+      Object.fromEntries(
+        Object.entries({
+          ...params,
+          ...paramsToObject(options?.params),
+        }).filter(
+          ([key, value]) =>
+            value != null ||
+            (value === null &&
+              ['requirednullableString', 'requirednullableStringTwo'].includes(
+                key,
+              )),
+        ),
+      ) as any,
+    );
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/v${version}/search`, {
@@ -187,16 +184,14 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientOptions,
   ): Observable<Pets | string> {
-    const filteredParams = params
-      ? paramsSerializerMutator(
-          Object.fromEntries(
-            Object.entries({
-              ...params,
-              ...paramsToObject(options?.params),
-            }).filter(([, value]) => value != null),
-          ) as any,
-        )
-      : undefined;
+    const filteredParams = paramsSerializerMutator(
+      Object.fromEntries(
+        Object.entries({
+          ...params,
+          ...paramsToObject(options?.params),
+        }).filter(([, value]) => value != null),
+      ) as any,
+    );
 
     const requestHeaders = (
       options?.headers instanceof HttpHeaders

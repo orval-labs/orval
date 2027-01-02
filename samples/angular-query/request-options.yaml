@@ -1,0 +1,278 @@
+openapi: 3.0.3
+info:
+  title: Request options
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      operationId: listItems
+      tags: [items]
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/Tenant'
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+    post:
+      operationId: createItem
+      tags: [items]
+      parameters:
+        - $ref: '#/components/parameters/Tenant'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+  /items/{id}:
+    delete:
+      operationId: deleteItem
+      tags: [items]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: No content
+  # Two response media types, so the caller picks the `Accept` header.
+  /report:
+    get:
+      operationId: getReport
+      tags: [reports]
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The report in two formats
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total]
+                properties:
+                  total:
+                    type: integer
+            text/plain:
+              schema:
+                type: string
+  /notes:
+    get:
+      operationId: getNotes
+      tags: [reports]
+      responses:
+        '200':
+          description: The notes as text
+          content:
+            text/plain:
+              schema:
+                type: string
+  # The config sets `requestOptions: false`.
+  /health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+  # The config sets `lockedRequestOptions`, here and for the third mutator.
+  /locked:
+    get:
+      operationId: getLocked
+      tags: [locked]
+      parameters:
+        - $ref: '#/components/parameters/Tenant'
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+  # The config sets an `Accept` header for these, see `request-options.spec.ts`.
+  /accept/locked:
+    get:
+      operationId: getLockedReport
+      tags: [accept]
+      parameters:
+        - $ref: '#/components/parameters/Accept'
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+  /accept/static:
+    get:
+      operationId: getStaticReport
+      tags: [accept]
+      parameters:
+        - $ref: '#/components/parameters/Accept'
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+  /accept/other:
+    get:
+      operationId: getOtherReport
+      tags: [accept]
+      parameters:
+        - $ref: '#/components/parameters/Accept'
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+  /accept/only-json:
+    get:
+      operationId: getOnlyJsonReport
+      tags: [accept]
+      parameters:
+        - $ref: '#/components/parameters/Accept'
+      responses:
+        '200':
+          description: A report as JSON or XML
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            # Arrives as a string, so nothing can ask for it.
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Report'
+  /accept/text:
+    get:
+      operationId: getTextReport
+      tags: [accept]
+      responses:
+        '200':
+          $ref: '#/components/responses/Text'
+  /accept/locked-text:
+    get:
+      operationId: getLockedTextReport
+      tags: [accept]
+      responses:
+        '200':
+          $ref: '#/components/responses/Text'
+  # The config sets a `paramsSerializer` and a `paramsFilter` that throws.
+  /serialized:
+    get:
+      operationId: listSerialized
+      tags: [items]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+  /filtered:
+    get:
+      operationId: listFiltered
+      tags: [hooks]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+  # Its third argument takes the headers only as `HttpHeaders`.
+  /mutator/headers:
+    get:
+      operationId: getWithHttpHeaders
+      tags: [mutators]
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+  # A mutator with two arguments and one with three.
+  /mutator/two:
+    get:
+      operationId: getWithTwoArguments
+      tags: [mutators]
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+  /mutator/three:
+    get:
+      operationId: getWithThreeArguments
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tenant'
+      tags: [mutators]
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+    post:
+      operationId: postWithThreeArguments
+      tags: [mutators]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Names'
+components:
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+    Accept:
+      name: Accept
+      in: header
+      schema:
+        type: string
+    Tenant:
+      name: X-Tenant
+      in: header
+      schema:
+        type: string
+  schemas:
+    Report:
+      type: object
+      required: [total]
+      properties:
+        total:
+          type: integer
+  responses:
+    Text:
+      description: A report as text
+      content:
+        text/plain:
+          schema:
+            type: string
+    Names:
+      description: A list of names
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: string

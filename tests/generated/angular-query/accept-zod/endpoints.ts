@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -48,6 +49,24 @@ import type {
 } from './model';
 
 import * as zod from 'zod';
+
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
 
 type AngularHttpParamValue =
   | string
@@ -172,12 +191,23 @@ const $dateAwareStructuralSharing = (prev: unknown, next: unknown): unknown => {
 export const report = (
   http: HttpClient,
   params?: ReportParams,
-  options?: { signal?: AbortSignal | null; accept?: ReportAccept2 },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: ReportAccept2;
+  },
 ): Promise<string | Item | Blob> => {
-  const httpParams = params
-    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
-    : undefined;
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const httpParams = new HttpParams({
+    fromObject: filterParams(
+      { ...params, ...paramsToObject(options?.params) },
+      new Set<string>([]),
+    ),
+  });
   const url = `/report`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType =
     $accept === 'text/plain'
@@ -186,8 +216,12 @@ export const report = (
         ? 'blob'
         : 'json';
   const $response = http.request('GET', url, {
+    ...$httpOptions,
     params: httpParams,
-    headers: { Accept: $accept },
+    headers: (options?.headers instanceof HttpHeaders
+      ? options.headers
+      : new HttpHeaders(options?.headers)
+    ).set('Accept', $accept),
     responseType: $responseType,
   });
   const request$ =
@@ -264,11 +298,11 @@ export const getReportInfiniteQueryOptions = <
         ReportParams['page']
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: ReportAccept2;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept = options?.accept;
 
@@ -283,7 +317,7 @@ export const getReportInfiniteQueryOptions = <
     report(
       http,
       { ...params, page: pageParam ?? params?.['page'] },
-      { signal, ...fetchOptions, accept: $accept },
+      { ...httpOptions, signal, accept: $accept },
     );
 
   return {
@@ -324,7 +358,7 @@ export function injectReportInfinite<
             ReportParams['page']
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ReportAccept2;
       }
     | (() => {
@@ -337,7 +371,7 @@ export function injectReportInfinite<
             ReportParams['page']
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ReportAccept2;
       }),
 ): CreateInfiniteQueryResult<TData, TError> {
@@ -371,7 +405,7 @@ export const prefetchReportInfiniteQuery = async <
         ReportParams['page']
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: ReportAccept2;
   },
 ): Promise<QueryClient> => {
@@ -451,11 +485,11 @@ export const getReportQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof report>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: ReportAccept2;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept = options?.accept;
 
@@ -463,7 +497,7 @@ export const getReportQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof report>>> = ({
     signal,
-  }) => report(http, params, { signal, ...fetchOptions, accept: $accept });
+  }) => report(http, params, { ...httpOptions, signal, accept: $accept });
 
   return {
     queryKey,
@@ -486,14 +520,14 @@ export function injectReport<
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof report>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ReportAccept2;
       }
     | (() => {
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof report>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ReportAccept2;
       }),
 ): CreateQueryResult<TData, TError> {
@@ -521,7 +555,7 @@ export const prefetchReportQuery = async <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof report>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: ReportAccept2;
   },
 ): Promise<QueryClient> => {
@@ -582,13 +616,25 @@ export const getReportQueryData = (
 export const createReport = (
   http: HttpClient,
   item: Item,
-  options?: { signal?: AbortSignal | null; accept?: CreateReportAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: CreateReportAccept;
+  },
 ): Promise<Item | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/report`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const $response = http.request('POST', url, {
-    headers: { Accept: $accept },
+    ...$httpOptions,
+    headers: (options?.headers instanceof HttpHeaders
+      ? options.headers
+      : new HttpHeaders(options?.headers)
+    ).set('Accept', $accept),
     responseType: $responseType,
     body: item,
   });
@@ -633,7 +679,7 @@ export const getCreateReportMutationOptions = <
       CreateReportMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: CreateReportAccept;
   },
 ): CreateMutationOptions<
@@ -643,13 +689,13 @@ export const getCreateReportMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateReportMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createReport>>,
@@ -658,7 +704,7 @@ export const getCreateReportMutationOptions = <
     const { data } = props ?? {};
 
     return createReport(http, data, {
-      ...fetchOptions,
+      ...httpOptions,
       accept: options?.accept,
     });
   };
@@ -682,7 +728,7 @@ export const injectCreateReport = <TError = unknown, TContext = unknown>(
           CreateReportMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: CreateReportAccept;
       }
     | (() => {
@@ -692,7 +738,7 @@ export const injectCreateReport = <TError = unknown, TContext = unknown>(
           CreateReportMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: CreateReportAccept;
       }),
 ): CreateMutationResult<
@@ -719,13 +765,22 @@ export const getExport = (
   http: HttpClient,
   accept: string,
   headers?: GetExportHeaders,
-  options?: { signal?: AbortSignal | null; accept?: GetExportAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: GetExportAccept;
+  },
 ): Promise<Item | Csv> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/exports/${accept}`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
   const $response = http.request('GET', url, {
-    headers: new HttpHeaders(
+    ...$httpOptions,
+    headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
@@ -741,7 +796,15 @@ export const getExport = (
             : [];
         }),
       ),
-    ).set('Accept', $accept),
+    )
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', $accept),
     responseType: $responseType,
   });
   const request$ =
@@ -794,11 +857,11 @@ export const getGetExportQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetExportAccept;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept = options?.accept;
 
@@ -809,8 +872,8 @@ export const getGetExportQueryOptions = <
     signal,
   }) =>
     getExport(http, accept, headers, {
+      ...httpOptions,
       signal,
-      ...fetchOptions,
       accept: $accept,
     });
 
@@ -843,7 +906,7 @@ export function injectGetExport<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetExportAccept;
       }
     | (() => {
@@ -854,7 +917,7 @@ export function injectGetExport<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetExportAccept;
       }),
 ): CreateQueryResult<TData, TError> {
@@ -884,7 +947,7 @@ export const prefetchGetExportQuery = async <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetExportAccept;
   },
 ): Promise<QueryClient> => {
@@ -946,9 +1009,17 @@ export const getGetExportQueryData = (
 export const getDeclared = (
   http: HttpClient,
   headers?: GetDeclaredHeaders,
-  options?: { signal?: AbortSignal | null; accept?: GetDeclaredAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: GetDeclaredAccept;
+  },
 ): Promise<Item | string> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/declared`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept =
     options?.accept ??
     (['application/json', 'text/plain'] as const).find(
@@ -957,7 +1028,8 @@ export const getDeclared = (
     'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const $response = http.request('GET', url, {
-    headers: new HttpHeaders(
+    ...$httpOptions,
+    headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
@@ -973,7 +1045,15 @@ export const getDeclared = (
             : [];
         }),
       ),
-    ).set('Accept', $accept),
+    )
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', $accept),
     responseType: $responseType,
   });
   const request$ =
@@ -1022,11 +1102,11 @@ export const getGetDeclaredQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getDeclared>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetDeclaredAccept;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept =
     options?.accept ??
@@ -1039,8 +1119,7 @@ export const getGetDeclaredQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getDeclared>>> = ({
     signal,
-  }) =>
-    getDeclared(http, headers, { signal, ...fetchOptions, accept: $accept });
+  }) => getDeclared(http, headers, { ...httpOptions, signal, accept: $accept });
 
   return {
     queryKey,
@@ -1073,7 +1152,7 @@ export function injectGetDeclared<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetDeclaredAccept;
       }
     | (() => {
@@ -1084,7 +1163,7 @@ export function injectGetDeclared<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetDeclaredAccept;
       }),
 ): CreateQueryResult<TData, TError> {
@@ -1112,7 +1191,7 @@ export const prefetchGetDeclaredQuery = async <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getDeclared>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetDeclaredAccept;
   },
 ): Promise<QueryClient> => {
@@ -1171,9 +1250,17 @@ export const getGetDeclaredQueryData = (
 export const getDeclaredItem = (
   http: HttpClient,
   headers?: GetDeclaredItemHeaders,
-  options?: { signal?: AbortSignal | null; accept?: GetDeclaredItemAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: GetDeclaredItemAccept;
+  },
 ): Promise<Item | (string & unknown)> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/declared-item`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept =
     options?.accept ??
     (['application/json', 'text/plain'] as const).find(
@@ -1182,7 +1269,8 @@ export const getDeclaredItem = (
     'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const $response = http.request('GET', url, {
-    headers: new HttpHeaders(
+    ...$httpOptions,
+    headers: Object.entries<string | string[]>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
@@ -1198,7 +1286,15 @@ export const getDeclaredItem = (
             : [];
         }),
       ),
-    ).set('Accept', $accept),
+    )
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', $accept),
     responseType: $responseType,
   });
   const request$ =
@@ -1251,11 +1347,11 @@ export const getGetDeclaredItemQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetDeclaredItemAccept;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept =
     options?.accept ??
@@ -1270,11 +1366,7 @@ export const getGetDeclaredItemQueryOptions = <
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getDeclaredItem>>> = ({
     signal,
   }) =>
-    getDeclaredItem(http, headers, {
-      signal,
-      ...fetchOptions,
-      accept: $accept,
-    });
+    getDeclaredItem(http, headers, { ...httpOptions, signal, accept: $accept });
 
   return {
     queryKey,
@@ -1307,7 +1399,7 @@ export function injectGetDeclaredItem<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetDeclaredItemAccept;
       }
     | (() => {
@@ -1318,7 +1410,7 @@ export function injectGetDeclaredItem<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetDeclaredItemAccept;
       }),
 ): CreateQueryResult<TData, TError> {
@@ -1350,7 +1442,7 @@ export const prefetchGetDeclaredItemQuery = async <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetDeclaredItemAccept;
   },
 ): Promise<QueryClient> => {
@@ -1409,12 +1501,18 @@ export const getGetDeclaredItemQueryData = (
 export const getXml = (
   http: HttpClient,
   headers?: GetXmlHeaders,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ReportResponseOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/xml`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
     .get<ReportResponseOutput>(url, {
-      headers: new HttpHeaders(
+      ...$httpOptions,
+      headers: Object.entries<string | string[]>(
         Object.fromEntries(
           Object.entries(headers ?? {}).flatMap(([key, value]) => {
             const values = ([value] as unknown[])
@@ -1430,7 +1528,15 @@ export const getXml = (
               : [];
           }),
         ),
-      ).set('Accept', 'application/json'),
+      )
+        .reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        )
+        .set('Accept', 'application/json'),
     })
     .pipe(
       map((data) =>
@@ -1472,16 +1578,16 @@ export const getGetXmlQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getXml>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetXmlQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getXml>>> = ({
     signal,
-  }) => getXml(http, headers, { signal, ...fetchOptions });
+  }) => getXml(http, headers, { ...httpOptions, signal });
 
   return {
     queryKey,
@@ -1504,13 +1610,13 @@ export function injectGetXml<
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof getXml>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof getXml>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -1537,7 +1643,7 @@ export const prefetchGetXmlQuery = async <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getXml>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): Promise<QueryClient> => {
   const queryOptions = getGetXmlQueryOptions(http, headers, options);
@@ -1590,13 +1696,25 @@ export const getGetXmlQueryData = (queryClient: QueryClient) =>
 
 export const getCsvFile = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null; accept?: GetCsvFileAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: GetCsvFileAccept;
+  },
 ): Promise<CsvReportResponseOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/csv-file`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'blob' : 'json';
   const $response = http.request('GET', url, {
-    headers: { Accept: $accept },
+    ...$httpOptions,
+    headers: (options?.headers instanceof HttpHeaders
+      ? options.headers
+      : new HttpHeaders(options?.headers)
+    ).set('Accept', $accept),
     responseType: $responseType,
   });
   const request$ =
@@ -1631,11 +1749,11 @@ export const getGetCsvFileQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getCsvFile>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetCsvFileAccept;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept = options?.accept;
 
@@ -1643,7 +1761,7 @@ export const getGetCsvFileQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getCsvFile>>> = ({
     signal,
-  }) => getCsvFile(http, { signal, ...fetchOptions, accept: $accept });
+  }) => getCsvFile(http, { ...httpOptions, signal, accept: $accept });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getCsvFile>>,
@@ -1670,7 +1788,7 @@ export function injectGetCsvFile<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetCsvFileAccept;
       }
     | (() => {
@@ -1681,7 +1799,7 @@ export function injectGetCsvFile<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetCsvFileAccept;
       }),
 ): CreateQueryResult<TData, TError> {
@@ -1706,7 +1824,7 @@ export const prefetchGetCsvFileQuery = async <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getCsvFile>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetCsvFileAccept;
   },
 ): Promise<QueryClient> => {
@@ -1764,11 +1882,16 @@ export const getGetCsvFileQueryData = (
 export const getNamedCsvFile = (
   http: HttpClient,
   name: string,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/csv-file/${name}`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<ItemOutput>(url)
+    .get<ItemOutput>(url, $httpOptions)
     .pipe(
       map((data) =>
         deserializeGetNamedCsvFileResponse(data as unknown as Item),
@@ -1812,16 +1935,16 @@ export const getGetNamedCsvFileQueryOptions = <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetNamedCsvFileQueryKey(name);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getNamedCsvFile>>> = ({
     signal,
-  }) => getNamedCsvFile(http, name, { signal, ...fetchOptions });
+  }) => getNamedCsvFile(http, name, { ...httpOptions, signal });
 
   return {
     queryKey,
@@ -1855,7 +1978,7 @@ export function injectGetNamedCsvFile<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -1865,7 +1988,7 @@ export function injectGetNamedCsvFile<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -1896,7 +2019,7 @@ export const prefetchGetNamedCsvFileQuery = async <
         TData
       >
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): Promise<QueryClient> => {
   const queryOptions = getGetNamedCsvFileQueryOptions(http, name, options);
@@ -1954,17 +2077,28 @@ export const getGetNamedCsvFileQueryData = (
 export const getVersions = (
   http: HttpClient,
   params?: GetVersionsParams,
-  options?: { signal?: AbortSignal | null; accept?: GetVersionsAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: GetVersionsAccept;
+  },
 ): Promise<Item | Version> => {
-  const httpParams = params
-    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
-    : undefined;
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const httpParams = new HttpParams({
+    fromObject: filterParams(
+      { ...params, ...paramsToObject(options?.params) },
+      new Set<string>([]),
+    ),
+  });
   const url = `/versions`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/json';
   const request$ = http
     .get<
       Item | Version
-    >(url, { params: httpParams, headers: { Accept: $accept } })
+    >(url, { ...$httpOptions, params: httpParams, headers: (options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)).set('Accept', $accept) })
     .pipe(
       map((data) =>
         $accept === 'application/json'
@@ -2027,11 +2161,11 @@ export const getGetVersionsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getVersions>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetVersionsAccept;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept = options?.accept;
 
@@ -2040,7 +2174,7 @@ export const getGetVersionsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getVersions>>> = ({
     signal,
-  }) => getVersions(http, params, { signal, ...fetchOptions, accept: $accept });
+  }) => getVersions(http, params, { ...httpOptions, signal, accept: $accept });
 
   return {
     queryKey,
@@ -2073,7 +2207,7 @@ export function injectGetVersions<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetVersionsAccept;
       }
     | (() => {
@@ -2084,7 +2218,7 @@ export function injectGetVersions<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetVersionsAccept;
       }),
 ): CreateQueryResult<TData, TError> {
@@ -2112,7 +2246,7 @@ export const prefetchGetVersionsQuery = async <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getVersions>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetVersionsAccept;
   },
 ): Promise<QueryClient> => {
@@ -2172,12 +2306,26 @@ export const getGetVersionsQueryData = (
 
 export const getVendor = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null; accept?: GetVendorAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: GetVendorAccept;
+  },
 ): Promise<ItemOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/vendor`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'application/vnd.item+json';
   const request$ = http
-    .get<ItemOutput>(url, { headers: { Accept: $accept } })
+    .get<ItemOutput>(url, {
+      ...$httpOptions,
+      headers: (options?.headers instanceof HttpHeaders
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+      ).set('Accept', $accept),
+    })
     .pipe(map((data) => deserializeGetVendorResponse(data as unknown as Item)))
     .pipe(map((data) => Item.parse(data)));
   if (options?.signal) {
@@ -2219,11 +2367,11 @@ export const getGetVendorQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getVendor>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetVendorAccept;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept = options?.accept;
 
@@ -2231,7 +2379,7 @@ export const getGetVendorQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getVendor>>> = ({
     signal,
-  }) => getVendor(http, { signal, ...fetchOptions, accept: $accept });
+  }) => getVendor(http, { ...httpOptions, signal, accept: $accept });
 
   return {
     queryKey,
@@ -2259,7 +2407,7 @@ export function injectGetVendor<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetVendorAccept;
       }
     | (() => {
@@ -2270,7 +2418,7 @@ export function injectGetVendor<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetVendorAccept;
       }),
 ): CreateQueryResult<TData, TError> {
@@ -2295,7 +2443,7 @@ export const prefetchGetVendorQuery = async <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getVendor>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetVendorAccept;
   },
 ): Promise<QueryClient> => {
@@ -2352,13 +2500,25 @@ export const getGetVendorQueryData = (
 
 export const getNotes = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null; accept?: GetNotesAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: GetNotesAccept;
+  },
 ): Promise<string | Blob> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/notes`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'text/plain';
   const $responseType = $accept === 'image/png' ? 'blob' : 'text';
   const request$ = http.request('GET', url, {
-    headers: { Accept: $accept },
+    ...$httpOptions,
+    headers: (options?.headers instanceof HttpHeaders
+      ? options.headers
+      : new HttpHeaders(options?.headers)
+    ).set('Accept', $accept),
     responseType: $responseType,
   });
   if (options?.signal) {
@@ -2387,11 +2547,11 @@ export const getGetNotesQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getNotes>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetNotesAccept;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept = options?.accept;
 
@@ -2399,7 +2559,7 @@ export const getGetNotesQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getNotes>>> = ({
     signal,
-  }) => getNotes(http, { signal, ...fetchOptions, accept: $accept });
+  }) => getNotes(http, { ...httpOptions, signal, accept: $accept });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getNotes>>,
@@ -2426,7 +2586,7 @@ export function injectGetNotes<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetNotesAccept;
       }
     | (() => {
@@ -2437,7 +2597,7 @@ export function injectGetNotes<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: GetNotesAccept;
       }),
 ): CreateQueryResult<TData, TError> {
@@ -2462,7 +2622,7 @@ export const prefetchGetNotesQuery = async <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getNotes>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: GetNotesAccept;
   },
 ): Promise<QueryClient> => {
@@ -2519,11 +2679,16 @@ export const getGetNotesQueryData = (
 
 export const listItems = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemOutput[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<ItemOutput[]>(url)
+    .get<ItemOutput[]>(url, $httpOptions)
     .pipe(
       map((data) => deserializeListItemsResponse(data as unknown as Item[])),
     )
@@ -2563,16 +2728,16 @@ export const getListItemsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listItems>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListItemsQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, { signal, ...fetchOptions });
+  }) => listItems(http, { ...httpOptions, signal });
 
   return {
     queryKey,
@@ -2600,7 +2765,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -2610,7 +2775,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -2634,7 +2799,7 @@ export const prefetchListItemsQuery = async <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listItems>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): Promise<QueryClient> => {
   const queryOptions = getListItemsQueryOptions(http, options);

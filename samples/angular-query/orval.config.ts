@@ -10,6 +10,26 @@ const paramsSerializer = {
   name: 'paramsSerializer',
 };
 
+const withOptions = {
+  path: 'src/api/mutator/with-options.ts',
+  name: 'withOptions',
+};
+const otherAccept = {
+  requestOptions: { headers: { Accept: 'text/csv' } },
+  lockedRequestOptions: { headers: { Accept: 'text/html' } },
+};
+// The service and the hooks get the same static options, see
+// `src/app/request-options.spec.ts`.
+const requestOptions = {
+  withCredentials: true,
+  timeout: 5000,
+  headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+  params: { format: 'full' },
+};
+const requestOptionsTags = {
+  reports: { requestOptions: { timeout: 60_000 } },
+};
+
 export default defineConfig({
   petstoreNoTransformer: {
     output: {
@@ -282,6 +302,96 @@ export default defineConfig({
     },
     input: {
       target: '../../tests/specifications/angular-query-accept.yaml',
+    },
+  },
+  requestOptions: {
+    output: {
+      target: 'src/api/endpoints-request-options/items.ts',
+      schemas: 'src/api/model-request-options',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        requestOptions,
+        tags: requestOptionsTags,
+        operations: {
+          getHealth: { requestOptions: false },
+          getLocked: {
+            lockedRequestOptions: {
+              withCredentials: false,
+              headers: { 'X-Tenant': 'locked' },
+            },
+          },
+          getLockedReport: {
+            lockedRequestOptions: { headers: { accept: 'text/plain' } },
+          },
+          getStaticReport: {
+            requestOptions: { headers: { ACCEPT: 'text/plain' } },
+          },
+          getOtherReport: otherAccept,
+          getOnlyJsonReport: otherAccept,
+          getTextReport: {
+            requestOptions: { headers: { Accept: 'text/static' } },
+          },
+          getLockedTextReport: otherAccept,
+          listSerialized: { paramsSerializer },
+          listFiltered: {
+            paramsFilter: {
+              path: 'src/api/mutator/throwing-filter.ts',
+              name: 'throwingFilter',
+            },
+          },
+          getWithHttpHeaders: {
+            mutator: {
+              path: 'src/api/mutator/with-http-headers.ts',
+              name: 'withHttpHeaders',
+            },
+            lockedRequestOptions: { headers: { 'X-Tenant': 'locked' } },
+          },
+          getWithTwoArguments: {
+            mutator: {
+              path: 'src/api/mutator/custom-client-with-error.ts',
+              name: 'responseType',
+            },
+          },
+          getWithThreeArguments: { mutator: withOptions },
+          postWithThreeArguments: {
+            mutator: withOptions,
+            lockedRequestOptions: {
+              withCredentials: false,
+              headers: { 'X-Tenant': 'locked' },
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: './request-options.yaml',
+    },
+  },
+  // The reference for `requestOptions` above.
+  requestOptionsService: {
+    output: {
+      target: 'src/api/endpoints-request-options-service/items.ts',
+      schemas: 'src/api/model-request-options-service',
+      client: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        requestOptions,
+        tags: requestOptionsTags,
+        operations: {
+          getHealth: { requestOptions: false },
+          listSerialized: { paramsSerializer },
+        },
+      },
+    },
+    input: {
+      target: './request-options.yaml',
+      filters: { tags: ['items', 'reports', 'health', 'locked'] },
     },
   },
 });

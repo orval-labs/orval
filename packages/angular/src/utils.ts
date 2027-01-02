@@ -353,8 +353,8 @@ export const hasGatedObjectQueryParamStrategies = (
  * Spreading an `HttpParams` copies its internal fields, not its values, so
  * `options.params` goes through this before it is merged into the query params.
  */
-const getParamsToObjectTemplate = (
-  name: string,
+export const getParamsToObjectTemplate = (
+  name = 'paramsToObject',
 ) => `function ${name}(params: object | undefined): object {
   if (params === undefined) {
     return {};
@@ -374,6 +374,32 @@ const supportsCommonOptions = (
   packageJson: NormalizedOutputOptions['packageJson'],
 ): boolean =>
   hasPackageVersionAtLeast(packageJson, '@angular/core', '22.0.0') ?? false;
+
+/**
+ * The `HttpClientOptions` declaration for the installed Angular version.
+ *
+ * Before version 22, `HttpClient` has no `reportUploadProgress` and
+ * `reportDownloadProgress`, and its `params` take readonly arrays. The type of
+ * the services differs: they have accepted both options, and they call the
+ * overload of `delete` with `observe: 'events'`, which takes no readonly array.
+ * `isExact` gives the options of `HttpClient` itself.
+ */
+export const getHttpClientOptionsTemplate = (
+  packageJson: NormalizedOutputOptions['packageJson'],
+  context?: GlobalTypeContext,
+  { isExact = false }: { isExact?: boolean } = {},
+): string => {
+  if (supportsCommonOptions(packageJson)) {
+    return HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE;
+  }
+  const template = isExact
+    ? HTTP_CLIENT_OPTIONS_TEMPLATE.replace(
+        'Array<',
+        'ReadonlyArray<',
+      ).replaceAll(/^ *readonly report(Upload|Download)Progress.*\n/gm, '')
+    : HTTP_CLIENT_OPTIONS_TEMPLATE;
+  return context ? qualifyTemplate(template, context) : template;
+};
 
 /**
  * Builds the opening of an @Injectable Angular service class.
@@ -462,7 +488,7 @@ export const buildServiceClassOpen = ({
   return `
 ${
   isRequestOptions && !isGlobalMutator
-    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : qualify(HTTP_CLIENT_OPTIONS_TEMPLATE)}
+    ? `${getHttpClientOptionsTemplate(packageJson, context)}
 
 ${observeOptionsTemplate ?? (hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE)}
 

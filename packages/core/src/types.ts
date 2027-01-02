@@ -3142,6 +3142,13 @@ export interface GeneratorMutatorParsingInfo {
    * annotation that could allow more.
    */
   rejectsSecondArg?: true;
+  /** A missing or `undefined` third argument is a type error. */
+  requiresThirdArg?: true;
+  /**
+   * The name of the type of `headers` in the third parameter, when it is one
+   * named type and the file of the mutator declares that parameter's type.
+   */
+  thirdArgHeadersType?: string;
 }
 export interface GeneratorMutator {
   name: string;
@@ -3154,6 +3161,10 @@ export interface GeneratorMutator {
   hasThirdArg: boolean;
   /** See {@link GeneratorMutatorParsingInfo.rejectsSecondArg}. */
   rejectsSecondArg?: true;
+  /** See {@link GeneratorMutatorParsingInfo.requiresThirdArg}. */
+  requiresThirdArg?: true;
+  /** See {@link GeneratorMutatorParsingInfo.thirdArgHeadersType}. */
+  thirdArgHeadersType?: string;
   /** Export that `name` renames in the file that imports it. */
   exportName?: string;
   isHook: boolean;

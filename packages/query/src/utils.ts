@@ -8,6 +8,7 @@ import {
   jsStringLiteralEscape,
   type GeneratorMutator,
   type GetterProp,
+  type GetterProps,
   GetterPropType,
   type InfiniteQueryParamLocation,
   type Mutator,
@@ -262,3 +263,47 @@ export const getMutationOnSuccessBody = (
     ${invalidateCalls}
       ${callerOnSuccess},
     ]);`;
+
+/**
+ * The statement at the top of a mutation options factory. It splits `options`
+ * and adds the default mutation key. `requestOptions` are the further
+ * bindings, and `withoutOptions` the members they read when `options` is
+ * missing.
+ */
+export const renderMutationOptionsStatement = (
+  mutationKeyFnName: string,
+  requestOptions = '',
+  withoutOptions = '',
+  hasRequiredOptions = false,
+) => `const mutationKey = ${mutationKeyFnName}();
+const {mutation: mutationOptions${requestOptions}} = ${hasRequiredOptions ? '' : 'options ?\n      '}options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}${hasRequiredOptions ? '' : `\n      : {mutation: { mutationKey, }${withoutOptions}}`};`;
+
+/**
+ * Rewrites `name?: T` to `name: undefined | T` so a required parameter can follow
+ * it (TS1016).
+ *
+ * Keep `undefined` first. `wrapPropsBodyWithMutatorBodyType` matches an optional
+ * `undefined\s*\|\s*` prefix when it swaps in a mutator body type, and misses the
+ * `T | undefined` form that `allowUndefinedParam` emits.
+ */
+export const widenOptionalPropsToUndefined = (
+  props: GetterProps,
+  field: 'definition' | 'implementation',
+): GetterProps =>
+  props.map((prop) => {
+    const regex = new RegExp(
+      String.raw`^${escapeRegExpMetaChars(prop.name)}\s*\?:`,
+    );
+
+    if (!regex.test(prop[field])) {
+      return prop;
+    }
+
+    const widened = prop[field].replace(regex, `${prop.name}: undefined | `);
+
+    return field === 'definition'
+      ? { ...prop, definition: widened }
+      : { ...prop, implementation: widened };
+  });

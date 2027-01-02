@@ -120,6 +120,38 @@ const accept = (
   },
 });
 
+// #4920: static, per-call and locked request options.
+const requestOptions = (name: string, override: OverrideOutput = {}) => ({
+  output: {
+    target: `../generated/angular-query/${name}/endpoints.ts`,
+    schemas: `../generated/angular-query/${name}/model`,
+    client: 'angular-query' as const,
+    httpClient: 'angular' as const,
+    headers: true,
+    override: {
+      requestOptions: {
+        withCredentials: false,
+        timeout: 5000,
+        headers: { 'X-App': 'orval' },
+      },
+      lockedRequestOptions: {
+        withCredentials: true,
+        headers: { 'X-Tenant': 'locked' },
+      },
+      operations: {
+        getPublicReport: { requestOptions: false },
+      },
+      query: { usePrefetch: true },
+      ...override,
+    },
+    clean: true,
+    formatter: 'prettier' as const,
+  },
+  input: {
+    target: '../specifications/angular-multi-content-request-options.yaml',
+  },
+});
+
 export default defineConfig({
   logLevel: 'error',
   basic: {
@@ -392,4 +424,11 @@ export default defineConfig({
     },
     { headers: false },
   ),
+  requestOptions: requestOptions('request-options'),
+  requestOptionsMutator: requestOptions('request-options-mutator', {
+    mutator: {
+      path: '../mutators/custom-client-angular-query-options.ts',
+      name: 'customClientWithOptions',
+    },
+  }),
 });

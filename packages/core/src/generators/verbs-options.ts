@@ -218,6 +218,8 @@ async function buildVerbOption({
     resolveRepresentations:
       !getStandardSchemaLibrary(output) &&
       (output.client === 'angular' ||
+        (output.client === 'angular-query' &&
+          !!override.lockedRequestOptions?.headers) ||
         (!!override.useDatesTransform && output.client !== 'mcp')),
   });
 

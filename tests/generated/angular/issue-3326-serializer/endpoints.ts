@@ -72,16 +72,14 @@ export class Issue3326AngularObjectQueryParameterSupportService {
     params?: SearchParams,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const filteredParams = params
-      ? customParamsSerializer(
-          Object.fromEntries(
-            Object.entries({
-              ...params,
-              ...paramsToObject(options?.params),
-            }).filter(([, value]) => value != null),
-          ) as any,
-        )
-      : undefined;
+    const filteredParams = customParamsSerializer(
+      Object.fromEntries(
+        Object.entries({
+          ...params,
+          ...paramsToObject(options?.params),
+        }).filter(([, value]) => value != null),
+      ) as any,
+    );
 
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/api/search`, {

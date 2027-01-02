@@ -1179,12 +1179,8 @@ export const generateHttpClientImplementation = (
       queryObjectSerialization: override.angular.queryObjectSerialization,
       useBigInt: override.useBigInt,
     });
-    // Multi-content methods explicitly ignore static params when the
-    // operation declares query parameters (#5057).
     const staticParams =
-      !hasMultipleContentTypes &&
-      isObject(requestOptions) &&
-      isObject(requestOptions.params)
+      isObject(requestOptions) && isObject(requestOptions.params)
         ? `...${stringify(requestOptions.params)}, `
         : '';
     const filterExpr = buildAngularParamsFilterExpression({
@@ -1204,7 +1200,7 @@ export const generateHttpClientImplementation = (
       filterParamsName: fileHelperNames.filterParams,
     });
     paramsDeclaration = paramsSerializer
-      ? `const ${angularParamsRef} = params ? ${paramsSerializer.localAlias ?? paramsSerializer.name}(${filterExpr} as any) : undefined;
+      ? `const ${angularParamsRef} = ${isRequestOptions ? '' : 'params ? '}${paramsSerializer.localAlias ?? paramsSerializer.name}(${filterExpr} as any)${isRequestOptions ? '' : ' : undefined'};
 
     `
       : `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const ${angularParamsRef} = ${filterExpr};\n\n    `;

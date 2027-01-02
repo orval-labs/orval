@@ -11,6 +11,7 @@ import {
   isBinaryResponseType,
   isSameMediaType,
   isBodylessResponse,
+  isObject,
   isTextContentType,
   jsStringLiteralEscape,
   OutputHttpClient,
@@ -30,6 +31,8 @@ interface MediaTypes {
    * can ask for. A media type is spelled as in the spec.
    */
   responseTypes: ReadonlyMap<string, HttpResponseType>;
+  /** `override.lockedRequestOptions` leaves the caller no other media type. */
+  isLocked?: true;
 }
 
 /** How an operation with several success media types picks one of them. */
@@ -101,12 +104,21 @@ const getSuccessRepresentations = (
   return hasOnlyRawBodies ? bodies : getRepresentations(success);
 };
 
+/** The `Accept` header in `override.requestOptions` or `lockedRequestOptions`. */
+const getConfiguredAccept = (options: unknown): string | undefined => {
+  const headers = isObject(options) ? options.headers : undefined;
+  const value = Object.entries(isObject(headers) ? headers : {}).find(
+    ([name]) => name.toLowerCase() === 'accept',
+  )?.[1] as string | string[] | undefined;
+  return Array.isArray(value) ? value.join(', ') : value;
+};
+
 /**
  * `undefined` when the operation declares one success media type, or when a
  * custom mutator or another `httpClient` sends the request.
  */
 const getMediaTypes = (
-  { mutator, response }: GeneratorVerbOptions,
+  { mutator, response, override }: GeneratorVerbOptions,
   context: ContextSpec,
 ): MediaTypes | undefined => {
   if (mutator || context.output.httpClient !== OutputHttpClient.ANGULAR) {
@@ -158,10 +170,44 @@ const getMediaTypes = (
   }
 
   const contentTypes = [...responseTypes.keys()];
+  const locked = getConfiguredAccept(override.lockedRequestOptions);
+  const lockedType = locked && responseTypes.get(locked);
+  if (lockedType && contentTypes.length > 1) {
+    return {
+      defaultContentType: locked,
+      responseTypes: new Map([[locked, lockedType]]),
+      isLocked: true,
+    };
+  }
+  const preferred = getConfiguredAccept(override.requestOptions);
   return {
-    defaultContentType: contentTypes.find(isJsonContentType) ?? contentTypes[0],
+    defaultContentType:
+      contentTypes.find((contentType) => contentType === preferred) ??
+      contentTypes.find(isJsonContentType) ??
+      contentTypes[0],
     responseTypes,
   };
+};
+
+/**
+ * The `Accept` headers of the configuration that an operation cannot ask for,
+ * since it could not read the response. The request replaces them.
+ */
+export const getIgnoredAccepts = (
+  verbOptions: GeneratorVerbOptions,
+  context: ContextSpec,
+): { option: string; value: string }[] => {
+  const mediaTypes = getMediaTypes(verbOptions, context);
+  if (!mediaTypes || mediaTypes.isLocked) return [];
+  const { requestOptions, lockedRequestOptions } = verbOptions.override;
+  return Object.entries({ requestOptions, lockedRequestOptions }).flatMap(
+    ([option, options]) => {
+      const value = getConfiguredAccept(options);
+      return value === undefined || mediaTypes.responseTypes.has(value)
+        ? []
+        : [{ option, value }];
+    },
+  );
 };
 
 /**
@@ -196,8 +242,10 @@ export const getJsonResponses = (
   context: ContextSpec,
 ): JsonResponse[] | undefined => {
   const { response } = verbOptions;
-  const { success } = response.types;
   const mediaTypes = getMediaTypes(verbOptions, context);
+  const success = mediaTypes?.isLocked
+    ? response.types.success.flatMap((type) => type.representations ?? [type])
+    : response.types.success;
   if (!mediaTypes) return;
   const hasJson = [...mediaTypes.responseTypes.values()].includes('json');
   if (
@@ -313,8 +361,13 @@ export const getOnlyAccept = (
 ) => {
   const mediaTypes = getMediaTypes(verbOptions, context);
   if (mediaTypes?.responseTypes.size !== 1) return;
-  const [[contentType, responseType]] = mediaTypes.responseTypes;
-  return { value: quote(contentType), responseType };
+  const { responseTypes, isLocked } = mediaTypes;
+  const [[contentType, responseType]] = responseTypes;
+  return {
+    value: quote(contentType),
+    responseType,
+    lockedTypes: isLocked && responseTypes,
+  };
 };
 
 /**

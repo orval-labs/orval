@@ -490,6 +490,47 @@ describe('getMutatorInfo', () => {
       },
     );
 
+    const headers = 'interface Options { headers?: HttpHeaders }';
+    it.each<[string, string, object]>([
+      ['(a: string, b: B, c?: C) => a', '', {}],
+      ['(a: string, b?: B, c?: C) => a', '', {}],
+      ['(a: string, b = 1, c: C = {}) => a', '', {}],
+      ['(a: string, b: B, c: C) => a', '', { requiresThirdArg: true }],
+      ['(a: string, b: B, { d }: C) => a', '', { requiresThirdArg: true }],
+      ['(a: string, b: B, c: C | undefined) => a', '', {}],
+      ['(a: string, b: B, c: any) => a', '', {}],
+      ['(a: string, b: B, c) => a', '', {}],
+      [
+        '(a: string, b: B, c?: { headers?: HttpHeaders | undefined }) => a',
+        '',
+        { thirdArgHeadersType: 'HttpHeaders' },
+      ],
+      [
+        '(a: string, b: B, c?: Options) => a',
+        headers,
+        { thirdArgHeadersType: 'HttpHeaders' },
+      ],
+      [
+        '(a: string, b: B, c?: Options) => a',
+        'export type Options = { headers?: HttpHeaders | Record<string, string> };',
+        {},
+      ],
+      // Callers do not see the parameters of the arrow function.
+      ['((a, b: B, c: Options) => a) as F', headers, {}],
+    ])(
+      'reads what the parameters of %s require',
+      async (mutator, declarations, expected) => {
+        const file = writeFixture(
+          'parameters.ts',
+          `${declarations}\nexport const f = ${mutator};`,
+        );
+
+        expect(
+          await getMutatorInfo(file, { root: dir, namedExport: 'f' }),
+        ).toEqual({ numberOfParams: 3, ...expected });
+      },
+    );
+
     it('does not claim that a JavaScript mutator rejects a second argument', async () => {
       const file = writeFixture('mutator.js', 'export const f = (a) => a;');
 
@@ -563,7 +604,7 @@ describe('getMutatorInfo', () => {
       ).toEqual({ numberOfParams: 1, isArityUnknown: true });
       expect(
         await getMutatorInfo(varRedecl, { root: dir, namedExport: 'f' }),
-      ).toEqual({ numberOfParams: 3 });
+      ).toEqual({ numberOfParams: 3, requiresThirdArg: true });
       expect(await getMutatorInfo(cjsNumeric, { root: dir })).toBeUndefined();
       await expect(
         getMutatorInfo(invalidExport, { root: dir, namedExport: 'f' }),

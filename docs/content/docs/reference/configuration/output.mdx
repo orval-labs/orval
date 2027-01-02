@@ -6077,7 +6077,7 @@ Configure or remove request options. Set to `false` to remove entirely.
 
 With the `angular` client, the object form also sets defaults for generated `httpResource` functions. They only use the keys that Angular's `HttpResourceRequest` has, see [Request headers and HttpContext](/docs/guides/angular#request-headers-and-httpcontext).
 
-When you use a [`mutator`](#mutator), the object form sets default values for the mutator's options argument. That's the second argument for most clients, such as `axios`, and the third argument for the `angular` client, whose second argument is the `HttpClient`. Callers can still pass their own options, which override these defaults:
+When you use a [`mutator`](#mutator), the object form sets default values for the mutator's options argument. That's the second argument for most clients, such as `axios`, and the third argument for the `angular` and `angular-query` clients, whose second argument is the `HttpClient`. Callers can still pass their own options, which override these defaults:
 
 ```ts
 // generated
@@ -6103,13 +6103,13 @@ export const customInstance = <T>(
   }).then(({ data }) => data);
 ```
 
-Generated functions type their `options` parameter as `SecondParameter<typeof customInstance>`, or `ThirdParameter<typeof customInstance>` for the `angular` client. The value you set in `requestOptions` must match that type.
+Generated functions type their `options` parameter as `SecondParameter<typeof customInstance>`, or `ThirdParameter<typeof customInstance>` for the `angular` and `angular-query` clients. The value you set in `requestOptions` must match that type.
 
 ### lockedRequestOptions
 
 **Type:** `Object`
 
-Request options that callers of the generated functions cannot override, such as `credentials` or a tenant header. Orval writes them after the caller's `options` and removes their keys from the `options` type, including the `request`, `axios` and `fetch` options of query hooks. It also works per operation or tag, where the more specific level wins for the same key.
+Request options that callers of the generated functions cannot override, such as `credentials` or a tenant header. Orval writes them after the caller's `options` and removes their keys from the `options` type, including the `request`, `axios`, `fetch` and `http` options of query hooks. It also works per operation or tag, where the more specific level wins for the same key.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -6131,9 +6131,10 @@ export default defineConfig({
 ```
 
 - `headers` are merged with the generated, static and caller headers instead of replacing them. A locked header wins on a name clash, and the `headers` key stays in the `options` type.
-- A locked key also set in `requestOptions` uses the locked value. Keys the generated code writes itself (`url`, `method`, `data`, `params`, `paramsSerializer`, `responseType` and `signal` for the built-in axios call, `method`, `body` and `schema` for fetch) are skipped.
-- With a `mutator`, the locked options go into its second argument, which it must declare and whose options type should have no required fields. Keep that options type a plain object type: `Omit` cannot narrow a union or an index signature, although the locked value still wins at runtime.
-- It works with `fetch`, `axios`, `axios-functions`, `react-query`, `vue-query`, `svelte-query`, `solid-query` and `pinia-colada`. For `angular`, `angular-query`, `swr`, `solid-start`, `zod`, `effect`, `valibot`, `hono`, `mcp`, the shared fetch runtime (`override.fetch.runtimeImplementationStyle: 'shared'`) and operations with `requestOptions: false`, Orval logs a warning and ignores it.
+- A locked key also set in `requestOptions` uses the locked value. Keys the generated code writes itself (`url`, `method`, `data`, `params`, `paramsSerializer`, `responseType` and `signal` for the built-in axios call, `method`, `body` and `schema` for fetch, `url`, `method`, `body`, `params`, `observe`, `responseType`, `signal` and `context` for `angular-query`) are skipped.
+- With a `mutator`, the locked options go into its second argument, or its third for `angular-query`, which it must declare and whose options type should have no required fields. Keep that options type a plain object type: `Omit` cannot narrow a union or an index signature, although the locked value still wins at runtime.
+- With `angular-query`, a locked or static `Accept` header can pick one of several response media types, see [`Accept` in the request options](/docs/guides/angular-query#accept-in-the-request-options).
+- It works with `fetch`, `axios`, `axios-functions`, `react-query`, `vue-query`, `svelte-query`, `solid-query`, `pinia-colada` and `angular-query` with `httpClient: 'angular'`. For `angular`, `swr`, `solid-start`, `zod`, `effect`, `valibot`, `hono`, `mcp`, the shared fetch runtime (`override.fetch.runtimeImplementationStyle: 'shared'`) and operations with `requestOptions: false`, Orval logs a warning and ignores it.
 
 ### jsDoc.filter
 

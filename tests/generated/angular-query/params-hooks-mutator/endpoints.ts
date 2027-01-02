@@ -22,10 +22,14 @@ import { flattenParamsFilter } from '../../../mutators/params-filter';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 export const search = (
-  params?: SearchParams,
-  options?: SecondParameter<typeof customClient>,
+  params: undefined | SearchParams,
+  http: SecondParameter<typeof customClient>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return customClient<SearchResult>(
     {
       url: `/api/search`,
@@ -33,7 +37,7 @@ export const search = (
       params: flattenParamsFilter(params ?? {}),
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -51,7 +55,6 @@ export const getSearchQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof search>>, TError, TData>
     >;
-    request?: SecondParameter<typeof customClient>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -82,13 +85,11 @@ export function injectSearch<
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof search>>, TError, TData>
         >;
-        request?: SecondParameter<typeof customClient>;
       }
     | (() => {
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof search>>, TError, TData>
         >;
-        request?: SecondParameter<typeof customClient>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

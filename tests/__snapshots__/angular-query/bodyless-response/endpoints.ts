@@ -4,7 +4,8 @@
  * Responses without content
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -19,12 +20,22 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 
 import { takeUntil } from 'rxjs/operators';
 
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
 export const readText = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<string | void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/text`;
-  const request$ = http.get(url, { responseType: 'text' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'text' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -46,16 +57,16 @@ export const getReadTextQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof readText>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getReadTextQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof readText>>> = ({
     signal,
-  }) => readText(http, { signal, ...fetchOptions });
+  }) => readText(http, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof readText>>,
@@ -82,7 +93,7 @@ export function injectReadText<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -92,7 +103,7 @@ export function injectReadText<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -108,10 +119,15 @@ export function injectReadText<
 
 export const readImage = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Blob | void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/image`;
-  const request$ = http.get(url, { responseType: 'blob' });
+  const { signal: _signal, ...$httpOptions } = options ?? {};
+  const request$ = http.get(url, { ...$httpOptions, responseType: 'blob' });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -133,16 +149,16 @@ export const getReadImageQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof readImage>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getReadImageQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof readImage>>> = ({
     signal,
-  }) => readImage(http, { signal, ...fetchOptions });
+  }) => readImage(http, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof readImage>>,
@@ -169,7 +185,7 @@ export function injectReadImage<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -179,7 +195,7 @@ export function injectReadImage<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -195,12 +211,24 @@ export function injectReadImage<
 
 export const readTexts = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null; accept?: ReadTextsAccept },
+  options?: HttpClientOptions & {
+    signal?: AbortSignal | null;
+    accept?: ReadTextsAccept;
+  },
 ): Promise<string | void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/texts`;
+  const { signal: _signal, accept: _accept, ...$httpOptions } = options ?? {};
   const $accept = options?.accept ?? 'text/plain';
   const request$ = http.get(url, {
-    headers: { Accept: $accept },
+    ...$httpOptions,
+    headers: (options?.headers instanceof HttpHeaders
+      ? options.headers
+      : new HttpHeaders(options?.headers)
+    ).set('Accept', $accept),
     responseType: 'text',
   });
   if (options?.signal) {
@@ -229,11 +257,11 @@ export const getReadTextsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof readTexts>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
     accept?: ReadTextsAccept;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const $accept = options?.accept;
 
@@ -241,7 +269,7 @@ export const getReadTextsQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof readTexts>>> = ({
     signal,
-  }) => readTexts(http, { signal, ...fetchOptions, accept: $accept });
+  }) => readTexts(http, { ...httpOptions, signal, accept: $accept });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof readTexts>>,
@@ -268,7 +296,7 @@ export function injectReadTexts<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ReadTextsAccept;
       }
     | (() => {
@@ -279,7 +307,7 @@ export function injectReadTexts<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
         accept?: ReadTextsAccept;
       }),
 ): CreateQueryResult<TData, TError> {

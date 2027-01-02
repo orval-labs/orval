@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -105,13 +106,23 @@ function orvalParseStandardSchema<O>(
   return result.data;
 }
 
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
 export const listItems = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemOutput[]> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<ItemOutput[]>(url)
+    .get<ItemOutput[]>(url, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(zod.array(Item), data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -134,16 +145,16 @@ export const getListItemsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listItems>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListItemsQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listItems>>> = ({
     signal,
-  }) => listItems(http, { signal, ...fetchOptions });
+  }) => listItems(http, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listItems>>,
@@ -170,7 +181,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -180,7 +191,7 @@ export function injectListItems<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -197,11 +208,16 @@ export function injectListItems<
 export const createItem = (
   http: HttpClient,
   newItem: NewItem,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/items`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .post<ItemOutput>(url, newItem)
+    .post<ItemOutput>(url, newItem, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(Item, data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -225,7 +241,7 @@ export const getCreateItemMutationOptions = <
       CreateItemMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createItem>>,
@@ -234,13 +250,13 @@ export const getCreateItemMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateItemMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createItem>>,
@@ -248,7 +264,7 @@ export const getCreateItemMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createItem(http, data, fetchOptions);
+    return createItem(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -270,7 +286,7 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
           CreateItemMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -279,7 +295,7 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
           CreateItemMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createItem>>,
@@ -298,11 +314,16 @@ export const injectCreateItem = <TError = unknown, TContext = unknown>(
 
 export const getItem = (
   http: HttpClient,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ItemOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/item`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<ItemOutput>(url)
+    .get<ItemOutput>(url, $httpOptions)
     .pipe(map((data) => orvalParseStandardSchema(Item, data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -325,16 +346,16 @@ export const getGetItemQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getItem>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetItemQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getItem>>> = ({
     signal,
-  }) => getItem(http, { signal, ...fetchOptions });
+  }) => getItem(http, { ...httpOptions, signal });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getItem>>,
@@ -357,13 +378,13 @@ export function injectGetItem<
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof getItem>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
           CreateQueryOptions<Awaited<ReturnType<typeof getItem>>, TError, TData>
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

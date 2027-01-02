@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -26,6 +27,24 @@ import { Event, Reminder } from './model';
 import type { EventOutput, ListEventsParams, ReminderOutput } from './model';
 
 import * as zod from 'zod';
+
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
+
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
 
 type AngularHttpParamValue =
   | string
@@ -150,14 +169,22 @@ const $dateAwareStructuralSharing = (prev: unknown, next: unknown): unknown => {
 export const listEvents = (
   http: HttpClient,
   params?: ListEventsParams,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<EventOutput[]> => {
-  const httpParams = params
-    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
-    : undefined;
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
+  const httpParams = new HttpParams({
+    fromObject: filterParams(
+      { ...params, ...paramsToObject(options?.params) },
+      new Set<string>([]),
+    ),
+  });
   const url = `/events`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<EventOutput[]>(url, { params: httpParams })
+    .get<EventOutput[]>(url, { ...$httpOptions, params: httpParams })
     .pipe(
       map((data) => deserializeListEventsResponse(data as unknown as Event[])),
     )
@@ -196,16 +223,16 @@ export const getListEventsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListEventsQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listEvents>>> = ({
     signal,
-  }) => listEvents(http, params, { signal, ...fetchOptions });
+  }) => listEvents(http, params, { ...httpOptions, signal });
 
   return {
     queryKey,
@@ -238,7 +265,7 @@ export function injectListEvents<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -248,7 +275,7 @@ export function injectListEvents<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -267,11 +294,16 @@ export function injectListEvents<
 export const createEvent = (
   http: HttpClient,
   event: Event,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<EventOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/events`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .post<EventOutput>(url, serializeCreateEventRequest(event))
+    .post<EventOutput>(url, serializeCreateEventRequest(event), $httpOptions)
     .pipe(
       map((data) => deserializeCreateEventResponse(data as unknown as Event)),
     )
@@ -318,7 +350,7 @@ export const getCreateEventMutationOptions = <
       CreateEventMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createEvent>>,
@@ -327,13 +359,13 @@ export const getCreateEventMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateEventMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createEvent>>,
@@ -341,7 +373,7 @@ export const getCreateEventMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createEvent(http, data, fetchOptions);
+    return createEvent(http, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -363,7 +395,7 @@ export const injectCreateEvent = <TError = unknown, TContext = unknown>(
           CreateEventMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -372,7 +404,7 @@ export const injectCreateEvent = <TError = unknown, TContext = unknown>(
           CreateEventMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createEvent>>,
@@ -395,11 +427,16 @@ export const injectCreateEvent = <TError = unknown, TContext = unknown>(
 export const getReminder = (
   http: HttpClient,
   reminderId: string,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<ReminderOutput> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/reminders/${reminderId}`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http
-    .get<ReminderOutput>(url)
+    .get<ReminderOutput>(url, $httpOptions)
     .pipe(
       map((data) =>
         deserializeGetReminderResponse(data as unknown as Reminder),
@@ -441,16 +478,16 @@ export const getGetReminderQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getReminder>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, http: httpOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetReminderQueryKey(reminderId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getReminder>>> = ({
     signal,
-  }) => getReminder(http, reminderId, { signal, ...fetchOptions });
+  }) => getReminder(http, reminderId, { ...httpOptions, signal });
 
   return {
     queryKey,
@@ -484,7 +521,7 @@ export function injectGetReminder<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         query?: Partial<
@@ -494,7 +531,7 @@ export function injectGetReminder<
             TData
           >
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -515,12 +552,18 @@ export const updateReminder = (
   http: HttpClient,
   reminderId: string,
   reminder: Reminder,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<void> => {
+  if (options?.signal?.aborted) {
+    return Promise.reject(options.signal.reason);
+  }
+
   const url = `/reminders/${reminderId}`;
+  const { signal: _signal, ...$httpOptions } = options ?? {};
   const request$ = http.put<void>(
     url,
     serializeUpdateReminderRequest(reminder),
+    $httpOptions,
   );
   if (options?.signal) {
     return lastValueFrom(
@@ -559,7 +602,7 @@ export const getUpdateReminderMutationOptions = <
       UpdateReminderMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof updateReminder>>,
@@ -568,13 +611,13 @@ export const getUpdateReminderMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateReminderMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, http: httpOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, http: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateReminder>>,
@@ -582,7 +625,7 @@ export const getUpdateReminderMutationOptions = <
   > = (props) => {
     const { reminderId, data } = props ?? {};
 
-    return updateReminder(http, reminderId, data, fetchOptions);
+    return updateReminder(http, reminderId, data, httpOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -607,7 +650,7 @@ export const injectUpdateReminder = <TError = unknown, TContext = unknown>(
           UpdateReminderMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -616,7 +659,7 @@ export const injectUpdateReminder = <TError = unknown, TContext = unknown>(
           UpdateReminderMutationVariables,
           TContext
         >;
-        fetch?: RequestInit;
+        http?: HttpClientOptions;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof updateReminder>>,

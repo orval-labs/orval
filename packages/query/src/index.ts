@@ -2,6 +2,8 @@ import {
   type ClientBuilder,
   type ClientDependenciesBuilder,
   type ClientHeaderBuilder,
+  type ContextSpec,
+  type GeneratorVerbOptions,
   generateVerbImports,
   getArrayResponseSchema,
   getSchemaLibrary,
@@ -29,7 +31,7 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import { getQueryHeader, getRawResponseType } from './client';
+import { getAngularSuccessType, getQueryHeader } from './client';
 import {
   getAngularQueryDependencies,
   getReactQueryDependencies,
@@ -42,7 +44,7 @@ export {
   allowsStreamedSuspense,
   isStreamedQueryOperation,
 } from './streamed-query';
-import { createFrameworkAdapter } from './frameworks';
+import { createFrameworkAdapter, getRequestOptionsAdapter } from './frameworks';
 import {
   SOLID_MAYBE_ACCESSOR,
   SOLID_RESOLVE_ACCESSOR,
@@ -119,6 +121,9 @@ export const generateQueryHeader: ClientHeaderBuilder = (params) => {
     (params.isRequestOptions && params.isMutator) ||
     code.includes('SecondParameter<');
 
+  const requestOptionsHeader =
+    getRequestOptionsAdapter(params.output.client)?.header(params, code) ?? '';
+
   const innerHeader = getQueryHeader(params);
   const innerImpl =
     typeof innerHeader === 'string' ? innerHeader : innerHeader.implementation;
@@ -134,7 +139,7 @@ ${
     ? `type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];\n\n`
     : ''
 }
-${innerImpl}
+${requestOptionsHeader}${innerImpl}
 ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
   }${
@@ -203,17 +208,15 @@ const generateQueryWithMutators = async (
       : undefined;
 
   const isZodOutput = getSchemaLibrary(options.context.output) !== undefined;
-  const responseType = verbOptions.response.definition.success;
   // A custom mutator and a text or blob body skip the generated parse, so their
   // schema imports stay type-only and need no rewrite.
   const usesAngularHttp = adapter.isAngularHttp && !verbOptions.mutator;
-  const rawResponseType = usesAngularHttp
-    ? getRawResponseType(
-        verbOptions.response,
-        adapter.getResponseAccept?.(verbOptions, options.context),
-        options.context.output.override.useBrandedTypes,
-      )
-    : undefined;
+  const { responseType, rawResponseType } = usesAngularHttp
+    ? getAngularSuccessType(verbOptions, options.context)
+    : {
+        responseType: verbOptions.response.definition.success,
+        rawResponseType: undefined,
+      };
   const validatesAngularResponse =
     usesAngularHttp &&
     !!verbOptions.override.query.runtimeValidation?.enabled &&
@@ -386,7 +389,22 @@ export const builder =
       header: generateQueryHeader,
       dependencies: dependenciesBuilder[type],
       extraFiles: generateFetchExtraFiles,
-      resolveVerbOptions: queryMutatorResolver.resolveVerbOptions,
+      resolveVerbOptions: async (
+        verbOptions: GeneratorVerbOptions[],
+        output: NormalizedOutputOptions,
+        context: ContextSpec,
+      ) => {
+        getRequestOptionsAdapter(output.client)?.resolve(
+          verbOptions,
+          output,
+          context,
+        );
+        await queryMutatorResolver.resolveVerbOptions(
+          verbOptions,
+          output,
+          context,
+        );
+      },
     };
   };
 

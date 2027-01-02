@@ -93,6 +93,40 @@ export interface MutationHookBodyContext {
   optionalQueryClientArgument: string;
 }
 
+export interface RequestOptionsContext {
+  isRequestOptions: boolean;
+  httpClient: OutputHttpClient;
+  mutator?: GeneratorMutator;
+  useRuntimeFetcher?: boolean;
+  /** The names of the operation's parameters, which share the hook's scope. */
+  propNames?: readonly string[];
+}
+
+export interface QueryHookOptionsContext extends RequestOptionsContext {
+  hasSignal: boolean;
+}
+
+export interface QueryRequestArgumentsContext extends RequestOptionsContext {
+  isExactOptionalPropertyTypes: boolean;
+  hasSignal: boolean;
+  /** Whether the API has a param named `signal`. */
+  hasSignalParam?: boolean;
+  /** The shared runtime takes the fetcher as `options.fetch`. */
+  fetcherInOptions?: boolean;
+  /** The media type for an operation that can pick one of several. */
+  acceptExpression?: string;
+}
+
+export interface MutationOptionsStatementContext extends RequestOptionsContext {
+  mutationKeyFnName: string;
+}
+
+export interface MutationRequestArgumentsContext extends RequestOptionsContext {
+  fetcherInOptions?: boolean;
+  /** Whether the hook takes an `accept` option. */
+  hasAccept: boolean;
+}
+
 /**
  * FrameworkAdapter encapsulates all framework-specific behavior for the query generator.
  * Each framework (React, Vue, Angular, Svelte, Solid) implements this interface.
@@ -188,15 +222,21 @@ export interface FrameworkAdapter {
     context: ContextSpec,
   ): GetterResponse[];
 
-  /**
-   * Whether a mutation calls the request function without request options.
-   * Default: never. Angular: with neither a signal nor an `accept` option, since
-   * its request function then takes none.
-   */
-  omitsMutationRequestOptions(
-    verbOptions: GeneratorVerbOptions,
-    hasAccept: boolean,
-  ): boolean;
+  // --- Request Options ---
+  /** Whether the `options` of a hook hold a required request option. */
+  requiresRequestOptions(context: RequestOptionsContext): boolean;
+
+  /** The statement at the top of a query options factory that splits `options`. */
+  getHookOptions(context: QueryHookOptionsContext): string;
+
+  /** The last arguments with which `queryFn` calls the request function. */
+  getQueryRequestArguments(context: QueryRequestArgumentsContext): string;
+
+  /** The statement at the top of a mutation options factory that splits `options`. */
+  getMutationOptionsStatement(context: MutationOptionsStatementContext): string;
+
+  /** The last arguments with which `mutationFn` calls the request function. */
+  getMutationRequestArguments(context: MutationRequestArgumentsContext): string;
 
   // --- Return Types ---
   getQueryReturnType(context: QueryReturnTypeContext): string;
@@ -347,6 +387,8 @@ export interface FrameworkAdapter {
     useRuntimeFetcher?: boolean;
     /** `override.lockedRequestOptions`: keys omitted from the caller-facing request type. */
     lockedRequestOptions?: Record<string, unknown>;
+    /** See `ContextSpec.reservedSchemaNames`. */
+    reservedSchemaNames?: ReadonlySet<string>;
     /** The type of the `accept` option, when the operation takes one. */
     acceptType?: string;
     /** The type of the `streamedQuery` option, for a streamed query. */
@@ -448,10 +490,14 @@ export interface PrefetchContext {
 /** Fields that have factory defaults in withDefaults(), so adapters only override what differs. */
 type DefaultableFields =
   | 'isAngularHttp'
+  | 'requiresRequestOptions'
   | 'getHttpFirstParam'
   | 'getMutationHttpPrefix'
   | 'getDateResponses'
-  | 'omitsMutationRequestOptions'
+  | 'getHookOptions'
+  | 'getQueryRequestArguments'
+  | 'getMutationOptionsStatement'
+  | 'getMutationRequestArguments'
   | 'getRequestUnrefStatements'
   | 'getQueryOptionsUnrefStatements'
   | 'wrapHookMutatorCallback'

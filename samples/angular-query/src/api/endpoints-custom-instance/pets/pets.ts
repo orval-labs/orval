@@ -114,9 +114,13 @@ function filterParams(
 }
 export const searchPets = (
   params: SearchPetsParams,
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pets>(
     {
       url: `/search`,
@@ -130,7 +134,7 @@ export const searchPets = (
       ),
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -148,7 +152,6 @@ export const getSearchPetsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof searchPets>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -186,7 +189,6 @@ export function injectSearchPets<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -196,7 +198,6 @@ export function injectSearchPets<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -213,10 +214,14 @@ export function injectSearchPets<
 }
 
 export const listPets = (
-  params?: ListPetsParams,
-  options?: SecondParameter<typeof responseType>,
+  params: undefined | ListPetsParams,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pets>(
     {
       url: `/pets`,
@@ -224,7 +229,7 @@ export const listPets = (
       params: filterParams(params ?? {}, new Set<string>([])),
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -242,7 +247,6 @@ export const getListPetsQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof listPets>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -280,7 +284,6 @@ export function injectListPets<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -290,7 +293,6 @@ export function injectListPets<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -308,9 +310,13 @@ export function injectListPets<
 
 export const createPets = (
   createPetsBody: CreatePetsBody,
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<void>(
     {
       url: `/pets`,
@@ -319,7 +325,7 @@ export const createPets = (
       data: createPetsBody,
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -337,7 +343,6 @@ export const getCreatePetsMutationOptions = <
       CreatePetsMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof createPets>>,
@@ -383,7 +388,6 @@ export const injectCreatePets = <TError = ErrorType<Error>, TContext = unknown>(
           CreatePetsMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -392,7 +396,6 @@ export const injectCreatePets = <TError = ErrorType<Error>, TContext = unknown>(
           CreatePetsMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof createPets>>,
@@ -410,12 +413,16 @@ export const injectCreatePets = <TError = ErrorType<Error>, TContext = unknown>(
 };
 export const showPetById = (
   petId: string,
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pet>(
     { url: `/pets/${petId}`, method: 'GET', signal },
-    options,
+    http,
   );
 };
 
@@ -433,7 +440,6 @@ export const getShowPetByIdQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof showPetById>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -476,7 +482,6 @@ export function injectShowPetById<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -486,7 +491,6 @@ export function injectShowPetById<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -504,12 +508,16 @@ export function injectShowPetById<
 
 export const deletePet = (
   petId: string,
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<void>(
     { url: `/pets/${petId}`, method: 'DELETE', signal },
-    options,
+    http,
   );
 };
 
@@ -527,7 +535,6 @@ export const getDeletePetMutationOptions = <
       DeletePetMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof deletePet>>,
@@ -573,7 +580,6 @@ export const injectDeletePet = <TError = ErrorType<Error>, TContext = unknown>(
           DeletePetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -582,7 +588,6 @@ export const injectDeletePet = <TError = ErrorType<Error>, TContext = unknown>(
           DeletePetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof deletePet>>,
@@ -601,9 +606,13 @@ export const injectDeletePet = <TError = ErrorType<Error>, TContext = unknown>(
 export const updatePet = (
   petId: string,
   pet: Pet,
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pet>(
     {
       url: `/pets/${petId}`,
@@ -612,7 +621,7 @@ export const updatePet = (
       data: pet,
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -630,7 +639,6 @@ export const getUpdatePetMutationOptions = <
       UpdatePetMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof updatePet>>,
@@ -676,7 +684,6 @@ export const injectUpdatePet = <TError = ErrorType<Error>, TContext = unknown>(
           UpdatePetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -685,7 +692,6 @@ export const injectUpdatePet = <TError = ErrorType<Error>, TContext = unknown>(
           UpdatePetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof updatePet>>,
@@ -704,9 +710,13 @@ export const injectUpdatePet = <TError = ErrorType<Error>, TContext = unknown>(
 export const patchPet = (
   petId: string,
   patchPetBody: PatchPetBody,
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Pet>(
     {
       url: `/pets/${petId}`,
@@ -715,7 +725,7 @@ export const patchPet = (
       data: patchPetBody,
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -733,7 +743,6 @@ export const getPatchPetMutationOptions = <
       PatchPetMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof patchPet>>,
@@ -779,7 +788,6 @@ export const injectPatchPet = <TError = ErrorType<Error>, TContext = unknown>(
           PatchPetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -788,7 +796,6 @@ export const injectPatchPet = <TError = ErrorType<Error>, TContext = unknown>(
           PatchPetMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof patchPet>>,
@@ -806,12 +813,16 @@ export const injectPatchPet = <TError = ErrorType<Error>, TContext = unknown>(
 };
 export const showPetText = (
   petId: string,
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<string>(
     { url: `/pets/${petId}/text`, method: 'GET', responseType: 'text', signal },
-    options,
+    http,
   );
 };
 
@@ -829,7 +840,6 @@ export const getShowPetTextQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof showPetText>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -872,7 +882,6 @@ export function injectShowPetText<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -882,7 +891,6 @@ export function injectShowPetText<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -900,10 +908,14 @@ export function injectShowPetText<
 
 export const uploadFile = (
   petId: number,
-  uploadFileBody?: Blob,
-  options?: SecondParameter<typeof responseType>,
+  uploadFileBody: undefined | Blob,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<void>(
     {
       url: `/pet/${petId}/uploadImage`,
@@ -912,7 +924,7 @@ export const uploadFile = (
       data: uploadFileBody,
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -930,7 +942,6 @@ export const getUploadFileMutationOptions = <
       UploadFileMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof uploadFile>>,
@@ -982,7 +993,6 @@ export const injectUploadFile = <
           UploadFileMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -991,7 +1001,6 @@ export const injectUploadFile = <
           UploadFileMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof uploadFile>>,
@@ -1010,9 +1019,12 @@ export const injectUploadFile = <
 export const uploadFormData = (
   petId: number,
   uploadFormDataBody: UploadFormDataBody,
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
   const formData = new FormData();
   if (uploadFormDataBody.file !== undefined) {
     formData.append(`file`, uploadFormDataBody.file);
@@ -1028,7 +1040,7 @@ export const uploadFormData = (
       data: formData,
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -1046,7 +1058,6 @@ export const getUploadFormDataMutationOptions = <
       UploadFormDataMutationVariables,
       TContext
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof uploadFormData>>,
@@ -1101,7 +1112,6 @@ export const injectUploadFormData = <
           UploadFormDataMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1110,7 +1120,6 @@ export const injectUploadFormData = <
           UploadFormDataMutationVariables,
           TContext
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof uploadFormData>>,
@@ -1133,9 +1142,13 @@ export const injectUploadFormData = <
 };
 export const downloadFile = (
   petId: number,
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<Blob>(
     {
       url: `/pet/${petId}/downloadImage`,
@@ -1143,7 +1156,7 @@ export const downloadFile = (
       responseType: 'blob',
       signal,
     },
-    options,
+    http,
   );
 };
 
@@ -1165,7 +1178,6 @@ export const getDownloadFileQueryOptions = <
         TData
       >
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -1211,7 +1223,6 @@ export function injectDownloadFile<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -1221,7 +1232,6 @@ export function injectDownloadFile<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -1238,12 +1248,16 @@ export function injectDownloadFile<
 }
 
 export const healthCheck = (
-  options?: SecondParameter<typeof responseType>,
+  http: SecondParameter<typeof responseType>,
   signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
   return responseType<string>(
     { url: `/health`, method: 'GET', responseType: 'text', signal },
-    options,
+    http,
   );
 };
 
@@ -1260,7 +1274,6 @@ export const getHealthCheckQueryOptions = <
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>
     >;
-    request?: SecondParameter<typeof responseType>;
   },
 ) => {
   const { query: queryOptions } = options ?? {};
@@ -1297,7 +1310,6 @@ export function injectHealthCheck<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }
     | (() => {
         query?: Partial<
@@ -1307,7 +1319,6 @@ export function injectHealthCheck<
             TData
           >
         >;
-        request?: SecondParameter<typeof responseType>;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

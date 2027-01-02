@@ -27,10 +27,10 @@ import {
   resolveInfiniteQueryParam,
   resolveQueryHookKinds,
   resolveUseSkipToken,
-  widenOptionalPropsToUndefined,
   wrapPropsBodyWithMutatorBodyType,
 } from './query-generator';
 import { QueryType } from './query-options';
+import { widenOptionalPropsToUndefined } from './utils';
 
 const ruleFor = (op: string) => ({
   onMutations: [op],

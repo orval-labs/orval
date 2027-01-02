@@ -43,11 +43,14 @@ Orval generates injectable query functions using Angular's native `HttpClient`:
 export const showPetById = (
   http: HttpClient,
   petId: string,
-  options?: { signal?: AbortSignal | null },
+  options?: HttpClientOptions & { signal?: AbortSignal | null },
 ): Promise<Pet> => {
   const url = `/pets/${petId}`;
-  const request$ = http.get<Pet>(url);
+  const request$ = http.get<Pet>(url, options);
   if (options?.signal) {
+    if (options.signal.aborted) {
+      return Promise.reject(options.signal.reason);
+    }
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
     );
@@ -62,7 +65,10 @@ export const getShowPetByIdQueryKey = (petId?: string) =>
 // Injectable query function
 export function injectShowPetById<TData = Pet, TError = unknown>(
   petId: string | (() => string),
-  options?: { query?: Partial<CreateQueryOptions<Pet, TError, TData>> },
+  options?: {
+    query?: Partial<CreateQueryOptions<Pet, TError, TData>>;
+    http?: HttpClientOptions;
+  },
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
   const query = injectQuery(() => {
@@ -96,6 +102,143 @@ export class PetDetailComponent {
   createPet = injectCreatePets(() => ({ mutation: { retry: this.retries() } }));
 }
 ```
+
+## Request options
+
+Every generated function takes the options of Angular's `HttpClient` under
+`http`:
+
+```ts
+pets = injectListPets({ limit: 10 }, () => ({
+  http: {
+    headers: { 'X-Request-Id': this.requestId() },
+    timeout: 5000,
+    withCredentials: true,
+  },
+}));
+```
+
+The type holds every `HttpClient` option of your Angular version except
+`observe` and `responseType`, which the generated code sets. It has no `signal`,
+because TanStack Query passes its own. A request function that you call with a
+signal that is already aborted rejects without sending a request.
+
+`http` is not part of the query key. When a header or a parameter in it changes
+the response, set `query.queryKey` as well.
+
+Set defaults in the config with
+[`override.requestOptions`](/docs/reference/configuration/output#requestoptions)
+and options that a call cannot change with
+[`override.lockedRequestOptions`](/docs/reference/configuration/output#lockedrequestoptions):
+
+```ts title="orval.config.ts"
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'angular-query',
+      httpClient: 'angular',
+      override: {
+        requestOptions: { timeout: 5000 },
+        lockedRequestOptions: { withCredentials: true },
+      },
+    },
+  },
+});
+```
+
+`requestOptions` have the lowest precedence, then `http`, then
+`lockedRequestOptions`. The `angular` client sends the same request for the same
+`requestOptions`:
+
+- `http.params` override query parameters, which override static `params`.
+  Choosing a response media type keeps those defaults.
+- A call without query parameters still passes static `params` and
+  `http.params` to a `paramsSerializer`.
+- Headers merge by name, ignoring case. `http.headers` override header
+  parameters, which override static headers.
+- Locked `headers` replace headers of the same name and keep the others.
+- A config cannot hold an `HttpContext` instance, so pass `context` in `http`.
+
+<Callout type="warn">
+  Before 9.0.0, the option was `fetch?: RequestInit`, and the request used only
+  its `signal`. Replace `fetch` with `http`. The static `requestOptions` and
+  `lockedRequestOptions` had no effect and now apply, so check what your config
+  sets.
+</Callout>
+
+### Custom mutators
+
+A [`mutator`](/docs/reference/configuration/output#mutator) receives the request
+config and the `HttpClient`. It receives the options of a call only when it
+declares a third argument:
+
+```ts title="custom-client.ts"
+import type { HttpClient } from '@angular/common/http';
+import { fromEvent, lastValueFrom, takeUntil } from 'rxjs';
+
+interface RequestConfig {
+  url: string;
+  method: string;
+  params?: Record<
+    string,
+    string | number | boolean | (string | number | boolean)[]
+  >;
+  data?: unknown;
+  headers?: Record<string, string | string[]>;
+  signal?: AbortSignal;
+}
+
+export const customClient = <T>(
+  { url, method, params, data, headers, signal }: RequestConfig,
+  http: HttpClient,
+  options?: { timeout?: number; withCredentials?: boolean; params?: RequestConfig['params'] },
+): Promise<T> => {
+  const request = http.request<T>(method, url, {
+    body: data,
+    headers,
+    ...options,
+    params: { ...options?.params, ...params },
+  });
+  return lastValueFrom(
+    signal ? request.pipe(takeUntil(fromEvent(signal, 'abort'))) : request,
+  );
+};
+```
+
+A custom mutator owns the merge between its first and third arguments. This
+example keeps operation parameters when names overlap. Read the cancellation
+signal from the first argument so a caller cannot override it through
+`request.signal`.
+
+The generated functions then take `request` instead of `http`, with the type of
+that argument:
+
+```ts
+pets = injectListPets({ limit: 10 }, { request: { timeout: 5000 } });
+```
+
+When the mutator requires its third argument, `request` is required too. Orval
+then reports an error for `requestOptions: false`.
+
+`requestOptions` and `lockedRequestOptions` also go into the third argument. A
+mutator with two arguments gets none of them, and its functions have no
+`request` option. Orval logs a warning when the config sets options that such a
+mutator cannot receive.
+
+Locked `headers` are merged into the `headers` of the third argument. They stay
+an `HttpHeaders` instance when the call passes one. When the call passes none,
+the mutator gets a plain object, unless its own file types `headers` as only
+`HttpHeaders`.
+
+<Callout type="warn">
+  Before 9.0.0, the functions of a mutator with two arguments had a
+  `request?: HttpClient` option that did nothing. Remove it from your calls. A
+  mutator with three arguments did not receive the third one. Its exported
+  request functions now take `options` between `http` and `signal`. They require
+  `http` whenever the mutator declares a second argument.
+</Callout>
 
 ## Response media type
 
@@ -148,6 +291,7 @@ parameters.
 
 JSON is parsed, text arrives as a string, and binary types arrive as a `Blob`.
 The declared return type is the union of these and does not depend on `accept`.
+Only a [locked `Accept` header](#accept-in-the-request-options) narrows it.
 
 Next to JSON, `accept` offers only the media types that arrive as their schema
 says. An XML body with an object schema arrives as a string, so it is left out.
@@ -174,6 +318,27 @@ media type from them. With a `queryOptions` mutator that has a second parameter,
 The option is not generated for operations with a custom mutator. With
 `requestOptions: false`, only the request function has it.
 
+### `Accept` in the request options
+
+An `Accept` header in the config can pick the media type of an operation with an
+`accept` option:
+
+- In `requestOptions.headers`, an offered type becomes the default, also for the
+  query key. `accept` and a declared `Accept` header parameter still win over it.
+- In `lockedRequestOptions.headers`, an offered type is the only one. The
+  operation has no `accept` option, a declared `Accept` header parameter picks
+  nothing, and the return type is that of the locked type.
+
+Orval logs a warning for any other value and ignores it, because the request
+could not read the response. An operation that always asks for one of its types
+ignores other values in the same way.
+
+`Accept` in `http.headers` never picks the media type. The request replaces it,
+as the `angular` client does. Set `accept` instead.
+
+When an operation declares one media type, the request sends the `Accept` header
+of the config or of `http` as given.
+
 ## Mutations
 
 For POST, PUT, PATCH, DELETE operations, Orval generates mutation options factories and injectable mutation functions:
@@ -190,12 +355,12 @@ export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>
       { data: CreatePetsBody },
       TContext
     >;
-    fetch?: RequestInit;
+    http?: HttpClientOptions;
   },
 ) => {
   const mutationKey = ['createPets'];
   const mutationFn = async (props: { data: CreatePetsBody }) => {
-    return createPets(http, props.data, options?.fetch);
+    return createPets(http, props.data, options?.http);
   };
 
   return { mutationKey, mutationFn, ...options?.mutation };
@@ -204,8 +369,8 @@ export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>
 // Injectable mutation function
 export const injectCreatePets = <TError = Error, TContext = unknown>(
   options?:
-    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
-    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
+    | { mutation?: CreateMutationOptions<...>; http?: HttpClientOptions }
+    | (() => { mutation?: CreateMutationOptions<...>; http?: HttpClientOptions }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
