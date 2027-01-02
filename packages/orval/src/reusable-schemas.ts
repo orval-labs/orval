@@ -13,6 +13,7 @@ import {
 } from '@orval/core';
 import {
   generateZodValidationSchemaDefinition,
+  getRefCycle,
   loosensRequiredKeys,
   parseZodValidationSchemaDefinition,
 } from '@orval/zod';
@@ -81,7 +82,9 @@ export interface ReusableSchemaEntry {
    * {@link rewriteReusableSchemas}; `undefined`/`false` for acyclic schemas.
    */
   isRecursive?: boolean;
-  /** Whether Zod 3 needs a type assertion, see `loosensRequiredKeys`. */
+  /** The cycle of the spec that the schema is on, see `getRefCycle`. */
+  refCycle?: readonly string[];
+  /** Whether the type needs an assertion, see `loosensRequiredKeys`. */
   needsAssertion?: boolean;
 }
 
@@ -208,10 +211,10 @@ export const generateReusableSchemaSet = (
       usedRefs: parsed.usedRefs,
       imports: parsed.imports,
       variant: options.variant,
-      ...(!options.isZodV4 &&
-        loosensRequiredKeys(definition, scopedContext) && {
-          needsAssertion: true,
-        }),
+      refCycle: getRefCycle(ref, context),
+      ...(loosensRequiredKeys(definition, scopedContext, options.isZodV4) && {
+        needsAssertion: true,
+      }),
     });
 
     for (const usedName of parsed.usedRefs) {
@@ -371,6 +374,19 @@ export const rewriteReusableSchemas = (
     } else if (lazyEdges.has(edgeKey(scc[0], scc[0]))) {
       recursiveNames.add(scc[0]);
     }
+  }
+  // A schema can also refer to a recursive one that has it inlined. The type of
+  // the recursive one still names it, so its type is circular as well. `sccs`
+  // has the dependencies first, so one pass is enough.
+  const refCycles = new Map(
+    entries.map(({ name, refCycle }) => [canonicalName(name), refCycle]),
+  );
+  for (const [name] of sccs) {
+    const refCycle = refCycles.get(name);
+    const isInlinedInRecursive = [...(graph.get(name) ?? [])].some(
+      (ref) => recursiveNames.has(ref) && refCycles.get(ref) === refCycle,
+    );
+    if (refCycle && isInlinedInRecursive) recursiveNames.add(name);
   }
 
   const rewritten = entries.map((entry) => {

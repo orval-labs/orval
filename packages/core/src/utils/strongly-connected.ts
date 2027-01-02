@@ -87,15 +87,15 @@ export const orderByDependencies = (
 };
 
 /**
- * The nodes that lie on a cycle, found with Tarjan's algorithm: a component
- * of several nodes, or a node that points at itself.
+ * The groups of nodes that reach each other, found with Tarjan's algorithm: a
+ * component of several nodes, or a node that points at itself.
  */
-export const nodesOnCycles = (graph: DependencyGraph): Set<string> => {
+export const findCycles = (graph: DependencyGraph): string[][] => {
   const index = new Map<string, number>();
   const low = new Map<string, number>();
   const open: string[] = [];
   const onOpen = new Set<string>();
-  const cyclic = new Set<string>();
+  const cycles: string[][] = [];
 
   const lowOf = (node: string): number => low.get(node) ?? 0;
   const lower = (node: string, value: number): void => {
@@ -111,7 +111,7 @@ export const nodesOnCycles = (graph: DependencyGraph): Set<string> => {
       if (member === node) break;
     }
     if (members.length > 1 || graph.get(node)?.has(node)) {
-      for (const member of members) cyclic.add(member);
+      cycles.push(members);
     }
   };
 
@@ -131,5 +131,9 @@ export const nodesOnCycles = (graph: DependencyGraph): Set<string> => {
     },
   });
 
-  return cyclic;
+  return cycles;
 };
+
+/** The nodes that lie on a cycle, see {@link findCycles}. */
+export const nodesOnCycles = (graph: DependencyGraph): Set<string> =>
+  new Set(findCycles(graph).flat());

@@ -2623,8 +2623,9 @@ export const generateZodValidationSchemaDefinition = (
      */
     additionalRequired?: string[];
     /**
-     * `$ref`s inlined so far at this object level to apply `additionalRequired`.
-     * Forwarded with it, and kept named if met again. (#4402)
+     * `$ref`s that this schema is inlined from, to apply `additionalRequired` or
+     * to merge with strict siblings. Forwarded to every nested schema, and kept
+     * named if met again, as inlining them once more would never end. (#4402)
      */
     inlinedRefs?: string[];
     /**
@@ -2862,39 +2863,46 @@ export const generateZodValidationSchemaDefinition = (
     // declares (in its own object level or in a `oneOf`/`anyOf` branch) but
     // leaves optional. The named schema cannot carry that, so inline it and
     // let `additionalRequired` mark the key. Refs already inlined on this path
-    // stay named, so a self-referential `allOf` cannot recurse forever.
+    // stay named, so a schema that refers to itself cannot recurse forever.
     const additionalRequired = rules.additionalRequired ?? [];
+    const isInlined = inlinedRefs.includes(schema.$ref);
     const target =
-      allSiblingsChainable &&
-      additionalRequired.length > 0 &&
-      !inlinedRefs.includes(schema.$ref)
+      allSiblingsChainable && additionalRequired.length > 0
         ? tryResolveRefSchema(schema.$ref, context)
         : undefined;
-    const requiredBySibling = isRequiredBySibling(
+    const needsRequired = isRequiredBySibling(
       target,
       schema.$ref,
       additionalRequired,
       context,
     );
+    const requiredBySibling = needsRequired && !isInlined;
 
     const inlineTarget =
       target ??
-      (allSiblingsChainable &&
-      rules.hasStrictSiblings &&
-      !inlinedRefs.includes(schema.$ref)
+      (allSiblingsChainable && rules.hasStrictSiblings
         ? tryResolveRefSchema(schema.$ref, context)
         : undefined);
-    const mergesWithSiblings = shouldInlineForStrictSiblings(
-      inlineTarget,
-      rules.hasStrictSiblings === true,
-      isZodV4,
-      context,
-    );
+    const mergesWithSiblings =
+      !isInlined &&
+      shouldInlineForStrictSiblings(
+        inlineTarget,
+        rules.hasStrictSiblings === true,
+        isZodV4,
+        context,
+      );
 
     if (allSiblingsChainable && !requiredBySibling && !mergesWithSiblings) {
       const refName = getRefInfo(schema.$ref, context).name;
       const functions: [string, unknown][] = [
-        ['namedRef', { name: refName, sourceRef: schema.$ref }],
+        [
+          'namedRef',
+          {
+            name: refName,
+            sourceRef: schema.$ref,
+            ...(needsRequired && { lacksRequired: true }),
+          } satisfies NamedRefArgs,
+        ],
       ];
       const consts: string[] = [];
 
@@ -2956,8 +2964,7 @@ export const generateZodValidationSchemaDefinition = (
         const additionalRequired = rules.additionalRequired ?? [];
         const canInline =
           allSiblingsChainable && !inlinedRefs.includes(sourceRef);
-        const requiredBySibling =
-          canInline &&
+        const needsRequired =
           additionalRequired.length > 0 &&
           isRequiredBySibling(
             dynamicTarget,
@@ -2965,6 +2972,7 @@ export const generateZodValidationSchemaDefinition = (
             additionalRequired,
             context,
           );
+        const requiredBySibling = canInline && needsRequired;
         const mergesWithSiblings =
           canInline &&
           shouldInlineForStrictSiblings(
@@ -2976,7 +2984,14 @@ export const generateZodValidationSchemaDefinition = (
 
         if (allSiblingsChainable && !requiredBySibling && !mergesWithSiblings) {
           const functions: [string, unknown][] = [
-            ['namedRef', { name: resolvedTypeName, sourceRef }],
+            [
+              'namedRef',
+              {
+                name: resolvedTypeName,
+                sourceRef,
+                ...(needsRequired && { lacksRequired: true }),
+              } satisfies NamedRefArgs,
+            ],
           ];
           const consts: string[] = [];
 
@@ -4098,6 +4113,7 @@ export const generateZodValidationSchemaDefinition = (
             defaultOnUnion: true,
             path,
             formatChecked: true,
+            inlinedRefs,
             constNameRegistry,
             useReusableSchemas,
             schemaExtension: rules?.schemaExtension,
@@ -4166,6 +4182,7 @@ export const generateZodValidationSchemaDefinition = (
                   {
                     required: true,
                     path: itemPath,
+                    inlinedRefs,
                     constNameRegistry,
                     useReusableSchemas,
                     schemaExtension: rules?.schemaExtension,
@@ -4193,6 +4210,7 @@ export const generateZodValidationSchemaDefinition = (
                   {
                     required: true,
                     path: joinPath(path, 'items'),
+                    inlinedRefs,
                     constNameRegistry,
                     useReusableSchemas,
                     schemaExtension: rules?.schemaExtension,
@@ -4256,6 +4274,7 @@ export const generateZodValidationSchemaDefinition = (
             {
               required: true,
               path: joinPath(path, 'items'),
+              inlinedRefs,
               constNameRegistry,
               useReusableSchemas,
               schemaExtension: rules?.schemaExtension,
@@ -4526,6 +4545,7 @@ export const generateZodValidationSchemaDefinition = (
                     {
                       required: requiredKeys.has(key),
                       path: joinPath(path, key),
+                      inlinedRefs,
                       constNameRegistry,
                       useReusableSchemas,
                       schemaExtension: rules?.schemaExtension,
@@ -4552,6 +4572,7 @@ export const generateZodValidationSchemaDefinition = (
                 {
                   required: true,
                   path: joinPath(path, 'additionalProperties'),
+                  inlinedRefs,
                   constNameRegistry,
                   useReusableSchemas,
                   schemaExtension: rules?.schemaExtension,
@@ -4608,6 +4629,7 @@ export const generateZodValidationSchemaDefinition = (
               {
                 required: true,
                 path: joinPath(path, 'additionalProperties'),
+                inlinedRefs,
                 constNameRegistry,
                 useReusableSchemas,
                 schemaExtension: rules?.schemaExtension,
@@ -4630,6 +4652,7 @@ export const generateZodValidationSchemaDefinition = (
                 {
                   required: true,
                   path: joinPath(path, 'propertyNames'),
+                  inlinedRefs,
                   constNameRegistry,
                   useReusableSchemas,
                   schemaExtension: rules?.schemaExtension,
@@ -9399,13 +9422,15 @@ const getCircularModelType = (
 };
 
 /**
- * Whether Zod 3 types a required key of an object in the schema as optional. It
- * does so for each value that can be `undefined`, which includes `unknown`, so
- * the schema does not fit the type of its model without an assertion.
+ * Whether the type of the schema has an optional key that its model requires, so
+ * the schema does not fit the type of its model without an assertion. That
+ * happens where a recursive ref `lacksRequired`. Zod 3 also does it for each
+ * value that can be `undefined`, which includes `unknown`.
  */
 export const loosensRequiredKeys = (
   definition: ZodValidationSchemaDefinition,
   context: ContextSpec,
+  isZodV4: boolean,
 ): boolean => {
   const unknownRefs = new Map<string, boolean>();
   const isUnknownRef = ({ sourceRef, circularRef }: NamedRefArgs): boolean => {
@@ -9456,6 +9481,7 @@ export const loosensRequiredKeys = (
     isObject(value) && Array.isArray(value.functions);
   const loosens = ({ functions }: ZodValidationSchemaDefinition): boolean =>
     functions.some(([fn, args]) => {
+      if (fn === 'namedRef') return !!(args as NamedRefArgs).lacksRequired;
       if (isDefinition(args)) return loosens(args);
       const children: unknown[] =
         Array.isArray(args) || isObject(args) ? Object.values(args) : [];
@@ -9463,7 +9489,8 @@ export const loosensRequiredKeys = (
         .filter((child) => isDefinition(child))
         .some(
           (child) =>
-            (isObjectFunction(fn, args) && isUnknown(child)) || loosens(child),
+            (!isZodV4 && isObjectFunction(fn, args) && isUnknown(child)) ||
+            loosens(child),
         );
     });
   return loosens(definition);
@@ -10686,9 +10713,8 @@ const generateZodRoute = async (
           schema: componentSchema,
           component,
           needsAssertion:
-            !isZodV4 &&
             !!circular.getModelType &&
-            loosensRequiredKeys(definition, componentContext),
+            loosensRequiredKeys(definition, componentContext, isZodV4),
           outputType:
             circular.getModelType && !isWireStep(step)
               ? getCircularModelType(
@@ -11249,6 +11275,7 @@ export {
   resolveIsZodV4,
   supportsZodXor,
 } from './compatible-v4';
+export { getRefCycle } from './circular-refs';
 export { getDecodeAllOfHelper } from './zod-intersection-workaround';
 export {
   renderZodBrand,

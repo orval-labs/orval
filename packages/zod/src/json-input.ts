@@ -44,6 +44,8 @@ export interface NamedRefArgs {
   circularRef?: CircularRef;
   /** Keys that a circular ref has to have on top of its own. */
   required?: string[];
+  /** Whether the schema around the ref requires keys that it leaves optional. */
+  lacksRequired?: boolean;
   /** Set for a circular ref in the input of an MCP tool. */
   input?: JsonInputContext;
   step?: DecodeStep;
