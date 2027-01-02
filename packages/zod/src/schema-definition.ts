@@ -87,6 +87,7 @@ import {
 } from './dereference';
 import {
   type DateTimeOptions,
+  type DecodeArgs,
   decodeDiscriminatorSeparator,
   encodeDiscriminatorSeparator,
   getBaseArgs,
@@ -101,6 +102,7 @@ import {
   isFunction,
   markExplicitlyClosed,
   markUnparsedDefault,
+  type NamedRefArgs,
   setObjectDefault,
   setSiblingPropertyOverrides,
   type TimeOptions,
@@ -108,14 +110,12 @@ import {
   type ZodValidationSchemaDefinition,
 } from './ir';
 import {
-  type DecodeArgs,
   getBigIntFunctions,
   getBlobFunctions,
   getComponentInput,
   getItemContext,
   getPropertyContext,
   isUnionEntry,
-  type NamedRefArgs,
 } from './json-input';
 import { logger } from './logger';
 import {

@@ -51,6 +51,7 @@ import {
   isFunction,
   isNamed,
   isUnparsedDefault,
+  type NamedRefArgs,
   type PropertyRename,
   type ZodFunctionName,
   type ZodMetaArgs,
@@ -59,12 +60,7 @@ import {
   type ZodUnionFunctionName,
   type ZodValidationSchemaDefinition,
 } from './ir';
-import {
-  decodesInput,
-  isAnyObjectEntry,
-  isUnionEntry,
-  type NamedRefArgs,
-} from './json-input';
+import { decodesInput, isAnyObjectEntry, isUnionEntry } from './json-input';
 import {
   COERCIBLE_TYPES,
   mergePropertyRenames,

@@ -1,10 +1,12 @@
 import type {
   BoundRefinement,
+  DecodeStep,
   GeneratorMutator,
+  JsonInputContext,
   OpenApiNonBooleanSchemaObject,
 } from '@orval/core';
 
-import type { DecodeArgs, NamedRefArgs } from './json-input';
+import type { CircularRef } from './circular-refs';
 
 export interface ZodValidationSchemaDefinition {
   functions: [string, unknown][];
@@ -179,6 +181,29 @@ export interface ZodParamsInjection extends Pick<
   'operationId' | 'location' | 'schemaName'
 > {
   mutator: GeneratorMutator;
+}
+
+/** The arguments of a `decode` function, which gives a string the type `type`. */
+export interface DecodeArgs {
+  type: string;
+  /** Converts the string. Without it the value stays a string. */
+  transform?: string;
+  /** Checks the converted value. */
+  check?: string;
+}
+
+/** The arguments of a `namedRef` function. */
+export interface NamedRefArgs {
+  name: string;
+  sourceRef: string;
+  circularRef?: CircularRef;
+  /** Keys that a circular ref has to have on top of its own. */
+  required?: string[];
+  /** Whether the schema around the ref requires keys that it leaves optional. */
+  lacksRequired?: boolean;
+  /** Set for a circular ref in the input of an MCP tool. */
+  input?: JsonInputContext;
+  step?: DecodeStep;
 }
 
 export interface ZodMetaArgs {

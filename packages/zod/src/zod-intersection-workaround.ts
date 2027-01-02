@@ -17,18 +17,18 @@ import type { DecodeStep, ZodVariantOption } from '@orval/core';
 
 import { getZodTypeName } from './compatible-v4';
 import {
+  type DecodeArgs,
   hasAnyFunction,
   isExplicitlyClosed,
   isFunction,
   markExplicitlyClosed,
+  type NamedRefArgs,
   type ZodValidationSchemaDefinition,
 } from './ir';
 import {
   childDefinitions,
-  type DecodeArgs,
   isUnionEntry,
   mapDefinitions,
-  type NamedRefArgs,
   someEntry,
 } from './json-input';
 

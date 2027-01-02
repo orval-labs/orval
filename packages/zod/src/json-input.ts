@@ -5,7 +5,6 @@
  */
 import {
   type ContextSpec,
-  type DecodeStep,
   FormDataArrayHandling,
   getGlobalTypeNames,
   isEffectivelyArraySchema,
@@ -27,6 +26,7 @@ import {
   resolveCircularRef,
 } from './circular-refs';
 import {
+  type DecodeArgs,
   decodeDiscriminatorSeparator,
   isFunction,
   type ZodFunctionEntry,
@@ -34,29 +34,6 @@ import {
   type ZodUnionFunctionName,
   type ZodValidationSchemaDefinition,
 } from './ir';
-
-/** The arguments of a `decode` function, which gives a string the type `type`. */
-export interface DecodeArgs {
-  type: string;
-  /** Converts the string. Without it the value stays a string. */
-  transform?: string;
-  /** Checks the converted value. */
-  check?: string;
-}
-
-/** The arguments of a `namedRef` function. */
-export interface NamedRefArgs {
-  name: string;
-  sourceRef: string;
-  circularRef?: CircularRef;
-  /** Keys that a circular ref has to have on top of its own. */
-  required?: string[];
-  /** Whether the schema around the ref requires keys that it leaves optional. */
-  lacksRequired?: boolean;
-  /** Set for a circular ref in the input of an MCP tool. */
-  input?: JsonInputContext;
-  step?: DecodeStep;
-}
 
 /** Checks for a `Blob`, which a JSON input holds as base64. */
 export const getBlobFunctions = (

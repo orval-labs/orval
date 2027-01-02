@@ -20,12 +20,12 @@ import {
   resolveDefaultSchema,
 } from './defaults';
 import { tryResolveRefSchema } from './dereference';
-import { isFunction, type ZodValidationSchemaDefinition } from './ir';
 import {
-  isObjectFunction,
-  isUnionEntry,
+  isFunction,
   type NamedRefArgs,
-} from './json-input';
+  type ZodValidationSchemaDefinition,
+} from './ir';
+import { isObjectFunction, isUnionEntry } from './json-input';
 import type { parseZodValidationSchemaDefinition } from './render';
 import { generateZodValidationSchemaDefinition } from './schema-definition';
 import {
