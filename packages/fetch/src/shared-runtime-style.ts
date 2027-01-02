@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import {
   assertSafeResponseStatusKey,
   camel,
@@ -17,6 +19,7 @@ import {
   getFileInfo,
   getGlobalTypeNames,
   getImportExtension,
+  getModuleImportExtension,
   getImport,
   getOperationTagKey,
   getArrayFormatParameters,
@@ -197,13 +200,14 @@ const withReturnedErrors = (
 const getSharedMutatorAlias = (output: NormalizedOutputOptions) =>
   `${output.override.mutator?.name ?? 'orval'}Fetcher`;
 
+/** A configured output path can have another extension than `fileExtension`. */
 const getRuntimeImportPath = (
   importer: string,
   output: NormalizedOutputOptions,
   target: string,
 ) =>
   upath.getRelativeImportPath(importer, target) +
-  getImportExtension(output.fileExtension, output.tsconfig);
+  getModuleImportExtension(path.extname(target), output.tsconfig);
 
 /** Imports the inferred mutator itself so endpoints can specialize its generics. */
 export const getSharedRuntimeImports = (

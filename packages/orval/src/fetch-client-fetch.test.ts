@@ -244,6 +244,74 @@ export const events = () => watchPets({ retryDelay: 1 });
     ).toEqual([]);
   });
 
+  describe.each(['NodeNext', 'Bundler'] as const)(
+    'with %s module resolution',
+    (moduleResolution) => {
+      const compilerOptions = {
+        module: moduleResolution === 'Bundler' ? 'ESNext' : moduleResolution,
+        moduleResolution,
+      } as const;
+
+      it.each([
+        [{ clientConfigOutputPath: './client-config.mts' }, {}],
+        [{ runtimeOutputPath: './runtime.mts' }, {}],
+        [
+          { clientConfigOutputPath: './client-config.mts' },
+          { mode: 'tags-split' },
+        ],
+        [
+          {
+            clientConfigOutputPath: './client-config.mts',
+            clientFetch: undefined,
+          },
+          {
+            override: { mutator: { path: './mutator.ts', name: 'request' } },
+          },
+        ],
+        [{}, { target: './client.gen.ts', fileExtension: '.gen.ts' }],
+      ] as [FetchOptions, Partial<OutputOptions>][])(
+        'imports the generated files by their own extension: %o %o',
+        async (fetch, output) => {
+          // The client and its config must be ES modules to import an `.mts` file.
+          await writeFile(
+            path.join(workspace, 'package.json'),
+            '{ "type": "module" }',
+          );
+          await writeFile(
+            path.join(workspace, 'mutator.ts'),
+            'export const request = async <T>(url: string, init?: RequestInit): Promise<T> => (await fetch(url, init)).json();',
+          );
+          await generate(fetch, output.override, {
+            ...output,
+            tsconfig: { compilerOptions },
+          });
+          const entry =
+            output.mode === 'tags-split'
+              ? 'default/default.js'
+              : output.target
+                ? 'client.gen.js'
+                : 'client.js';
+          expect(
+            typeCheck(
+              { 'consumer.ts': `import './${entry}';` },
+              {
+                cwd: workspace,
+                compilerOptions: {
+                  ...compilerOptions,
+                  strict: true,
+                  skipLibCheck: true,
+                  types: [],
+                  lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+                  target: 'ES2022',
+                },
+              },
+            ),
+          ).toEqual([]);
+        },
+      );
+    },
+  );
+
   it('needs the shared runtime', async () => {
     await expect(
       generate({ runtimeImplementationStyle: 'inline' }),

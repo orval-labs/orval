@@ -66,7 +66,7 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
 // `transformEntry` validates each parsed line, and an error it throws rejects
 // too. Structural types keep the helper compiling in non-DOM runtimes, as in
 // the SSE helper.
-export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T>(
+export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T,>(
     response: Response,
     reviver?: (key: string, value: unknown) => unknown,
     transformEntry?: (entry: T) => T,
@@ -1302,7 +1302,7 @@ export const getMutatorMeta = (
   ...(args.security ? { security: args.security } : {}),
 });
 
-export const execute = async <R>(
+export const execute = async <R,>(
   args: ExecuteArgs,
   config?: ClientConfig,
 ): Promise<R> => {
@@ -1550,7 +1550,7 @@ ${mutatorImport}
 
 ${hasSecondArg ? 'type SecondParameter<TArgs extends unknown[]> = TArgs extends { length: 0 | 1 } ? RequestInit : TArgs[1];\n\n' : ''}export type CallOptions = ${hasSecondArg ? `SecondParameter<Parameters<typeof ${mutatorName}>>` : 'RequestInit'};
 ${hasSecondArg ? '\ntype MutatorOptions = RequestInit & Partial<NonNullable<CallOptions>>;\n' : ''}
-export const execute = <Result>(
+export const execute = <Result,>(
   args: ExecuteArgs<NonNullable<CallOptions>>,
   fetcher: (url: string${hasSecondArg ? ', options: MutatorOptions' : ''}${passesErrorResponses ? ', meta: MutatorMeta' : ''}) => Result,
 ) => {
@@ -1568,7 +1568,7 @@ export const execute = <Result>(
   }
   return `${imports}const config = { mutator: ${mutatorName} };
 
-export const execute = <R>(args: ExecuteArgs) =>
+export const execute = <R,>(args: ExecuteArgs) =>
   runtime.execute<R>(args, config);
 `;
 };
@@ -1583,7 +1583,7 @@ ${clientFetchImport}
 
 const config: ClientConfig = { fetch: clientFetch };
 
-export const execute = <R>(args: ExecuteArgs) =>
+export const execute = <R,>(args: ExecuteArgs) =>
   runtime.execute<R>(args, config);
 
 export const executeResult = <
