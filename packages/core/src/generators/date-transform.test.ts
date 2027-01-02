@@ -9904,6 +9904,28 @@ describe('query parameter formatType values', () => {
     expect(reads).toBe(names.length);
   });
 
+  it('encodes a value that only a discriminator mapping leads to', () => {
+    const context = makeContext({
+      Cat: { type: 'object', properties: { at: dateTime } },
+    });
+    context.output.override.formatType = {
+      'date-time': { type: 'Dayjs', encode: 'toIso' },
+    };
+    const encoding = getQueryParamsFormatTypeEncoding({
+      parameters: [
+        parameter('filter', {
+          oneOf: [{ type: 'object', properties: { kind: { type: 'string' } } }],
+          discriminator: { propertyName: 'kind', mapping: { cat: 'Cat' } },
+        }),
+      ],
+      operationName: 'listPets',
+      context,
+    });
+    expect(encoding?.statements.join('\n')).toContain(
+      'toIso(encodedParams.filter.at)',
+    );
+  });
+
   it('sends a value without encode through String() and warns when read', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const encoding = getQueryParamsFormatTypeEncoding({

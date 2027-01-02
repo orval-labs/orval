@@ -3309,14 +3309,21 @@ export const getQueryParamsFormatTypeEncoding = ({
       },
     };
     // The walk takes every path through schemas that refer to each other, so a
-    // parameter without a value to encode skips it.
-    if (
-      !reachesSchema(parameter.schema, context, (schema) =>
-        mode.isLeaf(schema, context),
-      )
-    ) {
-      return [];
-    }
+    // parameter without a value to encode skips it. A discriminator can map to
+    // a schema that its union doesn't list, which the walk encodes too.
+    const seenRefs = new Set<string>();
+    const reachesLeaf = (schemaOrRef: unknown): boolean =>
+      reachesSchema(
+        schemaOrRef,
+        context,
+        (schema) =>
+          mode.isLeaf(schema, context) ||
+          Object.values(schema.discriminator?.mapping ?? {}).some((target) =>
+            reachesLeaf({ $ref: discriminatorMappingRef(target as string) }),
+          ),
+        seenRefs,
+      );
+    if (!reachesLeaf(parameter.schema)) return [];
     return buildStatements({
       schema: {
         type: 'object',
