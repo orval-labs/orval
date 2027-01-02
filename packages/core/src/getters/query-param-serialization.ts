@@ -9,7 +9,8 @@ import type {
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '../types';
-import { logger, toObjectSchema } from '../utils';
+import { isInlineSchema, logger, toObjectSchema } from '../utils';
+import { hasScalarEnum } from './scalar';
 
 export type QueryArrayFormat = 'repeat' | 'brackets' | 'comma';
 
@@ -54,8 +55,12 @@ export function getOperationParameters(
   { pathRoute, verb }: Pick<GeneratorVerbOptions, 'pathRoute' | 'verb'>,
   context: ContextSpec,
 ): OpenApiParameterObject[] {
+  const pathItem = context.spec.paths?.[pathRoute];
+  // The path item itself may be a `$ref`.
   const spec: OpenApiPathItemObject | undefined =
-    context.spec.paths?.[pathRoute];
+    pathItem && !isInlineSchema(pathItem)
+      ? resolveRef<OpenApiPathItemObject>(pathItem, context).schema
+      : pathItem;
   const operation = spec?.[verb];
   // Same dedup rule as `getParameters`.
   const declared = [
@@ -115,6 +120,7 @@ export const isDateTimeSchema = (
     // Bounded so a self-referencing schema can't recurse forever.
     if (depth > 4) return false;
     const { schema: schemaObject } = resolveSchemaRef(schema, context);
+    if (hasScalarEnum(schemaObject)) return false;
     return (
       schemaObject.format === 'date-time' ||
       [
@@ -384,7 +390,14 @@ export const getQueryValue = (
     hasDates,
     hasDateArrays,
     isDay,
-  }: { hasDates: boolean; hasDateArrays?: boolean; isDay?: string },
+    arrayName = 'Array',
+  }: {
+    hasDates: boolean;
+    hasDateArrays?: boolean;
+    isDay?: string;
+    /** See `getGlobalTypeNames`. */
+    arrayName?: string;
+  },
 ) =>
   [
     // First, because TypeScript rejects `instanceof` on what `Array.isArray`
@@ -393,7 +406,7 @@ export const getQueryValue = (
       ? `${name} instanceof Date ? ${getDateQueryValue(name, isDay)} : `
       : '',
     hasDateArrays
-      ? `Array.isArray(${name}) ? ${name}.map((v: unknown) => v instanceof Date ? ${getDateQueryValue('v', isDay)} : v).join(',') : `
+      ? `${arrayName}.isArray(${name}) ? ${name}.map((v: unknown) => v instanceof Date ? ${getDateQueryValue('v', isDay)} : v).join(',') : `
       : '',
     `String(${name})`,
   ].join('');
@@ -411,15 +424,17 @@ export const getQueryValue = (
  *
  * @param isDay The generated condition for sending the dates of the property
  * `subKey` as `YYYY-MM-DD`.
+ * @param arrayName See `getGlobalTypeNames`.
  */
 export const getFormObjectQueryImplementation = (
   useBigInt?: boolean,
   isDay?: string,
+  arrayName = 'Array',
 ) =>
-  `if (typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date) && formObjectParameters.has(key)) {
+  `if (typeof value === 'object' && value !== null && !${arrayName}.isArray(value) && !(value instanceof Date) && formObjectParameters.has(key)) {
       const commaParts: string[] = [];
       Object.entries(value).forEach(([subKey, subValue]) => {
-        const items = (Array.isArray(subValue) ? subValue : [subValue])
+        const items = (${arrayName}.isArray(subValue) ? subValue : [subValue])
           .filter((v) => v !== undefined)
           .map((v: unknown) => v === null ? 'null' : v instanceof Date ? ${getDateQueryValue('v', isDay)} : typeof v === 'object' ? JSON.stringify(v${getJsonReplacerArgument(useBigInt)}) : String(v));
         if (formObjectParameters.get(key) === 'flatten') {

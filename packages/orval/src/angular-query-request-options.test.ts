@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
@@ -401,6 +401,48 @@ getListItemsQueryOptions(http, undefined, undefined, {});`),
       );
       expect(await compile()).toEqual([]);
     });
+
+    it.each(['native', 'mutator'])(
+      'qualifies Array in %s request headers',
+      async (kind) => {
+        const target = document(
+          {
+            '/items': {
+              get: {
+                operationId: 'listItems',
+                parameters: [page, tenant],
+                responses: {
+                  200: {
+                    description: 'OK',
+                    content: {
+                      'application/json': {
+                        schema: { $ref: '#/components/schemas/Array' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          { Array: { type: 'string', enum: ['a', 'b'] } },
+        );
+        await generate(target, {
+          requestOptions: { headers: { 'X-App': 'orval' } },
+          ...(kind === 'mutator' && { mutator: mutator('plainHeaders') }),
+        });
+        const code = await readFile(
+          path.join(workspace, 'api/client.ts'),
+          'utf8',
+        );
+        expect(code).toContain(
+          kind === 'native'
+            ? 'globalThis.Array.of'
+            : 'globalThis.Array.isArray',
+        );
+        expect(code).not.toMatch(/(?<![.\w])Array\.(?:isArray|of)\b/);
+        expect(await compile()).toEqual([]);
+      },
+    );
 
     it.each(
       ['HttpClientOptions', 'ThirdParameter'].flatMap((name) => [

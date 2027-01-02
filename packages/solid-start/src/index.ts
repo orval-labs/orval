@@ -21,6 +21,7 @@ import {
   getGlobalTypeNames,
   getJsonParameters,
   getJsonReplacerArgument,
+  getOperationParameters,
   getFormObjectQueryImplementation,
   getIsBodyVerb,
   getDeepObjectQueryValue,
@@ -39,7 +40,6 @@ import {
   jsStringLiteralEscape,
   type OpenApiParameterObject,
   type OpenApiParameterWithSchemaObject,
-  type OpenApiPathItemObject,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
   pascal,
@@ -273,29 +273,7 @@ const generateImplementation = (
   const propsImplementation = toObjectString(props, 'implementation');
 
   // Detect explode parameters from the OpenAPI spec
-  // Merge path-item and operation-level parameters per the OpenAPI spec:
-  // operation-level parameters override path-level ones with the same (in, name).
-  const pathItem: OpenApiPathItemObject | undefined =
-    context.spec.paths?.[pathRoute];
-  const operation = pathItem?.[verb];
-  const mergedParameters = [
-    ...(pathItem?.parameters ?? []),
-    ...(operation?.parameters ?? []),
-  ] as (OpenApiParameterObject | OpenApiReferenceObject)[];
-  const byKey = new Map<
-    string,
-    OpenApiParameterObject | OpenApiReferenceObject
-  >();
-  for (const parameter of mergedParameters) {
-    const { schema } = resolveRef(parameter, context);
-    const parameterObject = schema as OpenApiParameterObject;
-    byKey.set(`${parameterObject.in}:${parameterObject.name}`, parameter);
-  }
-  const parameters = [...byKey.values()];
-  const parameterObjects = parameters.map((parameter) => {
-    const { schema } = resolveRef(parameter, context);
-    return schema as OpenApiParameterObject;
-  });
+  const parameterObjects = getOperationParameters({ pathRoute, verb }, context);
 
   const explodeParameters = parameterObjects.filter(
     (parameterObject): parameterObject is OpenApiParameterWithSchemaObject => {
@@ -413,17 +391,18 @@ const generateImplementation = (
 
   const isExplodeParametersOnly =
     explodeParameters.length + deepObjectParameters.length ===
-      parameters.length &&
+      parameterObjects.length &&
     explodeParameters.every(
       (parameter) =>
         resolveSchemaRef(parameter.schema, context).schema.type === 'array',
     );
 
+  const { array: arrayName } = getGlobalTypeNames(context);
   const explodeArrayImplementation =
     explodeParameters.length > 0
       ? `const explodeParameters = ${JSON.stringify(explodeParametersNames)};
 
-      if (Array.isArray(value) && explodeParameters.includes(key)) {
+      if (${arrayName}.isArray(value) && explodeParameters.includes(key)) {
         value.forEach((v) => {
           normalizedParams.append(key, ${stringifyItem(explodeParameters)});
         });
@@ -434,7 +413,7 @@ const generateImplementation = (
 
   const delimitedArrayImplementation =
     delimitedParameters.length > 0
-      ? `if (Array.isArray(value) && delimitedParameters.has(key)) {
+      ? `if (${arrayName}.isArray(value) && delimitedParameters.has(key)) {
         delimitedEntries.push(encodeURIComponent(key) + '=' + value.map((v) => encodeURIComponent(${stringifyItem(delimitedParameters)})).join(delimitedParameters.get(key)));
         return;
       }
@@ -450,7 +429,7 @@ const generateImplementation = (
     deepObjectParameters.length > 0
       ? `const deepObjectParameters = ${JSON.stringify(deepObjectParameterNames)};
 
-      if (typeof value === 'object' && value !== null && !Array.isArray(value) && deepObjectParameters.includes(key)) {
+      if (typeof value === 'object' && value !== null && !${arrayName}.isArray(value) && deepObjectParameters.includes(key)) {
         Object.entries(value).forEach(([subKey, subValue]) => {
           if (subValue !== undefined) {
             deepObjectEntries.push(encodeURIComponent(key) + '[' + encodeURIComponent(subKey) + ']=' + (subValue === null ? 'null' : encodeURIComponent(${deepObjectValue})));
@@ -473,13 +452,13 @@ const generateImplementation = (
     ? getDates(queryParameters)
     : { hasDates: false };
   const normalParamsImplementation = `if (value !== undefined) {
-        normalizedParams.append(key, Array.isArray(value) ? value.map(v => ${stringifyItem(queryParameters)}).join(',') : value === null ? 'null' : ${getQueryValue('value', scalarDates)})
+        normalizedParams.append(key, ${arrayName}.isArray(value) ? value.map(v => ${stringifyItem(queryParameters)}).join(',') : value === null ? 'null' : ${getQueryValue('value', scalarDates)})
       }`;
 
   const { useBigInt } = context.output.override;
   const formObjectImplementation =
     formObjectParameters.length > 0
-      ? getFormObjectQueryImplementation(useBigInt, isDayProperty)
+      ? getFormObjectQueryImplementation(useBigInt, isDayProperty, arrayName)
       : '';
 
   const jsonParameterNames = getJsonParameters(parameterObjects).map(

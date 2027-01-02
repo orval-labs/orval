@@ -4924,6 +4924,234 @@ describe('angular httpResource generator', () => {
       expect(header).toContain('parse: Pet.parse');
     });
 
+    // A bodyless 204 beside a multi-media response answers with a null
+    // body, which the JSON branch schema would reject (#5053).
+    it('guards the parse against a bodyless sibling', () => {
+      const verbOption = createVerbOption({
+        response: baseResponse({
+          definition: { success: 'Pet | string | void', errors: 'Error' },
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+              {
+                ...createSuccessType('EmptyResponseResponse', ''),
+                key: '204',
+              },
+            ],
+            errors: [],
+          },
+          contentTypes: ['application/json', 'text/plain'],
+          imports: [{ name: 'Pet' }],
+        }),
+      });
+      routeRegistry.set('getPetById', '/api/pets/${petId}');
+
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: { getPetById: verbOption },
+        clientImplementation: '',
+      } as never);
+
+      expect(header).toContain(
+        'parse: (raw: unknown) => (raw == null ? undefined : Pet.parse(raw))',
+      );
+      expect(header).not.toContain('parse: Pet.parse');
+    });
+
+    // A nullable JSON schema beside a bodyless 204 must still receive a
+    // valid JSON `null` and return it; only an empty (undefined) body
+    // becomes the `void` of the 204.
+    it('lets a JSON null reach a nullable schema beside a bodyless sibling', () => {
+      const verbOption = createVerbOption({
+        response: baseResponse({
+          definition: { success: 'Pet | string | void', errors: 'Error' },
+          types: {
+            success: [
+              {
+                ...createSuccessType('Pet', 'application/json'),
+                originalSchema: {
+                  anyOf: [
+                    { $ref: '#/components/schemas/Pet' },
+                    { type: 'null' },
+                  ],
+                },
+              },
+              createSuccessType('string', 'text/plain'),
+              {
+                ...createSuccessType('EmptyResponseResponse', ''),
+                key: '204',
+              },
+            ],
+            errors: [],
+          },
+          contentTypes: ['application/json', 'text/plain'],
+          imports: [{ name: 'Pet' }],
+        }),
+      });
+      routeRegistry.set('getPetById', '/api/pets/${petId}');
+
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: { getPetById: verbOption },
+        clientImplementation: '',
+      } as never);
+
+      const expression =
+        '(raw: unknown) => (raw === undefined ? undefined : Pet.parse(raw))';
+      expect(header).toContain(`parse: ${expression}`);
+      const parse = runInNewContext(
+        `(${expression.replace(': unknown', '')})`,
+        {
+          Pet: {
+            parse: (raw: unknown) => {
+              if (raw === undefined) throw new Error('undefined');
+              return raw;
+            },
+          },
+        },
+      ) as (raw: unknown) => unknown;
+      expect(parse(undefined)).toBeUndefined();
+      expect(parse(null)).toBeNull();
+    });
+
+    // The nullability can hide behind two references: a referenced
+    // response whose single JSON representation names a nullable
+    // component. The alias and the unresolved schema reference carry no
+    // `null` spelling, but a JSON `null` is still a valid body (#5053).
+    it('lets a JSON null reach a nullable schema behind a referenced response', () => {
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+      const base = createContextSpec(output);
+      const context: ContextSpec = {
+        ...base,
+        spec: {
+          ...base.spec,
+          components: {
+            schemas: {
+              Pet: {
+                type: 'object',
+                properties: { name: { type: 'string' } },
+              },
+              NullablePet: {
+                anyOf: [{ $ref: '#/components/schemas/Pet' }, { type: 'null' }],
+              },
+            },
+            responses: {
+              MaybePet: {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/NullablePet' },
+                  },
+                },
+              },
+              AllOfMaybePet: {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: {
+                      allOf: [
+                        { $ref: '#/components/schemas/NullablePet' },
+                        { $ref: '#/components/schemas/NullablePet' },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      };
+      const verbOption = createVerbOption({
+        response: getResponse({
+          responses: {
+            '200': { $ref: '#/components/responses/MaybePet' },
+            '201': {
+              description: 'created',
+              content: { 'text/plain': { schema: { type: 'string' } } },
+            },
+            '204': { description: 'empty' },
+          },
+          operationName: 'getPetById',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+      const allOfVerbOption = createVerbOption({
+        operationId: 'getAllOfPetById',
+        operationName: 'getAllOfPetById',
+        response: getResponse({
+          responses: {
+            '200': { $ref: '#/components/responses/AllOfMaybePet' },
+            '204': { description: 'empty' },
+          },
+          operationName: 'getAllOfPetById',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+      routeRegistry.set('getPetById', '/api/pets/${petId}');
+      routeRegistry.set('getAllOfPetById', '/api/pets/${petId}');
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: {
+          getPetById: verbOption,
+          getAllOfPetById: allOfVerbOption,
+        },
+        clientImplementation: '',
+      } as never);
+
+      expect(header).toContain(
+        'parse: (raw: unknown) => (raw === undefined ? undefined : MaybePetResponse.parse(raw))',
+      );
+      // The single-ref `allOf` collapses to the same alias, so both
+      // operations guard their parse the same way.
+      expect(
+        header.match(
+          /parse: \(raw: unknown\) => \(raw === undefined \? undefined : MaybePetResponse\.parse\(raw\)\)/g,
+        ),
+      ).toHaveLength(2);
+      expect(header).not.toContain('raw == null ? undefined');
+    });
+
     it('wraps parse in the Standard Schema helper', () => {
       const verbOption = createVerbOption({
         response: baseResponse({
@@ -8053,6 +8281,52 @@ describe('useDatesTransform', () => {
     );
   });
 
+  // Nullability of the array items does not make the response itself
+  // nullable: a bodyless 204 still answers `undefined`, and a JSON `null`
+  // body is not a valid array, so the guard must swallow both (#5053).
+  it('does not treat nullable array items as a nullable response beside a 204', async () => {
+    const output = datesOutput();
+    const context = datesContext(output);
+    const verb = datedVerb({
+      operationId: 'listPets',
+      operationName: 'listPets',
+      typeName: 'listPets',
+      route: '/pets',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'array',
+                  items: {
+                    anyOf: [
+                      { $ref: '#/components/schemas/Pet' },
+                      { type: 'null' },
+                      { $ref: '#/components/schemas/Tag' },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+          '204': { description: 'empty' },
+        },
+        operationName: 'listPets',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { header } = await generateFile([verb], output);
+
+    expect(header).toContain('raw == null ? undefined');
+    expect(header).not.toContain('raw === undefined');
+  });
+
   // The JSON branch of a referenced multi-media response gets its own
   // deserializer; the alias-wide one would redeclare the same name (#5053).
   it('declares one deserializer for a referenced multi-media response', async () => {
@@ -8096,6 +8370,91 @@ describe('useDatesTransform', () => {
       'parse: (raw: unknown) => deserializeReadRefResponse(raw as PetSchema)',
     );
     expect(header).toContain("accept: 'text/plain'");
+  });
+
+  // A schema-less JSON sibling in another media type must not suppress
+  // the selected branch's deserializer (#5053).
+  it('converts dates beside a schema-less problem+json sibling', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = { schemas };
+    const verb = datedVerb({
+      operationId: 'readPet',
+      operationName: 'readPet',
+      typeName: 'readPet',
+      route: '/pet',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Pet' },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+          '201': {
+            description: 'created',
+            content: { 'application/problem+json': {} },
+          },
+        },
+        operationName: 'readPet',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { clientImplementation, header } = await generateFile([verb], output);
+
+    expect(clientImplementation).toContain(
+      'const deserializeReadPetResponse = ',
+    );
+    expect(clientImplementation).toContain('new Date(data.bornAt)');
+    expect(header).toContain('deserializeReadPetResponse');
+  });
+
+  // Media type names are case-insensitive, so a schema-less
+  // `Application/JSON` sibling still suppresses conversion (#5053).
+  it('leaves out a deserializer beside a schema-less Application/JSON sibling', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = { schemas };
+    const verb = datedVerb({
+      operationId: 'readPet',
+      operationName: 'readPet',
+      typeName: 'readPet',
+      route: '/pet',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Pet' },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+          '201': {
+            description: 'created',
+            content: { 'Application/JSON': {} },
+          },
+        },
+        operationName: 'readPet',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { clientImplementation } = await generateFile([verb], output);
+
+    expect(clientImplementation).not.toContain('deserializeReadPetResponse');
+    expect(clientImplementation).not.toContain('new Date(data.bornAt)');
   });
 
   // The schema is named only by the referenced response, so its value

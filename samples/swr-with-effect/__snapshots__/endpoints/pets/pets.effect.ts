@@ -20,27 +20,41 @@ export const ListPetsResponseItem = S.extend(
     S.extend(
       S.Union(
         S.Struct({
-          cuteness: S.Number,
+          cuteness: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Labradoodle'),
         }),
         S.Struct({
-          length: S.Number,
+          length: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Dachshund'),
         }),
       ),
       S.Struct({
-        barksPerMinute: S.optional(S.Number),
+        barksPerMinute: S.optional(
+          S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
+        ),
         type: S.Literal('dog'),
       }),
     ),
     S.Struct({
-      petsRequested: S.optional(S.Number),
+      petsRequested: S.optional(
+        S.Number.pipe(
+          S.filter(Number.isInteger, { description: 'an integer' }),
+        ),
+      ),
       type: S.Literal('cat'),
     }),
   ),
   S.Struct({
     '@id': S.optional(S.String),
-    id: S.Number,
+    id: S.Number.pipe(
+      S.filter(Number.isInteger, { description: 'an integer' }),
+    ),
     name: S.String,
     tag: S.optional(S.String),
     email: S.optional(S.String.pipe(S.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/))),
@@ -64,27 +78,41 @@ export const CreatePetsResponse = S.extend(
     S.extend(
       S.Union(
         S.Struct({
-          cuteness: S.Number,
+          cuteness: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Labradoodle'),
         }),
         S.Struct({
-          length: S.Number,
+          length: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Dachshund'),
         }),
       ),
       S.Struct({
-        barksPerMinute: S.optional(S.Number),
+        barksPerMinute: S.optional(
+          S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
+        ),
         type: S.Literal('dog'),
       }),
     ),
     S.Struct({
-      petsRequested: S.optional(S.Number),
+      petsRequested: S.optional(
+        S.Number.pipe(
+          S.filter(Number.isInteger, { description: 'an integer' }),
+        ),
+      ),
       type: S.Literal('cat'),
     }),
   ),
   S.Struct({
     '@id': S.optional(S.String),
-    id: S.Number,
+    id: S.Number.pipe(
+      S.filter(Number.isInteger, { description: 'an integer' }),
+    ),
     name: S.String,
     tag: S.optional(S.String),
     email: S.optional(S.String.pipe(S.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/))),
@@ -101,27 +129,41 @@ export const UpdatePetsBody = S.extend(
     S.extend(
       S.Union(
         S.Struct({
-          cuteness: S.Number,
+          cuteness: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Labradoodle'),
         }),
         S.Struct({
-          length: S.Number,
+          length: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Dachshund'),
         }),
       ),
       S.Struct({
-        barksPerMinute: S.optional(S.Number),
+        barksPerMinute: S.optional(
+          S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
+        ),
         type: S.Literal('dog'),
       }),
     ),
     S.Struct({
-      petsRequested: S.optional(S.Number),
+      petsRequested: S.optional(
+        S.Number.pipe(
+          S.filter(Number.isInteger, { description: 'an integer' }),
+        ),
+      ),
       type: S.Literal('cat'),
     }),
   ),
   S.Struct({
     '@id': S.optional(S.String),
-    id: S.Number,
+    id: S.Number.pipe(
+      S.filter(Number.isInteger, { description: 'an integer' }),
+    ),
     name: S.String,
     tag: S.optional(S.String),
     email: S.optional(S.String.pipe(S.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/))),
@@ -135,27 +177,41 @@ export const UpdatePetsResponse = S.extend(
     S.extend(
       S.Union(
         S.Struct({
-          cuteness: S.Number,
+          cuteness: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Labradoodle'),
         }),
         S.Struct({
-          length: S.Number,
+          length: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Dachshund'),
         }),
       ),
       S.Struct({
-        barksPerMinute: S.optional(S.Number),
+        barksPerMinute: S.optional(
+          S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
+        ),
         type: S.Literal('dog'),
       }),
     ),
     S.Struct({
-      petsRequested: S.optional(S.Number),
+      petsRequested: S.optional(
+        S.Number.pipe(
+          S.filter(Number.isInteger, { description: 'an integer' }),
+        ),
+      ),
       type: S.Literal('cat'),
     }),
   ),
   S.Struct({
     '@id': S.optional(S.String),
-    id: S.Number,
+    id: S.Number.pipe(
+      S.filter(Number.isInteger, { description: 'an integer' }),
+    ),
     name: S.String,
     tag: S.optional(S.String),
     email: S.optional(S.String.pipe(S.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/))),
@@ -176,27 +232,41 @@ export const ShowPetByIdResponse = S.extend(
     S.extend(
       S.Union(
         S.Struct({
-          cuteness: S.Number,
+          cuteness: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Labradoodle'),
         }),
         S.Struct({
-          length: S.Number,
+          length: S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
           breed: S.Literal('Dachshund'),
         }),
       ),
       S.Struct({
-        barksPerMinute: S.optional(S.Number),
+        barksPerMinute: S.optional(
+          S.Number.pipe(
+            S.filter(Number.isInteger, { description: 'an integer' }),
+          ),
+        ),
         type: S.Literal('dog'),
       }),
     ),
     S.Struct({
-      petsRequested: S.optional(S.Number),
+      petsRequested: S.optional(
+        S.Number.pipe(
+          S.filter(Number.isInteger, { description: 'an integer' }),
+        ),
+      ),
       type: S.Literal('cat'),
     }),
   ),
   S.Struct({
     '@id': S.optional(S.String),
-    id: S.Number,
+    id: S.Number.pipe(
+      S.filter(Number.isInteger, { description: 'an integer' }),
+    ),
     name: S.String,
     tag: S.optional(S.String),
     email: S.optional(S.String.pipe(S.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/))),

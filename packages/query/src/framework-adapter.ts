@@ -395,6 +395,8 @@ export interface FrameworkAdapter {
     streamedQueryType?: string;
     /** `override.query.options` — the keys already written into the literal. */
     options?: object | boolean;
+    /** See `getGlobalTypeNames`. */
+    partialTypeName?: string;
   }): string;
 
   // --- Mutation Hook Generation ---

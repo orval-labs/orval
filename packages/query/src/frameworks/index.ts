@@ -249,6 +249,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
       lockedRequestOptions,
       streamedQueryType,
       options,
+      partialTypeName,
     }) {
       const prefix = composed.getQueryOptionsDefinitionPrefix();
       // Only the hook's own parameter is wrapped; the options factory and the
@@ -272,6 +273,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
         initialData,
         adapter: composed,
         options,
+        partialTypeName,
       });
 
       // Options the adapter demands from the caller make the whole parameter

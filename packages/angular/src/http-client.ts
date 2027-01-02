@@ -819,7 +819,8 @@ export const generateHttpClientImplementation = (
     ? { ...body, implementation: `${serializer.name}(${body.implementation})` }
     : body;
 
-  const { record: recordTypeName } = getGlobalTypeNames(context);
+  const { array: arrayTypeName, record: recordTypeName } =
+    getGlobalTypeNames(context);
   const errorAlias = resolveErrorSchemaAlias(context);
   const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   const dataType = getSuccessDataType({ response, mutator }, context.output);
@@ -962,6 +963,7 @@ export const generateHttpClientImplementation = (
       paramsExpression: paramsEncoding ? 'encodedParams' : undefined,
       responseType: mutatorResponseType,
       filterParamsName: fileHelperNames.filterParams,
+      arrayTypeName,
     });
 
     const requestOptions = isRequestOptions
@@ -1207,6 +1209,7 @@ export const generateHttpClientImplementation = (
   const optionsInput = {
     ...optionsBase,
     recordTypeName,
+    arrayTypeName,
     filterParamsName: fileHelperNames.filterParams,
     ...(angularParamsRef ? { angularParamsRef } : {}),
   } as const;
@@ -1607,12 +1610,19 @@ export const generateHttpClientImplementation = (
     const jsonDatesPipeFor = (
       observe: Observe,
       parses: boolean = !!jsonSchemaRef,
+      branchContentType?: string,
     ) => {
       if (!deserializer) return '';
       const decodeBody = (input: string, response?: string) =>
         `${deserializer.name}(${input} as ${shouldValidateResponse ? 'unknown as ' : ''}${dataType}${
           deserializer.takesContentType
-            ? `, ${response ? `(${response}.headers.get('content-type')?.trim() || ${acceptName})` : acceptName}`
+            ? `, ${
+                branchContentType
+                  ? `'${jsStringLiteralEscape(branchContentType)}'`
+                  : response
+                    ? `(${response}.headers.get('content-type')?.trim() || ${acceptName})`
+                    : acceptName
+              }`
             : ''
         })${parses ? '' : ` as ${parsedJsonReturnType}`}`;
       return observe === 'events'
@@ -1629,15 +1639,17 @@ export const generateHttpClientImplementation = (
         `<${branch?.returnType ?? parsedJsonReturnType}>`,
         'json',
         observe,
-      )}${jsonDatesPipeFor(observe, branch ? !!branch.schema : undefined)}${jsonPipeFor(observe, branch ? branch.schema?.schemaRef : jsonSchemaRef)};`;
+      )}${jsonDatesPipeFor(observe, branch ? !!branch.schema : undefined, branch?.schema ? branch.contentType : undefined)}${jsonPipeFor(observe, branch ? branch.schema?.schemaRef : jsonSchemaRef)};`;
     const requestHeaders = getAngularHttpHeadersExpression({
       recordTypeName,
+      arrayTypeName,
       jsonBody,
       declaredHeaders:
         headers &&
         getAngularHeadersExpression(
           'headers ?? {}',
           headers.requiredNullableKeys,
+          arrayTypeName,
         ),
       staticHeaders:
         isObject(override.requestOptions) &&

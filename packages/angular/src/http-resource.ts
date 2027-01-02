@@ -62,6 +62,8 @@ import {
   hasPackageVersionAtLeast,
   isBodylessResponse,
   isObject,
+  isSameMediaType,
+  isSchemaNullable,
   isSyntheticDefaultImportsAllow,
   isTextContentType,
   jsDoc,
@@ -760,6 +762,15 @@ const getResourceDateHelpers = (
           ),
         },
         types: { ...response.types, success: successTypes },
+        // A schema-less JSON body suppresses only its own media type's
+        // deserializer, not a sibling branch's (#5053).
+        hasUntypedJson: response.untypedJsonMediaTypes
+          ? response.untypedJsonMediaTypes.some((contentType) =>
+              contentTypes.some((selected) =>
+                isSameMediaType(contentType, selected),
+              ),
+            )
+          : response.hasUntypedJson,
         // Set when any media type is binary, which these are not.
         isBlob: false,
       },
@@ -1081,6 +1092,7 @@ const buildResourceRequest = (
   mergeHeadersName: string,
   filterParamsName: string,
   _isExactOptionalPropertyTypes: boolean,
+  context: GlobalTypeContext,
 ): ResourceRequest => {
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
@@ -1146,6 +1158,7 @@ const buildResourceRequest = (
     ? getAngularHeadersExpression(
         `headers?.(${contextName}) ?? {}`,
         headers.requiredNullableKeys,
+        getGlobalTypeNames(context).array,
       )
     : undefined;
   const { headers: staticHeaders, ...staticOptions } = getStaticRequestOptions({
@@ -1425,6 +1438,36 @@ const getHttpResourceVerbImports = (
   ];
 };
 
+// Only a top-level `null` union member makes the response itself nullable:
+// `(Pet | null | Tag)[]` is a non-nullable array of nullable items, so a
+// bodyless sibling must still answer `undefined` for an empty body (#5053).
+const hasTopLevelNull = (value: string): boolean => {
+  let depth = 0;
+  let start = 0;
+  const isNullMember = (end: number) =>
+    value.slice(start, end).trim() === 'null';
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+    if (char === "'" || char === '"' || char === '`') {
+      index++;
+      while (index < value.length && value[index] !== char) {
+        if (value[index] === '\\') index++;
+        index++;
+      }
+    } else if (char === '=' && value[index + 1] === '>') {
+      index++;
+    } else if ('([{<'.includes(char)) {
+      depth++;
+    } else if (')]}>'.includes(char)) {
+      depth = Math.max(0, depth - 1);
+    } else if (char === '|' && depth === 0) {
+      if (isNullMember(index)) return true;
+      start = index + 1;
+    }
+  }
+  return isNullMember(value.length);
+};
+
 const getParseExpression = (
   response: GeneratorVerbOptions['response'],
   factory: HttpResourceFactoryName,
@@ -1458,14 +1501,42 @@ const getParseExpression = (
       ),
     });
 
+  // A bodyless sibling (a 204) answers with an empty body, which the JSON
+  // branch schema would reject; it passes through as the `void` it is
+  // typed as. A nullable schema must still receive a valid JSON `null`
+  // and return it, so only an undefined body skips it (#5053).
+  const hasBodyless = response.types.success.some(
+    (type) => isBodylessResponse(type) || !type.contentType,
+  );
+  const nullable =
+    hasBodyless &&
+    (getSuccessTypes(response).some(
+      (type) =>
+        !!type.contentType &&
+        (!responseTypeOverride || type.value === responseTypeOverride) &&
+        (type.isNullable ||
+          (type.originalSchema && isSchemaNullable(type.originalSchema)) ||
+          hasTopLevelNull(type.value)),
+    ) ||
+      (!responseTypeOverride && hasTopLevelNull(response.definition.success)));
+  const emptyGuard = nullable ? 'raw === undefined' : 'raw == null';
+
   // Dates are converted before the schema validates, since `zod.date()`
   // rejects the wire string.
   if (deserializer) {
     const decoded = `${deserializer.name}(raw as ${responseTypeOverride ?? response.definition.success})`;
-    return `(raw: unknown) => ${resolved ? validate(resolved.schemaRef, 'clone-expression', decoded) : decoded}`;
+    const inner = resolved
+      ? validate(resolved.schemaRef, 'clone-expression', decoded)
+      : decoded;
+    return hasBodyless
+      ? `(raw: unknown) => (${emptyGuard} ? undefined : ${inner})`
+      : `(raw: unknown) => ${inner}`;
   }
 
-  return resolved ? validate(resolved.schemaRef, 'parse-fn') : undefined;
+  if (!resolved) return undefined;
+  return hasBodyless
+    ? `(raw: unknown) => (${emptyGuard} ? undefined : ${validate(resolved.schemaRef, 'clone-expression', 'raw')})`
+    : validate(resolved.schemaRef, 'parse-fn');
 };
 
 // Older versions reject `debugName` in `HttpResourceOptions` as an unknown
@@ -1760,6 +1831,7 @@ const buildHttpResourceFunction = (
     headerHelperNames.merge,
     headerHelperNames.filterParams,
     !!output.tsconfig?.compilerOptions?.exactOptionalPropertyTypes,
+    context,
   );
 
   // Statements emitted at the top of the request factory, before the request
@@ -2193,7 +2265,7 @@ function ${headerHelperNames.merge}(
     const toHeaderValue = (
       value: string | readonly string[],
     ): string | string[] =>
-      Array.isArray(value) ? Array.from(value, String) : String(value);
+      ${getGlobalTypeNames(context).array}.isArray(value) ? ${getGlobalTypeNames(context).array}.from(value, String) : String(value);
     let merged =
       base instanceof HttpHeaders
         ? base

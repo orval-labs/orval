@@ -142,6 +142,7 @@ import {
   withoutUnsupportedError,
   joinPath,
   haveDistinctDiscriminators,
+  hasRenderablePropertyNames,
   reportIgnoredKeywords,
   reportUncheckedConstraints,
   reportUncheckedEncoding,
@@ -363,6 +364,11 @@ export interface ZodValidationSchemaDefinition {
    * when the text itself is not valid.
    */
   decodeJson?: 'always' | 'fallback';
+  /**
+   * Key schema of an `additionalProperties` record, rendered from a string
+   * `propertyNames`.
+   */
+  propertyNames?: ZodValidationSchemaDefinition;
 }
 
 const minAndMaxTypes = new Set(['number', 'integer', 'string', 'array']);
@@ -1189,40 +1195,117 @@ const acceptsEnumValues = (
  *
  * @param name Used in the error for a misplaced boolean `required`. A `$ref`
  *   member is named by its `$ref`, an inline one by its position.
- * @param seen Nodes on the current recursion path, guarding against a
- *   self-referential `allOf`
  */
 const getObjectLevel = (
   schema: OpenApiNonBooleanSchemaObject,
   name: string,
   context: ContextSpec,
-  seen = new Set<object>(),
 ): { properties: Record<string, unknown>; required: string[] } => {
-  const own = isObject(schema.properties)
-    ? (schema.properties as Record<string, unknown>)
-    : {};
-  const required: string[] = [...getRequiredKeys(schema, name)];
-  if (!schema.allOf || seen.has(schema)) return { properties: own, required };
+  // Pass 1 (iterative forward post-order): preserves exact JS key insertion
+  // order and first-forward `getRequiredKeys` error reporting in O(V + E).
+  const orderedKeys: string[] = [];
+  const seenKeyOrder = new Set<string>();
+  const emittedKeys = new Set<object>();
+  const requiredSet = new Set<string>();
+  const forwardVisited = new Set<object>();
+  const forwardStack: Array<{
+    node: OpenApiNonBooleanSchemaObject;
+    label: string;
+    expanded: boolean;
+  }> = [{ node: schema, label: name, expanded: false }];
 
-  seen.add(schema);
+  const recordOwnKeys = (node: OpenApiNonBooleanSchemaObject) => {
+    if (emittedKeys.has(node)) return;
+    emittedKeys.add(node);
+    if (!isObject(node.properties)) return;
+    for (const key of Object.keys(node.properties)) {
+      if (!seenKeyOrder.has(key)) {
+        seenKeyOrder.add(key);
+        orderedKeys.push(key);
+      }
+    }
+  };
+
+  while (forwardStack.length > 0) {
+    const frame = forwardStack.pop();
+    if (!frame) break;
+    const { node, label, expanded } = frame;
+    if (expanded) {
+      recordOwnKeys(node);
+      continue;
+    }
+    if (forwardVisited.has(node)) {
+      recordOwnKeys(node);
+      continue;
+    }
+    forwardVisited.add(node);
+
+    for (const key of getRequiredKeys(node, label) as string[]) {
+      requiredSet.add(key);
+    }
+    forwardStack.push({ node, label, expanded: true });
+    if (node.allOf) {
+      for (let index = node.allOf.length - 1; index >= 0; index--) {
+        const member = node.allOf[index];
+        const resolved = resolveUnionMemberSchema(member, context);
+        if (!resolved) continue;
+        const memberName =
+          isObject(member) && typeof member.$ref === 'string'
+            ? member.$ref
+            : `${label}.allOf[${index}]`;
+        forwardStack.push({
+          node: resolved,
+          label: memberName,
+          expanded: false,
+        });
+      }
+    }
+  }
+
+  // Pass 2 (iterative reverse pre-order, first-write-wins): matches forward
+  // post-order precedence (later allOf members and own properties win) without
+  // recursion or exponential re-traversal on diamond/cyclic allOf graphs.
+  const winners = new Map<string, unknown>();
+  const reverseVisited = new Set<object>();
+  const reverseStack: OpenApiNonBooleanSchemaObject[] = [schema];
+
+  while (reverseStack.length > 0) {
+    const current = reverseStack.pop();
+    if (!current || reverseVisited.has(current)) continue;
+    reverseVisited.add(current);
+
+    if (isObject(current.properties)) {
+      const own = current.properties as Record<string, unknown>;
+      for (const [key, value] of Object.entries(own)) {
+        if (!winners.has(key)) {
+          winners.set(key, value);
+        }
+      }
+    }
+    if (current.allOf) {
+      for (const member of current.allOf) {
+        const resolved = resolveUnionMemberSchema(member, context);
+        if (resolved) {
+          reverseStack.push(resolved);
+        }
+      }
+    }
+  }
+
   const properties: Record<string, unknown> = {};
-  schema.allOf.forEach((member, index) => {
-    const resolved = resolveUnionMemberSchema(member, context);
-    if (!resolved) return;
-    const memberName =
-      isObject(member) && typeof member.$ref === 'string'
-        ? member.$ref
-        : `${name}.allOf[${index}]`;
-    const level = getObjectLevel(resolved, memberName, context, seen);
-    Object.assign(properties, level.properties);
-    required.push(...level.required);
-  });
-  Object.assign(properties, own);
-  // `seen` tracks the current path only: a schema reached again through a
-  // later sibling must still be collected so that sibling wins.
-  seen.delete(schema);
-
-  return { properties, required };
+  for (const key of orderedKeys) {
+    if (key === '__proto__') {
+      Object.defineProperty(properties, key, {
+        value: winners.get(key),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      properties[key] = winners.get(key);
+    }
+  }
+  return { properties, required: [...requiredSet] };
 };
 
 // The schema a default is read with. Keywords beside a ref narrow its target.
@@ -1330,41 +1413,38 @@ const collectReachableObjectKeys = (
   declaredKeys = new Set<string>(),
   seen = new Set<unknown>(),
 ): { declaredKeys: Set<string>; hasAdditionalProperties: boolean } => {
-  if (!isObject(node)) {
-    return { declaredKeys, hasAdditionalProperties: false };
-  }
-  const key = getSchemaNodeKey(node);
-  if (seen.has(key)) {
-    return { declaredKeys, hasAdditionalProperties: false };
-  }
-  seen.add(key);
+  let hasAdditionalProperties = false;
+  const stack: unknown[] = [node];
 
-  const schema = resolveDefaultSchema(node, context);
-  if (!schema) {
-    return { declaredKeys, hasAdditionalProperties: false };
-  }
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!isObject(current)) continue;
+    const key = getSchemaNodeKey(current);
+    if (seen.has(key)) continue;
+    seen.add(key);
 
-  let hasAdditionalProperties =
-    schema.additionalProperties !== undefined &&
-    schema.additionalProperties !== false;
+    const schema = resolveDefaultSchema(current, context);
+    if (!schema) continue;
 
-  if (isObject(schema.properties)) {
-    for (const propKey of Object.keys(schema.properties)) {
-      declaredKeys.add(propKey);
+    if (
+      schema.additionalProperties !== undefined &&
+      schema.additionalProperties !== false
+    ) {
+      hasAdditionalProperties = true;
     }
-  }
 
-  for (const composition of ['allOf', 'oneOf', 'anyOf'] as const) {
-    const members = schema[composition];
-    if (!Array.isArray(members)) continue;
-    for (const member of members) {
-      const result = collectReachableObjectKeys(
-        member,
-        context,
-        declaredKeys,
-        seen,
-      );
-      if (result.hasAdditionalProperties) hasAdditionalProperties = true;
+    if (isObject(schema.properties)) {
+      for (const propKey of Object.keys(schema.properties)) {
+        declaredKeys.add(propKey);
+      }
+    }
+
+    for (const composition of ['anyOf', 'oneOf', 'allOf'] as const) {
+      const members = schema[composition];
+      if (!Array.isArray(members)) continue;
+      for (let index = members.length - 1; index >= 0; index--) {
+        stack.push(members[index]);
+      }
     }
   }
 
@@ -1866,7 +1946,8 @@ const isFaithfullyRendered = (
           key === 'not' &&
           isObject(concrete.not) &&
           Object.keys(concrete.not).length === 0
-        ),
+        ) &&
+        !(key === 'propertyNames' && hasRenderablePropertyNames(concrete)),
     ) ||
     leavesOutObjectEnum(concrete)
   ) {
@@ -4097,8 +4178,7 @@ export const generateZodValidationSchemaDefinition = (
         }
 
         if (schema.additionalProperties) {
-          functions.push([
-            'additionalProperties',
+          const additionalPropertiesDefinition =
             generateZodValidationSchemaDefinition(
               isBoolean(schema.additionalProperties)
                 ? {}
@@ -4115,7 +4195,33 @@ export const generateZodValidationSchemaDefinition = (
                 schemaExtension: rules?.schemaExtension,
                 urlEncoded,
               },
-            ),
+            );
+          if (hasRenderablePropertyNames(schema)) {
+            const propertyNames =
+              schema.propertyNames as OpenApiNonBooleanSchemaObject;
+            additionalPropertiesDefinition.propertyNames =
+              generateZodValidationSchemaDefinition(
+                {
+                  ...propertyNames,
+                  type: propertyNames.type ?? 'string',
+                },
+                additionalContext,
+                camel(`${name}-property-names`),
+                strict,
+                isZodV4,
+                {
+                  required: true,
+                  path: joinPath(path, 'propertyNames'),
+                  constNameRegistry,
+                  useReusableSchemas,
+                  schemaExtension: rules?.schemaExtension,
+                  urlEncoded,
+                },
+              );
+          }
+          functions.push([
+            'additionalProperties',
+            additionalPropertiesDefinition,
           ]);
 
           break;
@@ -4484,6 +4590,8 @@ interface MergedAllOfObject {
   /** Whether a merged member explicitly set `additionalProperties: false`. */
   explicitlyClosed: boolean;
   nullable: boolean;
+  /** Key schemas of absorbed records, which every wire key has to match. */
+  keySchemas: ZodValidationSchemaDefinition[];
   defaultEntry?: MergedDefault;
 }
 
@@ -4675,6 +4783,48 @@ const isUnconstrainedAdditionalValue = (
   );
 };
 
+// The key schema of a record part, or undefined when it accepts every key, as a
+// bare `string` does.
+const getConstrainedKeySchema = ({
+  functions,
+}: ZodValidationSchemaDefinition):
+  | ZodValidationSchemaDefinition
+  | undefined => {
+  const [fn, args] = functions[0];
+  if (fn !== 'additionalProperties') return undefined;
+  const { propertyNames } = args as ZodValidationSchemaDefinition;
+  return propertyNames?.functions.some(
+    ([name]) => name !== 'string' && !ANNOTATION_FUNCTIONS.has(name),
+  )
+    ? propertyNames
+    : undefined;
+};
+
+// A record that checks the wire keys of a merged object and outputs `{}`, to
+// intersect with that object. It parses the raw input, so a key that a default
+// adds is not checked, and its output brings no wire key back. Zod 4 drops the
+// unrecognized keys that only one side of an intersection reports, so for a
+// closed object the record rejects undeclared keys as well.
+const renderKeyCheck = (
+  keyExpr: string,
+  variant: ZodVariantOption,
+  closedKeys: string[] | undefined,
+): string => {
+  const isDeclared =
+    closedKeys && `(key) => ${JSON.stringify(closedKeys)}.includes(key)`;
+  if (variant === 'mini') {
+    const key = isDeclared
+      ? `${keyExpr}.check(${zodMiniCall('refine', isDeclared)})`
+      : keyExpr;
+    return zodMiniCall(
+      'pipe',
+      `${zodMiniCall('record', `${key}, ${zodMiniCall('unknown')}`)}, ${zodMiniCall('transform', '() => ({})')}`,
+    );
+  }
+  const key = isDeclared ? `${keyExpr}.refine(${isDeclared})` : keyExpr;
+  return `zod.record(${key}, zod.unknown()).transform(() => ({}))`;
+};
+
 const isAllowedOpenPartTail = (rest: [string, unknown][]): boolean =>
   rest.every(
     ([fn]) =>
@@ -4720,6 +4870,7 @@ const mergeAllOfObjectParts = (
   const properties: Record<string, ZodValidationSchemaDefinition> = {};
   let allowsAny = false;
   let hasAbsorbedOpenPart = false;
+  const keySchemas: ZodValidationSchemaDefinition[] = [];
   const hasExplicitlyClosed =
     allowOpenParts &&
     allOfArgs.some((part) => explicitlyClosedDefinitions.has(part));
@@ -4733,6 +4884,8 @@ const mergeAllOfObjectParts = (
     // Open-part annotations are intentionally omitted, matching regular merged parts. (#5162)
     if (allowOpenParts && isAbsorbedOpenPart(part)) {
       hasAbsorbedOpenPart = true;
+      const keySchema = getConstrainedKeySchema(part);
+      if (keySchema) keySchemas.push(keySchema);
       continue;
     }
     // A loose object without properties is a bare `type: object`, which is
@@ -4785,6 +4938,7 @@ const mergeAllOfObjectParts = (
     closed: allOfArgs.some(({ functions: [[fn]] }) => fn !== 'openObject'),
     explicitlyClosed: hasExplicitlyClosed,
     nullable: nullableOverride ?? allOfArgs.every(isNullablePart),
+    keySchemas,
     defaultEntry,
   };
 };
@@ -6452,6 +6606,7 @@ ${Object.entries(objectArgs)
         closed,
         explicitlyClosed,
         nullable: mergedNullable,
+        keySchemas,
       } = merged;
       let rendered: MiniRendered;
       if (additional === 'any') {
@@ -6489,6 +6644,17 @@ ${Object.entries(objectArgs)
             beforeRename,
             variant,
             isZodV4 ? 4 : 3,
+          ),
+        };
+      }
+      for (const keySchema of keySchemas) {
+        appendConsts(keySchema.consts);
+        const key = renderMiniDefinition(keySchema, fieldPath).expr;
+        rendered = {
+          kind: 'intersection',
+          expr: zodMiniCall(
+            'intersection',
+            `${rendered.expr}, ${renderKeyCheck(key, variant, additional ? undefined : Object.keys(mergedProperties))}`,
           ),
         };
       }
@@ -6743,6 +6909,15 @@ ${Object.entries(objectArgs)
 
       if (fn === 'additionalProperties') {
         const additionalPropertiesArgs = args as ZodValidationSchemaDefinition;
+        let keyExpr = zodMiniCall('string');
+        if (additionalPropertiesArgs.propertyNames) {
+          const key = renderMiniDefinition(
+            additionalPropertiesArgs.propertyNames,
+            fieldPath,
+          );
+          appendConsts(additionalPropertiesArgs.propertyNames.consts);
+          keyExpr = key.expr;
+        }
         const rendered = renderMiniDefinition(
           additionalPropertiesArgs,
           fieldPath,
@@ -6751,10 +6926,7 @@ ${Object.entries(objectArgs)
           appendConsts(additionalPropertiesArgs.consts);
         }
         current = {
-          expr: zodMiniCall(
-            'record',
-            `${zodMiniCall('string')}, ${rendered.expr}`,
-          ),
+          expr: zodMiniCall('record', `${keyExpr}, ${rendered.expr}`),
           kind: 'object',
         };
         continue;
@@ -7032,6 +7204,7 @@ ${Object.entries(objectArgs)
       closed,
       explicitlyClosed,
       nullable: mergedNullable,
+      keySchemas,
     } = merged;
     const objectType =
       additional === 'any' && isZodV4
@@ -7092,6 +7265,15 @@ ${Object.entries(mergedProperties)
         variant,
         isZodV4 ? 4 : 3,
       );
+    }
+    for (const keySchema of keySchemas) {
+      appendConsts(keySchema.consts);
+      const key = parsePropertyChain(keySchema.functions, fieldPath);
+      objectString += `.and(${renderKeyCheck(
+        `${key.startsWith('.') ? 'zod' : ''}${key}`,
+        variant,
+        additional ? undefined : Object.keys(mergedProperties),
+      )})`;
     }
     const renames = mergePropertyRenames(parts, Object.keys(mergedProperties));
     if (renames.length > 0) {
@@ -7332,6 +7514,17 @@ ${Object.entries(mergedProperties)
 
     if (fn === 'additionalProperties') {
       const additionalPropertiesArgs = args as ZodValidationSchemaDefinition;
+      let keyWithZod = 'zod.string()';
+      if (additionalPropertiesArgs.propertyNames) {
+        const key = parsePropertyChain(
+          additionalPropertiesArgs.propertyNames.functions,
+          fieldPath,
+        );
+        keyWithZod = `${key.startsWith('.') ? 'zod' : ''}${key}`;
+        if (Array.isArray(additionalPropertiesArgs.propertyNames.consts)) {
+          appendConsts(additionalPropertiesArgs.propertyNames.consts);
+        }
+      }
       const value = parsePropertyChain(
         additionalPropertiesArgs.functions,
         fieldPath,
@@ -7340,7 +7533,7 @@ ${Object.entries(mergedProperties)
       if (Array.isArray(additionalPropertiesArgs.consts)) {
         appendConsts(additionalPropertiesArgs.consts);
       }
-      return `zod.record(zod.string(), ${valueWithZod})`;
+      return `zod.record(${keyWithZod}, ${valueWithZod})`;
     }
 
     if (fn === 'catchall') {
@@ -7713,6 +7906,104 @@ export const dereference = (
 };
 
 /**
+ * Rewrites the items of a multipart array that are files, also as members of a
+ * `oneOf` or `anyOf`, so that the array is generated like any other one.
+ * Returns `undefined` when no item is a file.
+ *
+ * `original` is `items` before its references were resolved. Members that are
+ * not files are taken from there.
+ */
+const toFileItems = (
+  items: OpenApiSchemaObject,
+  original: unknown,
+  contentType: string | undefined,
+  context: ContextSpec,
+  path: string,
+): OpenApiNonBooleanSchemaObject | undefined => {
+  if (typeof items !== 'object') return undefined;
+  const { override } = context.output;
+  // What the type generator does not type as a file, whatever its media type.
+  // The generic path already makes a `format: binary` item a Blob.
+  if (
+    resolveZodType(items) === 'never' ||
+    items.const !== undefined ||
+    items.format === 'binary' ||
+    isDateFormatType(items.format, override) ||
+    getCustomFormatType(items, override)
+  ) {
+    return undefined;
+  }
+
+  const unionKey = items.oneOf ? 'oneOf' : items.anyOf ? 'anyOf' : undefined;
+  if (unionKey) {
+    const originalMembers = isObject(original) ? original[unionKey] : undefined;
+    const members = items[unionKey] as OpenApiSchemaObject[];
+    const originals = Array.isArray(originalMembers)
+      ? (originalMembers as OpenApiSchemaObject[])
+      : members;
+    const files = members.map((member, index) =>
+      toFileItems(
+        member,
+        originals[index],
+        contentType,
+        context,
+        joinPath(path, `${unionKey}[${index}]`),
+      ),
+    );
+    if (!files.some(Boolean)) return undefined;
+    reportIgnoredKeywords(items, context, path);
+    const { [unionKey]: _, ...siblings } = items;
+    // A text member becomes a union, which hides that the members of a `oneOf`
+    // are exclusive. Where they are, `anyOf` accepts the same values.
+    const isExclusive =
+      unionKey === 'oneOf' &&
+      areExclusive(
+        members.map((member) =>
+          typeof member === 'object' ? member : undefined,
+        ),
+      );
+    return {
+      ...siblings,
+      [isExclusive ? 'anyOf' : unionKey]: files.map(
+        (file, index) => file ?? originals[index],
+      ),
+    };
+  }
+
+  const fileType = getFormDataFieldFileType(items, contentType);
+  if (!fileType) return undefined;
+  // The rewrite drops or moves the keywords, so report them where they are.
+  reportIgnoredKeywords(items, context, path);
+  const file: OpenApiNonBooleanSchemaObject = {
+    type: 'string',
+    contentMediaType: 'application/octet-stream',
+  };
+  if (fileType === 'binary') {
+    return {
+      ...file,
+      ...(isSchemaNullable(items) && { type: ['string', 'null'] }),
+      ...(items.description && { description: items.description }),
+    };
+  }
+  // The keywords of a text item constrain the string, not the file.
+  const { contentMediaType: _, ...text } = items;
+  // The client makes a text file of a string.
+  return context.jsonInput ? text : { anyOf: [file, text] };
+};
+
+// Whether items from `toFileItems` are files only, so that no default fits.
+const isFileOnly = (items: OpenApiSchemaObject): boolean => {
+  if (typeof items !== 'object') return false;
+  const members = (items.oneOf ?? items.anyOf) as
+    | OpenApiSchemaObject[]
+    | undefined;
+  return members
+    ? members.every((member) => isFileOnly(member))
+    : items.format === 'binary' ||
+        isOctetStreamContentType(items.contentMediaType);
+};
+
+/**
  * Generate zod schema for form-data request body.
  * Handles file type detection for top-level properties based on encoding.contentType
  * and contentMediaType. Mirrors type gen's resolveFormDataRootObject.
@@ -7750,6 +8041,8 @@ export const generateFormDataZodSchema = (
 
   // Precompute file type overrides for top-level properties only
   const propertyOverrides: Record<string, ZodValidationSchemaDefinition> = {};
+  // Array properties whose items are files, with the items made explicit.
+  const fileArrays: Record<string, OpenApiSchemaObject> = {};
 
   if (schema.properties) {
     for (const key of Object.keys(schema.properties)) {
@@ -7796,13 +8089,49 @@ export const generateFormDataZodSchema = (
           fileFunctions.push(['optional', undefined]);
         }
         propertyOverrides[key] = { functions: fileFunctions, consts: [] };
+      } else if (
+        resolvedPropSchema?.items &&
+        resolveZodType(resolvedPropSchema) === 'array'
+      ) {
+        const itemsPath = joinPath(joinPath(name, key), 'items');
+        const resolvedItems = dereference(
+          resolvedPropSchema.items as
+            | OpenApiSchemaObject
+            | OpenApiReferenceObject,
+          context,
+          itemsPath,
+          { quiet: true },
+        );
+        const fileItems = toFileItems(
+          resolvedItems,
+          resolvedPropSchema.items,
+          encoding?.[key]?.contentType,
+          context,
+          itemsPath,
+        );
+        if (fileItems) {
+          // Only the items change, so the array keeps its bounds, default,
+          // metadata and nullability.
+          const fileArray = { ...resolvedPropSchema, items: fileItems };
+          // A filled default has strings, which are not files. It is dropped,
+          // like the default of a single file.
+          if (isFilledDefault(fileArray.default) && isFileOnly(fileItems)) {
+            delete fileArray.default;
+          }
+          fileArrays[key] = fileArray;
+        }
       }
     }
   }
 
   // Delegate to generic handler with file type overrides
   return generateZodValidationSchemaDefinition(
-    schema,
+    Object.keys(fileArrays).length > 0
+      ? {
+          ...schema,
+          properties: { ...schema.properties, ...fileArrays },
+        }
+      : schema,
     formContext,
     name,
     strict,
@@ -8561,26 +8890,32 @@ const getModelRenames = (
   seen = new Set<object>(),
 ): ReadonlyMap<string, ReadonlySet<string>> => {
   const convention = getPropertyNamingConvention(context.output);
-  const resolved = resolveUnionMemberSchema(schema, context);
-  if (!resolved || seen.has(resolved)) return renames;
-  seen.add(resolved);
+  const stack: (OpenApiSchemaObject | OpenApiReferenceObject)[] = [schema];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) continue;
+    const resolved = resolveUnionMemberSchema(current, context);
+    if (!resolved || seen.has(resolved)) continue;
+    seen.add(resolved);
 
-  const keys = Object.keys(resolved.properties ?? {});
-  const converted = new Map(
-    (convention ? getRenamedPropertyKeys(keys, convention) : []).map(
-      ({ from, to }) => [from, to],
-    ),
-  );
-  for (const key of keys) {
-    const names = renames.get(key) ?? new Set();
-    renames.set(key, names.add(converted.get(key) ?? key));
-  }
-  for (const member of [
-    ...(resolved.allOf ?? []),
-    ...(resolved.oneOf ?? []),
-    ...(resolved.anyOf ?? []),
-  ]) {
-    getModelRenames(member, context, renames, seen);
+    const keys = Object.keys(resolved.properties ?? {});
+    const converted = new Map(
+      (convention ? getRenamedPropertyKeys(keys, convention) : []).map(
+        ({ from, to }) => [from, to],
+      ),
+    );
+    for (const key of keys) {
+      const names = renames.get(key) ?? new Set();
+      renames.set(key, names.add(converted.get(key) ?? key));
+    }
+    const members = [
+      ...(resolved.allOf ?? []),
+      ...(resolved.oneOf ?? []),
+      ...(resolved.anyOf ?? []),
+    ];
+    for (let index = members.length - 1; index >= 0; index--) {
+      stack.push(members[index]);
+    }
   }
   return renames;
 };

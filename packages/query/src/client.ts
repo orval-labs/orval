@@ -295,6 +295,7 @@ export const generateAngularHttpRequestFunction = (
       isAngular,
       paramsFilter,
       paramsExpression: paramsEncoding ? 'encodedParams' : undefined,
+      arrayTypeName: getGlobalTypeNames(context).array,
     });
 
     // A mutator for another `httpClient` takes its options second.
@@ -306,6 +307,7 @@ export const generateAngularHttpRequestFunction = (
             body: serializedBody,
             headers,
             isAngular,
+            arrayTypeName: getGlobalTypeNames(context).array,
           }),
           isRequired: !!context.output.optionsParamRequired,
           reservedSchemaNames: context.reservedSchemaNames,
@@ -441,6 +443,7 @@ export const generateAngularHttpRequestFunction = (
         )
       : buildAngularParamsFilterExpression({
           recordTypeName: getGlobalTypeNames(context).record,
+          arrayTypeName: getGlobalTypeNames(context).array,
           paramsExpression:
             mergedParams ?? (hasParamsHook ? 'params ?? {}' : operationParams),
           requiredNullableParamKeys: queryParams?.requiredNullableKeys,
@@ -495,7 +498,11 @@ export const generateAngularHttpRequestFunction = (
       })
     : undefined;
   const declaredHeaders = headers
-    ? getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)
+    ? getAngularHeadersExpression(
+        'headers ?? {}',
+        headers.requiredNullableKeys,
+        getGlobalTypeNames(context).array,
+      )
     : undefined;
   // `set` replaces a header in any case, so these come last. `Accept` is the
   // media type that `responseType` belongs to.
@@ -509,6 +516,7 @@ export const generateAngularHttpRequestFunction = (
         jsonBody,
         declaredHeaders,
         staticHeaders: configured.staticHeaders,
+        arrayTypeName: getGlobalTypeNames(context).array,
         recordTypeName: getGlobalTypeNames(context).record,
       })}${setHeaders}`,
     );

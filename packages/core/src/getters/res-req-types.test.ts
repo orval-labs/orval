@@ -1380,6 +1380,138 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       ['history', '2026-01-02T03:04:05.000Z'],
     ];
 
+    it.each([
+      {
+        type: ['string', 'null'],
+        format: 'date',
+        enum: ['2026-01-01', null],
+      },
+      {
+        anyOf: [
+          { type: 'string', format: 'date', enum: ['2026-01-01'] },
+          { type: 'null' },
+        ],
+      },
+    ] as OpenApiSchemaObject[])(
+      'skips the null items of a date enum array: %j',
+      (items) => {
+        const days: OpenApiSchemaObject = { type: 'array', items };
+        const values = ['2026-01-01', null];
+
+        const [field] = getResReqTypes(
+          requestBody({ type: 'object', properties: { days } }),
+          'Event',
+          useDatesContext,
+        );
+        expect(formEntries(field.formData, { days: values })).toEqual([
+          ['days', '2026-01-01'],
+        ]);
+
+        const [root] = getResReqTypes(
+          requestBody(days),
+          'Event',
+          useDatesContext,
+        );
+        expect(formEntries(root.formData, values)).toEqual([
+          ['data', '2026-01-01'],
+        ]);
+      },
+    );
+
+    it.each(['multipart/form-data', 'application/x-www-form-urlencoded'])(
+      'serializes date enums without a type in %s',
+      (contentType) => {
+        const [result] = getResReqTypes(
+          requestBody(
+            {
+              type: 'object',
+              required: ['day', 'mixed'],
+              properties: {
+                day: { format: 'date', enum: ['2026-01-01', null] },
+                mixed: { format: 'date', enum: ['2026-01-01', 1] },
+              },
+            },
+            contentType,
+          ),
+          'Event',
+          useDatesContext,
+        );
+        const code = result.formData ?? result.formUrlEncoded;
+
+        expect(code).toContain('append(`mixed`, $toFormValue(');
+        expect(formEntries(code, { day: null, mixed: 1 })).toEqual([
+          ['mixed', '1'],
+        ]);
+        expect(
+          formEntries(code, { day: '2026-01-01', mixed: '2026-01-01' }),
+        ).toEqual([
+          ['day', '2026-01-01'],
+          ['mixed', '2026-01-01'],
+        ]);
+      },
+    );
+
+    const nullableDay = {
+      type: ['string', 'null'],
+      format: 'date',
+      enum: ['2026-01-01', null],
+    };
+    it.each(
+      [
+        { allOf: [nullableDay] },
+        { allOf: [nullableDay, { minLength: 1 }] },
+        { anyOf: [{ allOf: [nullableDay] }, { type: 'string' }] },
+      ].flatMap((day) =>
+        ['multipart/form-data', 'application/x-www-form-urlencoded'].map(
+          (contentType) => [day as OpenApiSchemaObject, contentType] as const,
+        ),
+      ),
+    )('skips the null of a composed date enum %j in %s', (day, contentType) => {
+      const [result] = getResReqTypes(
+        requestBody(
+          {
+            type: 'object',
+            required: ['day', 'days'],
+            properties: { day, days: { type: 'array', items: day } },
+          },
+          contentType,
+        ),
+        'Event',
+        useDatesContext,
+      );
+
+      expect(
+        formEntries(result.formData ?? result.formUrlEncoded, {
+          day: null,
+          days: [null, '2026-01-01'],
+        }),
+      ).toEqual([['days', '2026-01-01']]);
+    });
+
+    it.each(['multipart/form-data', 'application/x-www-form-urlencoded'])(
+      'skips a null date enum body in %s',
+      (contentType) => {
+        const [result] = getResReqTypes(
+          requestBody(
+            {
+              type: ['string', 'null'],
+              format: 'date',
+              enum: ['2026-01-01', null],
+            },
+            contentType,
+          ),
+          'Event',
+          useDatesContext,
+        );
+        const code = result.formData ?? result.formUrlEncoded;
+
+        expect(formEntries(code, null)).toEqual([]);
+        expect(formEntries(code, '2026-01-01')).toEqual([
+          ['data', '2026-01-01'],
+        ]);
+      },
+    );
+
     it('serializes Date values as ISO strings in multipart bodies', () => {
       const [result] = getResReqTypes(
         requestBody(eventSchema),
@@ -4669,3 +4801,58 @@ describe.each([
     });
   },
 );
+
+describe('getResReqTypes ($ref request body with readOnly properties)', () => {
+  const plain: OpenApiSchemaObject = {
+    type: 'object',
+    properties: { name: { type: 'string' } },
+  };
+
+  const getFlag = (content: Record<string, OpenApiSchemaObject>) => {
+    const context = extendContext({
+      spec: {
+        components: {
+          requestBodies: {
+            PetBody: {
+              content: Object.fromEntries(
+                Object.entries(content).map(([contentType, schema]) => [
+                  contentType,
+                  { schema },
+                ]),
+              ),
+            },
+          },
+        },
+      },
+    });
+
+    const [result] = getResReqTypes(
+      [['requestBody', { $ref: '#/components/requestBodies/PetBody' }]],
+      'CreatePet',
+      context,
+    );
+
+    return result.hasReadonlyProps;
+  };
+
+  it.each([
+    'application/json',
+    'multipart/form-data',
+    'application/x-www-form-urlencoded',
+  ])('flags a %s body', (contentType) => {
+    expect(getFlag({ [contentType]: schemaWithReadOnly })).toBe(true);
+  });
+
+  it('flags a readOnly property of a later media type', () => {
+    expect(
+      getFlag({
+        'application/json': plain,
+        'application/xml': schemaWithReadOnly,
+      }),
+    ).toBe(true);
+  });
+
+  it('does not flag a body without readOnly properties', () => {
+    expect(getFlag({ 'application/json': plain })).toBe(false);
+  });
+});

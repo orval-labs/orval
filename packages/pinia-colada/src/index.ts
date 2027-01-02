@@ -289,6 +289,7 @@ export const builder =
           ? parameters.map((parameter) => parameter.replace('?:', ':'))
           : parameters;
       const optionsPrefix = hookMutator ? 'use' : 'get';
+      const { partial } = getGlobalTypeNames(options.context);
       const query = verb.verb === 'get' || verb.verb === 'head';
       // Resolved for mutations too, which warn if they opt in explicitly.
       const infiniteParam = getInfiniteQueryParam(verb);
@@ -307,7 +308,7 @@ export const builder =
         const getOptions = `${optionsPrefix}${title}QueryOptions`;
         const generic = `<TError = ${error}, TInitial extends ${data} | undefined = undefined>`;
         const optionType = `DefineQueryOptions<${data}, TError, TInitial>`;
-        const configType = `{ query?: Partial<Omit<${optionType}, 'query'>>; ${requestOption} }`;
+        const configType = `{ query?: ${partial}<Omit<${optionType}, 'query'>>; ${requestOption} }`;
         const requestArgs = [
           ...args,
           ...(hasRequestOptions
@@ -364,7 +365,7 @@ ${hookMutator ? `  const ${factory} = ${getOptions}();\n` : ''}  return useColad
           const infiniteOptionType = `DefineInfiniteQueryOptions<${data}, TError, ${pageParamType}, TInitial>`;
           // Colada needs both page param options, so the argument is required,
           // and so are the ones before it.
-          const infiniteConfigType = `{ query: Partial<Omit<${infiniteOptionType}, 'query'>> & Pick<${infiniteOptionType}, 'initialPageParam' | 'getNextPageParam'>; ${requestOption} }`;
+          const infiniteConfigType = `{ query: ${partial}<Omit<${infiniteOptionType}, 'query'>> & Pick<${infiniteOptionType}, 'initialPageParam' | 'getNextPageParam'>; ${requestOption} }`;
           const withRequired = (parameters: string[], configType: string) =>
             [
               ...parameters.map((parameter) => parameter.replace('?:', ':')),

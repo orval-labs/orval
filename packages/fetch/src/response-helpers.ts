@@ -5,6 +5,7 @@ import {
   generateResponseDateDeserializer,
   getArrayResponseSchema,
   getContentTypeExpression,
+  getGlobalTypeNames,
   getResponseStatusCondition,
   type GeneratorOptions,
   type GeneratorVerbOptions,
@@ -587,14 +588,15 @@ export const getNdJsonErrorBlobCondition = (
 };
 
 /** The declared type of an operation returning its body without an envelope. */
-export const getNdJsonBareType = ({
-  response,
-  mutator,
-}: Pick<GeneratorVerbOptions, 'response' | 'mutator'>): string => {
+export const getNdJsonBareType = (
+  { response, mutator }: Pick<GeneratorVerbOptions, 'response' | 'mutator'>,
+  context: ContextSpec,
+): string => {
+  const { response: rawResponse } = getGlobalTypeNames(context);
   const entryType = getNdJsonEntryType({ response, mutator });
   const streamType = entryType
-    ? `Response & AsyncIterable<${entryType}>`
-    : 'Response';
+    ? `${rawResponse} & AsyncIterable<${entryType}>`
+    : rawResponse;
   if (getNdJsonMode(response) === 'stream') return streamType;
   const bodyTypes = new Set(
     getSuccessEntries(response)

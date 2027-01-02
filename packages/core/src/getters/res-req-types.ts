@@ -153,6 +153,178 @@ const getMediaTypeSchema = (
   return mediaType.schema ?? undefined;
 };
 
+/** Schema keywords that do not constrain the instance. */
+const ANNOTATION_KEYS = new Set([
+  '$anchor',
+  '$comment',
+  '$schema',
+  '$defs',
+  '$id',
+  'default',
+  'deprecated',
+  'description',
+  'discriminator',
+  'example',
+  'examples',
+  'externalDocs',
+  'readOnly',
+  'summary',
+  'title',
+  'writeOnly',
+  'xml',
+]);
+
+/**
+ * Whether a body schema admits a top-level `null`, following `$ref`s:
+ * `isSchemaNullable` alone cannot see behind a reference, and a nullable
+ * array item must not count (#5053).
+ */
+const admitsTopLevelNull = (
+  root: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  context: ContextSpec,
+): boolean => {
+  if (root === undefined) return false;
+  // Each pass visits a schema once, however many paths lead to it; without
+  // this a diamond of `anyOf` refs is walked once per path. A schema in a
+  // cycle is read before its answer is known, so repeat when it changes,
+  // as in `getJsonKinds` in body.ts.
+  const known = new Map<unknown, boolean>();
+  const unfinished = new Set<unknown>();
+  const readUnfinished = new Set<unknown>();
+  const outdated = new Set<unknown>();
+  let visited = new Set<unknown>();
+  let unfinishedReads = 0;
+
+  const visit = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  ): boolean => {
+    if (schema === undefined) return false;
+    // A reference is keyed by its `$ref`, as it can be a new copy each time.
+    const key = isInlineSchema(schema) ? schema : schema.$ref;
+    const before = known.get(key) ?? false;
+    if (visited.has(key)) {
+      if (unfinished.has(key)) {
+        readUnfinished.add(key);
+        unfinishedReads++;
+      }
+      return before;
+    }
+    visited.add(key);
+    unfinished.add(key);
+    const admits = compute(schema);
+    unfinished.delete(key);
+    if (readUnfinished.delete(key) && admits !== before) outdated.add(key);
+    known.set(key, admits);
+    return admits;
+  };
+
+  const compute = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  ): boolean => {
+    if (!isInlineSchema(schema)) {
+      // One step at a time for a local component, so an alias cycle
+      // (`A` -> `B` -> `A`) ends at `visited` instead of recursing inside
+      // `resolveRef` (#5053).
+      const local = /^#\/components\/schemas\/(.+)$/
+        .exec(schema.$ref)?.[1]
+        ?.replaceAll('~1', '/')
+        .replaceAll('~0', '~');
+      let decoded = local;
+      try {
+        decoded = local === undefined ? undefined : decodeURIComponent(local);
+      } catch {
+        // A malformed escape keeps the raw name; the lookup just misses.
+      }
+      const target =
+        decoded === undefined
+          ? undefined
+          : context.spec.components?.schemas?.[decoded];
+      return visit(
+        target ?? resolveRef<OpenApiSchemaObject>(schema, context).schema,
+      );
+    }
+    if (isBooleanJsonSchema(schema)) return schema;
+    // Sibling constraints combine with the variants by AND, so a `type`,
+    // `enum` or `const` without `null` rejects it whatever a variant
+    // admits (#5053). OAS 3.0 `nullable: true` adds `null` back.
+    if ((schema as { nullable?: boolean }).nullable !== true) {
+      if (
+        schema.type !== undefined &&
+        ![schema.type].flat().includes('null' as never)
+      ) {
+        return false;
+      }
+      if (Array.isArray(schema.enum) && !schema.enum.includes(null)) {
+        return false;
+      }
+      if (schema.const !== undefined && schema.const !== null) return false;
+    }
+    const anyOf = Array.isArray(schema.anyOf) ? schema.anyOf : [];
+    const oneOf = Array.isArray(schema.oneOf) ? schema.oneOf : [];
+    const allOf = Array.isArray(schema.allOf) ? schema.allOf : [];
+    if (anyOf.length + oneOf.length + allOf.length > 0) {
+      // Composition keywords combine by AND, and `oneOf` admits `null`
+      // only when exactly one branch does. In a cycle that rule has no
+      // fixpoint (a branch flipping to `true` flips the count back), so
+      // a branch read before its answer is known falls back to `anyOf`.
+      const readsBefore = unfinishedReads;
+      const oneOfAdmits = oneOf.map((branch) => visit(branch));
+      const oneOfCyclic = unfinishedReads > readsBefore;
+      return (
+        (anyOf.length === 0 || anyOf.some((branch) => visit(branch))) &&
+        (oneOf.length === 0 ||
+          (oneOfCyclic
+            ? oneOfAdmits.some(Boolean)
+            : oneOfAdmits.filter(Boolean).length === 1)) &&
+        allOf.every((branch) => visit(branch))
+      );
+    }
+    if ((schema as { nullable?: boolean }).nullable === true) return true;
+    if (isSchemaNullable(schema)) return true;
+    if (schema.const === null) return true;
+    // An unconstrained schema (annotations only) admits `null` like any
+    // other value, so it does not block an `allOf` (#5053).
+    if (
+      Object.keys(schema).every(
+        (key) => ANNOTATION_KEYS.has(key) || key.startsWith('x-'),
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  // A recursive `oneOf`/`allOf` pair can flip answers every pass, so
+  // `outdated` never empties. The transition is deterministic, so a
+  // repeated state means it will never settle; answer from the cycle
+  // then, as the helper before memoization did, rather than hang
+  // (#5053).
+  const keyIds = new Map<unknown, number>();
+  const seenStates = new Map<string, boolean>();
+  let admits: boolean;
+  do {
+    outdated.clear();
+    visited = new Set();
+    admits = visit(root);
+    if (outdated.size > 0) {
+      const state = [...known]
+        .map(([key, value]) => {
+          if (!keyIds.has(key)) keyIds.set(key, keyIds.size);
+          return `${keyIds.get(key)}:${value ? 1 : 0}`;
+        })
+        .join(',');
+      const cycleStart = [...seenStates.keys()].indexOf(state);
+      if (cycleStart >= 0) {
+        // Admit `null` only if some pass in the cycle did; a sibling
+        // that rejects it in every pass still wins.
+        return [...seenStates.values()].slice(cycleStart).some(Boolean);
+      }
+      seenStates.set(state, admits);
+    }
+  } while (outdated.size > 0);
+  return admits;
+};
+
 function getResReqContentTypes({
   mediaType,
   mediaSchema,
@@ -248,6 +420,12 @@ function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
   );
 }
 
+/** Whether the schema has a `readOnly` property, at any depth. */
+const hasReadonlySchemaProps = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  context: ContextSpec,
+) => schema !== undefined && resolveValue({ schema, context }).hasReadonlyProps;
+
 export function getResReqTypes(
   responsesOrRequests: [
     string,
@@ -323,14 +501,47 @@ export function getResReqTypes(
         const { contentType, mediaType } = firstEntry;
         const additionalRepresentations = representations
           .slice(1)
-          .map(({ contentType, mediaType }) => ({
-            contentType,
-            originalSchema: getMediaTypeSchema(mediaType, contentType, context),
-          }));
+          .map(({ contentType, mediaType }) => {
+            const originalSchema = getMediaTypeSchema(
+              mediaType,
+              contentType,
+              context,
+            );
+            return {
+              contentType,
+              originalSchema,
+              ...(admitsTopLevelNull(originalSchema, context) && {
+                isNullable: true,
+              }),
+            };
+          });
         const representationMetadata =
           additionalRepresentations.length > 0
             ? { additionalRepresentations }
             : {};
+        // The named type covers every representation, so any of them counts.
+        const hasReadonlyProps = representations.some(
+          ({ contentType, mediaType }) =>
+            hasReadonlySchemaProps(
+              getMediaTypeSchema(mediaType, contentType, context),
+              context,
+            ),
+        );
+        const firstSchema = getMediaTypeSchema(mediaType, contentType, context);
+        const nullableMetadata = admitsTopLevelNull(firstSchema, context)
+          ? { isNullable: true }
+          : {};
+        const untypedMediaTypes = representations
+          .filter(
+            ({ contentType, mediaType }) =>
+              getMediaTypeSchema(mediaType, contentType, context) ===
+                undefined &&
+              !isBinaryContentType(contentType) &&
+              !isEventStreamMediaType(contentType),
+          )
+          .map(({ contentType }) => contentType);
+        const untypedMetadata =
+          untypedMediaTypes.length > 0 ? { untypedMediaTypes } : {};
 
         const isFormData = isFormDataContentType(contentType);
         const isFormUrlEncoded = isFormUrlEncodedContentType(contentType);
@@ -347,13 +558,10 @@ export function getResReqTypes(
               type: inlineBlob ? 'Blob' : 'unknown',
               isEnum: false,
               isRef: !inlineBlob,
-              hasReadonlyProps: false,
+              hasReadonlyProps: !inlineBlob && hasReadonlyProps,
               dependencies: inlineBlob ? [] : [name],
-              originalSchema: getMediaTypeSchema(
-                mediaType,
-                contentType,
-                context,
-              ),
+              originalSchema: firstSchema,
+              ...nullableMetadata,
               example: mediaType.example,
               examples: resolveExampleRefs(
                 mediaType.examples as
@@ -364,6 +572,7 @@ export function getResReqTypes(
               key,
               contentType,
               ...representationMetadata,
+              ...untypedMetadata,
             },
           ] as ResReqTypesValue[];
         }
@@ -414,18 +623,20 @@ export function getResReqTypes(
             schemas: [],
             type: 'unknown',
             isEnum: false,
-            hasReadonlyProps: false,
+            hasReadonlyProps,
             dependencies: [name],
             ...getFormCode(name, formData, formUrlEncoded),
             formatTypeError: formatTypeIssues.errors[0],
             formatTypeWarnings: formatTypeIssues.warnings,
             isRef: true,
             originalSchema: mediaType.schema,
+            ...nullableMetadata,
             example: mediaType.example,
             examples: resolveExampleRefs(mediaType.examples, context),
             key,
             contentType,
             ...representationMetadata,
+            ...untypedMetadata,
           },
         ] as ResReqTypesValue[];
       }
@@ -555,6 +766,9 @@ export function getResReqTypes(
               return {
                 ...resolvedValue,
                 ...(isStringAlias && { isStringAlias }),
+                ...(admitsTopLevelNull(mediaSchema, context) && {
+                  isNullable: true,
+                }),
                 imports: resolvedValue.imports,
                 dependencies: resolvedValue.dependencies,
                 contentType,
@@ -601,6 +815,9 @@ export function getResReqTypes(
             });
             return {
               ...resolvedValue,
+              ...(admitsTopLevelNull(mediaSchema, context) && {
+                isNullable: true,
+              }),
               imports: [...resolvedValue.imports, ...additionalImports],
               ...getFormCode(effectivePropName, formData, formUrlEncoded),
               formatTypeError: formatTypeIssues.errors[0],
@@ -617,9 +834,27 @@ export function getResReqTypes(
           },
         );
 
-        return contents
-          .filter(Boolean)
-          .map((x) => ({ ...x, key })) as ResReqTypesValue[];
+        // A media type without a schema resolves to no type above, but
+        // its body still reaches the client; keep its declaration on the
+        // surviving types so compatibility checks can see it (#5053).
+        const untypedMediaTypes = filterByContentType(
+          Object.entries(res.content)
+            .filter(
+              ([contentType, mediaType]) =>
+                getMediaTypeSchema(mediaType, contentType, context) ===
+                  undefined &&
+                !isBinaryContentType(contentType) &&
+                !isEventStreamMediaType(contentType),
+            )
+            .map(([contentType]) => ({ contentType })),
+          contentTypeFilter,
+        ).map(({ contentType }) => contentType);
+
+        return contents.filter(Boolean).map((x) => ({
+          ...x,
+          key,
+          ...(untypedMediaTypes.length > 0 && { untypedMediaTypes }),
+        })) as ResReqTypesValue[];
       }
       const swaggerSchema =
         'schema' in res
@@ -649,6 +884,9 @@ export function getResReqTypes(
         return [
           {
             ...resolvedValue,
+            ...(admitsTopLevelNull(swaggerSchema, context) && {
+              isNullable: true,
+            }),
             contentType: 'application/json',
             key,
           },
@@ -912,7 +1150,7 @@ function getSchemaFormDataAndUrlEncoded({
   // Only the body's own value and its items can be unnamed, see
   // `getUnnamedValueContext`.
   const context = getNamedValueContext(bodyContext);
-  const { blob, file } = getGlobalTypeNames(context);
+  const { array, blob, file } = getGlobalTypeNames(context);
   const valueContext = isInlineSchema(schemaObject) ? bodyContext : context;
   const { schema, imports } = resolveSchemaRef(schemaObject, context);
   const bodyName = camel(
@@ -1012,7 +1250,7 @@ function getSchemaFormDataAndUrlEncoded({
           );
           const value = (expr: string) =>
             formEntryValue(expr, 'key', variants, context);
-          form += `    if (Array.isArray(value)) {\n`;
+          form += `    if (${array}.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
           if (!isUrlEncoded) {
             form += `        if ((typeof ${file} !== 'undefined' && v instanceof ${file}) || v instanceof ${blob}) {\n`;
@@ -1038,7 +1276,7 @@ function getSchemaFormDataAndUrlEncoded({
         } else if (isUrlEncoded) {
           // url-encoded: URLSearchParams holds strings only, so File/Blob/
           // Buffer handling does not apply — coerce every value to string (#1624)
-          form += `    if (Array.isArray(value)) {\n`;
+          form += `    if (${array}.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
           form += `        ${variableName}.append(key, typeof v === 'object' ? JSON.stringify(v) : String(v));\n`;
           form += `      });\n`;
@@ -1052,7 +1290,7 @@ function getSchemaFormDataAndUrlEncoded({
           form += `      ${variableName}.append(key, value);\n`;
           form += `    } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) {\n`;
           form += `      ${variableName}.append(key, new ${blob}([Uint8Array.from(value)]));\n`;
-          form += `    } else if (Array.isArray(value)) {\n`;
+          form += `    } else if (${array}.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
           form += `        if ((typeof ${file} !== 'undefined' && v instanceof ${file}) || v instanceof ${blob}) {\n`;
           form += `          ${variableName}.append(key, v);\n`;
@@ -1125,6 +1363,7 @@ function getSchemaFormDataAndUrlEncoded({
     let stringOnlyItems = false;
     let scalarOnlyItems = false;
     let skipBlobDateItems = false;
+    let skipNullItems = false;
     const schemaItems = getSchemaItems(schema);
     if (schemaItems) {
       const { schema: resolvedItem } = resolveSchemaRef(schemaItems, context);
@@ -1199,6 +1438,10 @@ function getSchemaFormDataAndUrlEncoded({
         itemType === 'boolean'
       ) {
         valueStr = 'value.toString()';
+      } else {
+        // A date enum is a plain string, but can be null like a date.
+        skipNullItems =
+          usesFormValueHelper(context) && isItemNullable(resolvedItem, context);
       }
     }
 
@@ -1209,7 +1452,9 @@ function getSchemaFormDataAndUrlEncoded({
         ? `{ if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') { ${append}; } }`
         : stringOnlyItems
           ? `{ if (typeof value === 'string') { ${append}; } }`
-          : append;
+          : skipNullItems
+            ? `{ if (value !== null && value !== undefined) { ${append}; } }`
+            : append;
     return withFormValueHelper(
       `${form}${propName}.forEach(value => ${body})\n`,
     );
@@ -1251,7 +1496,12 @@ function getSchemaFormDataAndUrlEncoded({
     return `${form}${variableName}.append('data', ${propName}.toString())\n`;
   }
 
-  return `${form}${variableName}.append('data', ${propName})\n`;
+  const append = `${variableName}.append('data', ${propName})\n`;
+  // A date enum is a plain string, but can be missing or null like a date.
+  return usesFormValueHelper(context) &&
+    (isRequestBodyOptional || isItemNullable(resolvedRoot, context))
+    ? `${form}if(${propName} !== undefined && ${propName} !== null) {\n ${append} }\n`
+    : `${form}${append}`;
 }
 
 /**
@@ -1573,7 +1823,9 @@ const usesFormValueHelper = (context: ContextSpec) =>
 
 /**
  * The schema's `date` / `date-time` format, directly or through an `allOf` /
- * `anyOf` / `oneOf` member (e.g. `allOf: [{ $ref: Timestamp }]`).
+ * `anyOf` / `oneOf` member (e.g. `allOf: [{ $ref: Timestamp }]`). An enum of
+ * strings is typed as its literals, so it has none. One with other members
+ * still has to go through the form value helper.
  */
 function getDateFormat(
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -1584,6 +1836,11 @@ function getDateFormat(
 ): 'date' | 'date-time' | undefined {
   const { schema: resolved } = resolveSchemaRef(schema, context);
   if (isBooleanJsonSchema(resolved) || seen.has(resolved)) return undefined;
+  if (
+    resolved.enum?.every((value) => value === null || typeof value === 'string')
+  ) {
+    return undefined;
+  }
   seen.add(resolved);
   if (resolved.format === 'date') return 'date';
   if (resolved.format === 'date-time') return 'date-time';
@@ -1723,21 +1980,28 @@ const formEntryValue = (
 };
 
 /**
- * Whether an array item may be `null`, including an `anyOf`/`oneOf` wrapper
- * whose null branch is a `$ref` (which `isSchemaNullable` does not resolve).
+ * Whether a form value may be `null`, also through a member of its composition
+ * or a `$ref` (which `isSchemaNullable` does not resolve). It only decides on a
+ * null guard, which does no harm where another `allOf` member rejects `null`.
  */
 function isItemNullable(
   schema: OpenApiSchemaObject,
   context: ContextSpec,
+  seen = new Set<OpenApiSchemaObject>(),
 ): boolean {
   if (isSchemaNullable(schema)) {
     return true;
   }
-  if (isBooleanJsonSchema(schema)) {
+  if (isBooleanJsonSchema(schema) || seen.has(schema)) {
     return false;
   }
-  return [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])].some((branch) =>
-    isNullSchema(resolveSchemaRef(branch, context).schema),
+  seen.add(schema);
+  return [
+    ...(schema.allOf ?? []),
+    ...(schema.anyOf ?? []),
+    ...(schema.oneOf ?? []),
+  ].some((member) =>
+    isItemNullable(resolveSchemaRef(member, context).schema, context, seen),
   );
 }
 
@@ -1846,7 +2110,7 @@ function resolveSchemaPropertiesToFormData({
   fromComponentSchema = false,
 }: ResolveSchemaPropertiesToFormDataOptions): string {
   let formDataValues = '';
-  const { blob } = getGlobalTypeNames(context);
+  const { array, blob } = getGlobalTypeNames(context);
   const nestedAncestors = new Set(ancestors).add(schema);
   // url-encoded bodies use URLSearchParams (string values only), so file/binary
   // fields are appended as plain strings rather than wrapped in a Blob (#1624).
@@ -2037,7 +2301,7 @@ function resolveSchemaPropertiesToFormData({
         !isUrlEncoded &&
         !unionMembers.some((member) => isArrayMember(member, context))
           ? `${appendValue}\n`
-          : `if (Array.isArray(${nonOptionalValueKey})) {
+          : `if (${array}.isArray(${nonOptionalValueKey})) {
   ${nonOptionalValueKey}.forEach((v${isExplode ? ', i' : ''}) => { ${useHelper ? 'if (v !== null && v !== undefined) ' : ''}${append(itemSuffix, toValue('v', itemSchemas))} });
 }${appendDeepObject} else {
   ${appendValue}
@@ -2268,6 +2532,11 @@ function resolveSchemaPropertiesToFormData({
             (Array.isArray(itemType) && itemType.includes('boolean'))
           ) {
             valueStr = 'value.toString()';
+          } else {
+            // A date enum is a plain string, but can be null like a date.
+            skipNullItems =
+              usesFormValueHelper(context) &&
+              isItemNullable(resolvedItem, context);
           }
         }
       }
@@ -2350,6 +2619,8 @@ function resolveSchemaPropertiesToFormData({
     if (
       (Array.isArray(propType) && propType.includes('null')) ||
       existSubSchemaNullable ||
+      // A date enum without a type is nullable by its `null` member only.
+      (usesFormValueHelper(context) && isItemNullable(property, context)) ||
       // `useNullForOptional` types optional properties as `T | null`.
       (!isRequired && context.output.override.useNullForOptional === true)
     ) {

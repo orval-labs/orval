@@ -297,7 +297,23 @@ export const mapDefinitions = (
     ];
   }
   if (SINGLE_CHILD_FUNCTIONS.has(fn)) {
-    return [fn, map(args as ZodValidationSchemaDefinition)];
+    const child = map(args as ZodValidationSchemaDefinition);
+    if (
+      fn === 'additionalProperties' &&
+      (args as ZodValidationSchemaDefinition).propertyNames
+    ) {
+      return [
+        fn,
+        {
+          ...(child as ZodValidationSchemaDefinition),
+          propertyNames: map(
+            (args as ZodValidationSchemaDefinition)
+              .propertyNames as ZodValidationSchemaDefinition,
+          ),
+        },
+      ];
+    }
+    return [fn, child];
   }
   return [fn, args];
 };
@@ -315,9 +331,13 @@ export const childDefinitions = ([fn, args]: [
       (args ?? {}) as Record<string, ZodValidationSchemaDefinition>,
     );
   }
-  return SINGLE_CHILD_FUNCTIONS.has(fn)
-    ? [args as ZodValidationSchemaDefinition]
-    : [];
+  if (SINGLE_CHILD_FUNCTIONS.has(fn)) {
+    const child = args as ZodValidationSchemaDefinition;
+    return fn === 'additionalProperties' && child.propertyNames
+      ? [child, child.propertyNames]
+      : [child];
+  }
+  return [];
 };
 
 export const someEntry = (

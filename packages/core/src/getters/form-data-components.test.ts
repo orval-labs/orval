@@ -35,6 +35,32 @@ describe('getFormDataComponentContexts', () => {
     });
   });
 
+  it('indexes a multipart body of a `$ref` path item', () => {
+    const context = makeContext({
+      paths: { '/foo': { $ref: '#/components/pathItems/Foo' } },
+      components: {
+        pathItems: {
+          Foo: {
+            post: {
+              requestBody: {
+                content: {
+                  'multipart/form-data': {
+                    schema: { $ref: '#/components/schemas/upload' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    } as unknown as OpenApiDocument);
+
+    expect(getFormDataComponentContexts(context).get('upload')).toEqual({
+      atPart: false,
+      encoding: {},
+    });
+  });
+
   // Media type names are case-insensitive (RFC 9110 §8.3.1), so a
   // `Multipart/Form-Data` body is a multipart body too (#4369).
   it('indexes a multipart body declared in mixed case', () => {

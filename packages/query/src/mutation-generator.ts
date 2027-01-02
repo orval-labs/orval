@@ -751,6 +751,7 @@ export const generateMutationHook = async ({
     lockedRequestOptions: override.lockedRequestOptions,
     reservedSchemaNames: context.reservedSchemaNames,
     acceptType: accept?.typeName,
+    partialTypeName: getGlobalTypeNames(context).partial,
   });
 
   // Separate arguments for getMutationOptions function (includes http: HttpClient param for Angular)
@@ -767,6 +768,7 @@ export const generateMutationHook = async ({
     lockedRequestOptions: override.lockedRequestOptions,
     reservedSchemaNames: context.reservedSchemaNames,
     acceptType: accept?.typeName,
+    partialTypeName: getGlobalTypeNames(context).partial,
   });
 
   const mutationOptionsFnName = camel(

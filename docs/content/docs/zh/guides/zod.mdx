@@ -197,7 +197,7 @@ export default defineConfig({
 
 `'error'` 模式下以下情形会失败。某个设置能解决的情形，错误会指出该设置。没有 [`strict`](/docs/reference/configuration/output#strict) 的 `additionalProperties: false` 不会报错。
 
-- 没有 Zod 对应项的关键字：`not`（空的除外，以及在与同级 `properties` 并列的 `oneOf`/`anyOf` 分支中只禁止某些键的 `not`）、`if`/`then`/`else`、`patternProperties`、`propertyNames`、`dependentSchemas`、`dependencies`、`unevaluatedProperties`、`unevaluatedItems`、`contains`、`minContains`、`maxContains`、`uniqueItems`、`minProperties`、`maxProperties`、`additionalItems` 和 `contentSchema`。`dependentRequired` 在无法生成的位置会失败：没有属性的对象，或与组合关键字并列。
+- 没有 Zod 对应项的关键字：`not`（空的除外，以及在与同级 `properties` 并列的 `oneOf`/`anyOf` 分支中只禁止某些键的 `not`）、`if`/`then`/`else`、`patternProperties`、`propertyNames`（对象映射上仅含 `pattern`、`minLength`、`maxLength` 和注解的字符串 schema 除外，它会生成为 `zod.record` 的键 schema）、`dependentSchemas`、`dependencies`、`unevaluatedProperties`、`unevaluatedItems`、`contains`、`minContains`、`maxContains`、`uniqueItems`、`minProperties`、`maxProperties`、`additionalItems` 和 `contentSchema`。`dependentRequired` 在无法生成的位置会失败：没有属性的对象，或与组合关键字并列。
 - 没有 `type` 的 schema 上的约束（`minimum`、`minLength`、`pattern`、`items` 等）、对象或数组的 `const`，以及写成列表的 `items`。
 - 生成为普通 union 的 `oneOf`，除非其备选项的类型、字面量或 discriminator 值互不相同。未开启 [`generateXor`](/docs/reference/configuration/output#generatexor) 时，错误会提示开启它。带有强制类型转换（coerce）的备选项同样会使 `oneOf` 生成为普通 union。
 - 同一 schema 上有多个组合关键字，因为只会生成 `allOf`、`oneOf`、`anyOf` 中的第一个。

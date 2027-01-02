@@ -14,6 +14,7 @@ import {
   isBoolean,
   isDateFormatType,
   isPlainStringFormatType,
+  isSchemaNullable,
   isNullOnlyEnum,
   isNumber,
   isString,
@@ -37,6 +38,7 @@ import {
   resolveMockValue,
 } from '../resolvers';
 import { extractArrayItemMock } from './array-item-factory';
+import type { VisitedAllOfState } from './combine';
 import { getMockObject } from './object';
 
 interface GetMockScalarOptions {
@@ -58,6 +60,7 @@ interface GetMockScalarOptions {
   // inheritance; threaded through to `combineSchemasMock`.
   // See `existingReferencedAllOfRefs` docs in getters/combine.ts.
   existingReferencedAllOfRefs?: string[];
+  visitedAllOfRefs?: VisitedAllOfState;
   splitMockImplementations: string[];
   // This is used to add the overrideResponse to the object
   allowOverride?: boolean;
@@ -70,6 +73,8 @@ interface GetMockScalarOptions {
 }
 
 export interface ArrayBounds {
+  /** Whether `uniqueItems` forbids repeated values. */
+  unique?: boolean;
   min?: number;
   max?: number;
 }
@@ -180,6 +185,7 @@ export function getMockScalar({
   context,
   existingReferencedProperties,
   existingReferencedAllOfRefs = [],
+  visitedAllOfRefs,
   splitMockImplementations,
   allowOverride = false,
   isArrayItems,
@@ -189,6 +195,7 @@ export function getMockScalar({
   const safeMockOptions: MockOptions = mockOptions ?? {};
   const enumOptions = {
     exactOptional: safeMockOptions.exactOptional,
+    nonNullable: safeMockOptions.nonNullable,
     isArrayItems,
     tupleRestIndex,
     arrayBounds,
@@ -326,7 +333,12 @@ export function getMockScalar({
   // this getter wraps the value via `getNullable` it flags the returned
   // MockDefinition with `nullWrapped` so the object property layer does not
   // add a second `arrayElement([..., null])`.
-  const isNullable = Array.isArray(item.type) && item.type.includes('null');
+  // The values of an enum under `items` are the whole array, which the null of
+  // an item must not replace.
+  const isNullable =
+    Array.isArray(item.type) &&
+    item.type.includes('null') &&
+    !(isArrayItems && item.enum);
   const nullWrapped = isNullable && !nonNullableOption;
   // The @scalar/openapi-parser upgrader rewrites `format: binary` to
   // `contentMediaType: application/octet-stream` when upgrading OAS 3.0 → 3.1;
@@ -373,10 +385,8 @@ export function getMockScalar({
     !modelFormatType?.mock &&
     !hasExplicitBinaryFormatOverride;
   // `enum` and `const` list the only allowed values, so they win over the
-  // format. A date enum stays a `Date` where `getScalar` types it as `Date`.
-  const hasFixedValues =
-    'const' in item ||
-    (!!item.enum && !isDateFormatType(item.format, context.output.override));
+  // format.
+  const hasFixedValues = 'const' in item || !!item.enum;
   if (
     item.format &&
     Object.hasOwn(ALL_FORMAT, item.format) &&
@@ -746,7 +756,7 @@ export function getMockScalar({
         return {
           value:
             minItems > 0
-              ? `Array.from({ length: ${minItems} }, (_, i) => i)`
+              ? `${getGlobalTypeNames(context).array}.from({ length: ${minItems} }, (_, i) => i)`
               : '[]',
           imports: [],
           name: item.name,
@@ -787,6 +797,7 @@ export function getMockScalar({
         arrayBounds: {
           min: safeNumericConstraint(item.minItems, 'minItems'),
           max: safeNumericConstraint(item.maxItems, 'maxItems'),
+          unique: item.uniqueItems === true,
         },
         mockOptions,
         operationId,
@@ -871,7 +882,7 @@ export function getMockScalar({
           value:
             `(<T,>(length: number, next: () => T) => { const values = new Set<T>(); ` +
             `for (let attempt = 0; values.size < length && attempt < length * 10; attempt++) { values.add(next()); } ` +
-            `return Array.from(values); })(faker.number.int(${arrLengthArg}), () => (${mapValue}))`,
+            `return ${getGlobalTypeNames(context).array}.from(values); })(faker.number.int(${arrLengthArg}), () => (${mapValue}))`,
           imports: resolvedImports,
           name: item.name,
         };
@@ -879,7 +890,7 @@ export function getMockScalar({
 
       return {
         value:
-          `Array.from({ length: faker.number.int(` +
+          `${getGlobalTypeNames(context).array}.from({ length: faker.number.int(` +
           `${arrLengthArg}) ` +
           `}, (_, i) => i + 1).map(() => (${mapValue}))`,
         imports: resolvedImports,
@@ -1011,6 +1022,7 @@ export function getMockScalar({
         imports,
         existingReferencedProperties,
         existingReferencedAllOfRefs,
+        visitedAllOfRefs,
         splitMockImplementations,
         allowOverride,
       });
@@ -1108,19 +1120,37 @@ function safeTypeIdentifier(
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(identifier) ? identifier : undefined;
 }
 
-function getTupleRestType(
+/**
+ * The type of the array that holds the item at `path`, where `type` is the
+ * type of the property `name`: walks the array and tuple positions around the
+ * item.
+ */
+function getEnclosingArrayType(
   type: string,
+  name: string,
   path: string | undefined,
-  index: number,
 ) {
-  // Walk enclosing array and tuple positions before selecting the rest type.
-  // The last `[]` is the rest item itself, whose index is known from the prefix.
-  const suffix = path?.match(/(?:\.\[\d*\])+$/)?.[0];
+  // A name such as `days.[]` is not a position, so look after it only.
+  const nameStart = path?.lastIndexOf(`.${name}`) ?? -1;
+  const ownPath =
+    nameStart === -1 ? path : path?.slice(nameStart + name.length + 1);
+  // The last position is the item itself.
+  const suffix = ownPath?.match(/(?:\.\[\d*\])+$/)?.[0];
   const positions = suffix?.split('.').slice(1, -1) ?? [];
   for (const position of positions) {
     type = `NonNullable<${type}>${position === '[]' ? '[number]' : position}`;
   }
-  return `NonNullable<${type}>[${index}]`;
+  return `NonNullable<${type}>`;
+}
+
+function getTupleRestType(
+  type: string,
+  name: string,
+  path: string | undefined,
+  index: number,
+) {
+  // The index of the rest item is known from the prefix.
+  return `${getEnclosingArrayType(type, name, path)}[${index}]`;
 }
 
 function getEnum(
@@ -1131,6 +1161,7 @@ function getEnum(
   {
     type,
     exactOptional,
+    nonNullable,
     isArrayItems,
     tupleRestIndex,
     arrayBounds,
@@ -1139,14 +1170,18 @@ function getEnum(
     // decide how a member is quoted — see `formatEnumMember`.
     type?: 'string' | 'number' | 'boolean';
     exactOptional?: boolean;
+    nonNullable?: boolean;
     isArrayItems?: boolean;
     tupleRestIndex?: number;
     arrayBounds?: ArrayBounds;
   } = {},
 ) {
   if (!item.enum) return '';
-  const joinedEnumValues = item.enum
-    .filter((e) => e !== null) // TODO fix type, e can absolutely be null
+  // The caller adds the null of a single value. The values under `items` are
+  // the items of the array, so null is one of them where the type allows it.
+  const keepsNull = isArrayItems && !nonNullable && isSchemaNullable(item);
+  const enumMembers = item.enum.filter((e) => e !== null || keepsNull);
+  const joinedEnumValues = enumMembers
     .map((e) => formatEnumMember(e))
     .join(',');
 
@@ -1175,7 +1210,12 @@ function getEnum(
         const enumType =
           tupleRestIndex === undefined
             ? typeIdentifier
-            : getTupleRestType(typeIdentifier, item.path, tupleRestIndex);
+            : getTupleRestType(
+                typeIdentifier,
+                item.name,
+                item.path,
+                tupleRestIndex,
+              );
         enumValue += ` as ${enumType}[]`;
         imports.push({ name: typeIdentifier });
       } else {
@@ -1200,12 +1240,17 @@ function getEnum(
         // On an optional key the indexed access includes `undefined`, which
         // `exactOptional` no longer offers as a value — only as absence.
         if (tupleRestIndex === undefined) {
-          enumValue += exactOptional
-            ? ` as Exclude<${indexedType}, undefined>`
-            : ` as ${indexedType}`;
-          if (!item.path?.endsWith('[]')) enumValue += '[]';
+          if (item.path?.endsWith('[]')) {
+            // The property is the array itself, or holds it, and faker takes no
+            // array that can be missing or null.
+            enumValue += ` as ${getEnclosingArrayType(indexedType, item.name, item.path)}`;
+          } else {
+            enumValue += exactOptional
+              ? ` as Exclude<${indexedType}, undefined>[]`
+              : ` as ${indexedType}[]`;
+          }
         } else {
-          enumValue += ` as ${getTupleRestType(indexedType, item.path, tupleRestIndex)}[]`;
+          enumValue += ` as ${getTupleRestType(indexedType, item.name, item.path, tupleRestIndex)}[]`;
         }
         imports.push({
           name: parentIdentifier,
@@ -1248,7 +1293,14 @@ function getEnum(
     return `faker.helpers.arrayElements(${enumValue})`;
   }
   // Without a count, `arrayElements` picks from one to all of the values
-  const size = item.enum.filter((e) => e !== null).length;
+  const size = enumMembers.length;
+  // It never repeats a value either, which more items than values need.
+  const minItems = arrayBounds.min ?? 0;
+  if (size > 0 && minItems > size && !arrayBounds.unique) {
+    const maxItems = Math.max(arrayBounds.max ?? minItems, minItems);
+    // Not `Array.from`, which an imported enum named `Array` would shadow.
+    return `faker.helpers.multiple(() => faker.helpers.arrayElement(${enumValue}), { count: { min: ${minItems}, max: ${maxItems} } })`;
+  }
   const max = Math.min(arrayBounds.max ?? size, size);
   const min = Math.min(arrayBounds.min ?? 1, max);
   return `faker.helpers.arrayElements(${enumValue}, { min: ${min}, max: ${max} })`;

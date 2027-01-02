@@ -1276,9 +1276,12 @@ const generateHttpClientFiles = async (
     mutatorImports,
     ...(clientImplementation.includes('NonReadonly<')
       ? [
-          getOrvalGeneratedTypes(
-            output.override.useReadonlyArrays,
-            getGlobalTypeNames(context).blob,
+          qualifyTemplate(
+            getOrvalGeneratedTypes(
+              output.override.useReadonlyArrays,
+              getGlobalTypeNames(context).blob,
+            ),
+            context,
           ),
         ]
       : []),

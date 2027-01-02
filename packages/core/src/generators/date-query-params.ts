@@ -1,4 +1,8 @@
-import { getFormatTypeConfig, isDateFormatType } from '../getters';
+import {
+  getFormatTypeConfig,
+  getGlobalTypeNames,
+  isDateFormatType,
+} from '../getters';
 import {
   getObjectProperties,
   getQueryValue,
@@ -166,6 +170,7 @@ export function getDeepObjectQueryValue(
       schemas.some((schema) => isDateTimeSchema(schema, context)),
     hasDateArrays: schemas.some((schema) => holdsDateArray(schema, context)),
     isDay,
+    arrayName: getGlobalTypeNames(context).array,
   });
 }
 

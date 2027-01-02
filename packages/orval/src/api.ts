@@ -260,6 +260,7 @@ export async function getApiBuilder({
   // With `httpClient: 'ky'` the files import `ky`, unless a global mutator
   // issues the requests.
   const helperOperationNames = [
+    'globalThis',
     DATE_STRUCTURAL_SHARING_HELPER_NAME,
     STREAMED_QUERY_HELPER_NAME,
     ...(output.httpClient === OutputHttpClient.KY && !output.override.mutator

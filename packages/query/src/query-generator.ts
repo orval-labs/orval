@@ -963,6 +963,7 @@ const generateQueryImplementation = ({
   isStreamedEventStream,
   refetchMode,
   promiseTypeName,
+  partialTypeName,
   adapter,
 }: {
   queryOption: {
@@ -1024,6 +1025,7 @@ const generateQueryImplementation = ({
   isStreamedEventStream: boolean;
   refetchMode?: StreamedQueryOptions['refetchMode'];
   promiseTypeName: string;
+  partialTypeName: string;
   adapter: FrameworkAdapter;
 }) => {
   const {
@@ -1194,6 +1196,7 @@ const generateQueryImplementation = ({
     reservedSchemaNames,
     acceptType,
     streamedQueryType,
+    partialTypeName,
   });
   const undefinedInitialDataQueryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1210,6 +1213,7 @@ const generateQueryImplementation = ({
     reservedSchemaNames,
     acceptType,
     streamedQueryType,
+    partialTypeName,
   });
   const queryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1225,6 +1229,7 @@ const generateQueryImplementation = ({
     reservedSchemaNames,
     acceptType,
     streamedQueryType,
+    partialTypeName,
   });
 
   // Separate arguments for getQueryOptions function (includes http: HttpClient param for Angular)
@@ -1243,6 +1248,7 @@ const generateQueryImplementation = ({
     reservedSchemaNames,
     acceptType,
     streamedQueryType,
+    partialTypeName,
   });
 
   const propNames = props.map(({ name }) => name);
@@ -2013,7 +2019,13 @@ export const generateQueryHook = async (
       ? []
       : getQueryKeyHeaderNames(headers, query.queryKeyHeaders);
     const queryKeyProps = adapter.transformProps(
-      getQueryKeyProps(_props, headers, queryKeyHeaderNames, true),
+      getQueryKeyProps(
+        _props,
+        headers,
+        queryKeyHeaderNames,
+        true,
+        getGlobalTypeNames(context).partial,
+      ),
     );
     const exactQueryKeyProps = adapter.transformProps(
       getQueryKeyProps(_props, headers, queryKeyHeaderNames),
@@ -2301,6 +2313,7 @@ ${queryKeyFns}`;
           isStreamedQuery && isEventStreamResponse(response, context, override),
         refetchMode: query.streamedQuery?.refetchMode,
         promiseTypeName: getGlobalTypeNames(context).promise,
+        partialTypeName: getGlobalTypeNames(context).partial,
         adapter,
       });
     }

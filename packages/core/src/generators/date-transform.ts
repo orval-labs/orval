@@ -14,7 +14,7 @@ import {
   isPlainStringFormatType,
   isSchemaParameter,
 } from '../getters';
-import { getGlobalTypeNames } from '../getters/scalar';
+import { getGlobalTypeNames, hasScalarEnum } from '../getters/scalar';
 import { resolveRef } from '../resolvers/ref';
 import {
   getProjectedDiscriminatorMember,
@@ -59,6 +59,7 @@ interface NormalizedSchema {
 const isDateSchema = (schema: OpenApiSchemaObject): boolean =>
   !isBooleanJsonSchema(schema) &&
   schema.const === undefined &&
+  schema.enum === undefined &&
   (schema.format === 'date' || schema.format === 'date-time');
 
 /** A date typed as `Date`: unmapped, or mapped to `Date` by `formatType`. */
@@ -275,7 +276,9 @@ const normalizeSchema = (
     variants &&
     !schema.discriminator &&
     !schema.properties &&
-    !schema.allOf
+    !schema.allOf &&
+    // The enum types the value, so the variant must not stand in for it.
+    !hasScalarEnum(schema)
   ) {
     const nonNullVariants = variants.filter(
       (variant: SchemaOrRef) => !isNullTypeSchema(variant),
@@ -808,6 +811,9 @@ const buildResolvedStatements = ({
   seenStringLeaves: Set<string>;
 }): BuildResult => {
   if (isBooleanJsonSchema(schema)) return emptyResult();
+  // The enum types the value as its literals, so a date in the composition
+  // beside it must not convert the value.
+  if (hasScalarEnum(schema)) return emptyResult();
 
   const scopedSeenStringLeaves = ref
     ? new Set(seenStringLeaves)
@@ -2833,13 +2839,14 @@ const buildUnionStatements = ({
     cyclicRefs,
   });
   const objects = { anyOf: split.objects };
+  const { array: arrayName } = getGlobalTypeNames(context);
   return mergeResults([
     guard(
-      `Array.isArray(${accessor})`,
+      `${arrayName}.isArray(${accessor})`,
       buildStatements({ ...params, schema: split.array, writeAccessor }),
     ),
     guard(
-      `!Array.isArray(${accessor})`,
+      `!${arrayName}.isArray(${accessor})`,
       buildUndiscriminatedUnionStatements({ ...params, schema: objects }),
       mode.objectPrelude(accessor, objects, context, writeAccessor),
     ),
@@ -3726,6 +3733,7 @@ const generateRepresentationsDeserializer = ({
   name,
   response,
   representations,
+  siblingOthers = [],
   context,
   isParsed,
 }: {
@@ -3733,6 +3741,8 @@ const generateRepresentationsDeserializer = ({
   name: string;
   response: GetterResponse;
   representations: ResReqTypesValue[];
+  /** Non-JSON media types of sibling statuses, which pass through as well. */
+  siblingOthers?: ResReqTypesValue[];
   context: ContextSpec;
   /** Whether the client parses a body of this media type as JSON. */
   isParsed: (contentType: string) => boolean;
@@ -3742,7 +3752,10 @@ const generateRepresentationsDeserializer = ({
     isParsed(type.contentType) &&
     getMediaTypeKind(type.contentType) !== 'ndjson' &&
     !isBinaryResponseType(type);
-  const others = representations.filter((type) => !isJson(type));
+  const others = [
+    ...representations.filter((type) => !isJson(type)),
+    ...siblingOthers,
+  ];
   const binaryCheck = others.some((type) => isBinaryResponseType(type))
     ? ` || body instanceof ${getGlobalTypeNames(context).blob} || ArrayBuffer.isView(body) || (body as unknown) instanceof ArrayBuffer`
     : '';
@@ -3956,12 +3969,111 @@ export const generateResponseDateDeserializer = ({
     : isJsonOrNdjsonContentType;
   // A client that parses the JSON branch converts a referenced response by
   // representation below, whatever media type is listed first (#5053).
-  const byRepresentation =
-    !eventStream &&
-    parsesJsonBranch &&
-    !!successType.representations &&
-    !!successType.additionalRepresentations?.length;
+  const isJsonRepresentation = (type: ResReqTypesValue) =>
+    isParsed(type.contentType) &&
+    getMediaTypeKind(type.contentType) !== 'ndjson' &&
+    !isBinaryResponseType(type) &&
+    type.originalSchema !== undefined;
+  const referencedType =
+    !eventStream && parsesJsonBranch
+      ? successTypes.find(
+          (type) =>
+            type.additionalRepresentations?.length &&
+            type.representations?.some(isJsonRepresentation),
+        )
+      : undefined;
+  const byRepresentation = !!referencedType;
+  // Another status converts by the same representation conversion only when
+  // each JSON media type it answers with carries the schema that media type
+  // converts there, parameters included: a `profile` value the referenced
+  // response converts by another schema would dispatch to that schema. A
+  // parameter value it does not declare still converts when every type of
+  // that media type carries the sibling schema. A bodyless sibling (a 204)
+  // is filtered out above (#5053).
+  const schemaKey = (schema: unknown) =>
+    JSON.stringify(schema, (_key, value: unknown) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)),
+          )
+        : value,
+    );
+  const pairKey = (type: ResReqTypesValue) => {
+    const [base, ...parameters] = getMediaTypeParts(type);
+    return `${[base, ...parameters.toSorted()].join(';')}\n${schemaKey(type.originalSchema)}`;
+  };
+  const jsonRepresentations = (referencedType?.representations ?? []).filter(
+    isJsonRepresentation,
+  );
+  const representationPairs = new Set(jsonRepresentations.map(pairKey));
+  const baseSchemas = new Map<string, Set<string>>();
+  for (const type of jsonRepresentations) {
+    const [base] = getMediaTypeParts(type);
+    const schemas = baseSchemas.get(base) ?? new Set<string>();
+    schemas.add(schemaKey(type.originalSchema));
+    baseSchemas.set(base, schemas);
+  }
+  const convertsPair = (type: ResReqTypesValue) => {
+    if (representationPairs.has(pairKey(type))) return true;
+    const [base] = getMediaTypeParts(type);
+    const schemas = baseSchemas.get(base);
+    return schemas?.size === 1 && schemas.has(schemaKey(type.originalSchema));
+  };
+  // A JSON media type without a schema still counts here, unlike in
+  // `isJsonRepresentation`: its body is unconstrained, so `convertsPair`
+  // rejects it instead of the empty list passing every check (#5053).
+  const isJsonMedia = (type: ResReqTypesValue) =>
+    isParsed(type.contentType) &&
+    getMediaTypeKind(type.contentType) !== 'ndjson' &&
+    !isBinaryResponseType(type);
+  // A schema-less JSON media type of a sibling status is dropped from
+  // its types (inline) or from `representations` (referenced), but its
+  // unconstrained body still reaches the shared deserializer (#5053).
+  const hasUntypedJson = (type: ResReqTypesValue) =>
+    (type.untypedMediaTypes ?? []).some((contentType) =>
+      isJsonMedia({ contentType } as ResReqTypesValue),
+    ) ||
+    (type.additionalRepresentations ?? []).some(
+      (representation) =>
+        !representation.originalSchema &&
+        getMediaTypeKind(representation.contentType) !== 'event-stream' &&
+        isJsonMedia(representation as ResReqTypesValue),
+    );
+  const siblingsConvert =
+    byRepresentation &&
+    successTypes.every((type) => {
+      if (type === referencedType) return true;
+      if (hasUntypedJson(type)) return false;
+      const jsonTypes = type.representations?.length
+        ? type.representations.filter(isJsonMedia)
+        : isJsonMedia(type)
+          ? [type]
+          : [];
+      return (
+        (type.representations?.length ||
+          getMediaTypeKind(type.contentType) !== 'ndjson') &&
+        jsonTypes.every(convertsPair)
+      );
+    });
+  // A non-JSON body of a sibling status reaches the same deserializer, so
+  // it passes through by its media type like a non-JSON representation: a
+  // root conversion would otherwise turn a text date string into a `Date`.
+  const siblingOthers = successTypes
+    .filter((type) => type !== referencedType)
+    .flatMap((type) => [
+      ...(type.representations?.length ? type.representations : [type]),
+      // A schema-less non-JSON media type of a sibling is dropped from
+      // its types, but its body still passes through here (#5053).
+      ...(type.untypedMediaTypes ?? []).map(
+        (contentType) => ({ contentType }) as ResReqTypesValue,
+      ),
+    ])
+    .filter((type) => type.contentType && !isJsonMedia(type));
   if (
+    // A schema-less JSON body anywhere in the success responses is
+    // unconstrained; when no typed media type survives to carry that
+    // declaration, only the response-level flag still sees it (#5053).
+    (!eventStream && response.hasUntypedJson) ||
     (!originalSchema && !byRepresentation) ||
     (eventStream && successTypes.length > 1) ||
     (!eventStream && !isParsed(contentType) && !byRepresentation) ||
@@ -3969,7 +4081,7 @@ export const generateResponseDateDeserializer = ({
     // bodyless sibling (a 204) leaves the one referenced response to
     // convert by representation, as without it.
     (isShared &&
-      !(byRepresentation && successTypes.length === 1) &&
+      !siblingsConvert &&
       (getMediaTypeKind(contentType) === 'ndjson' ||
         successTypes.some(
           (type) =>
@@ -3980,12 +4092,14 @@ export const generateResponseDateDeserializer = ({
     return undefined;
   }
 
-  if (!eventStream && successType.representations) {
+  const representations = (referencedType ?? successType).representations;
+  if (!eventStream && representations) {
     return generateRepresentationsDeserializer({
       operationName,
       name,
       response,
-      representations: successType.representations,
+      representations,
+      siblingOthers: referencedType ? siblingOthers : [],
       context,
       isParsed,
     });
