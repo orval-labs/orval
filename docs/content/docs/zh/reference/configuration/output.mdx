@@ -1154,19 +1154,9 @@ export default defineConfig({
 });
 ```
 
-Orval 把用于比较的信息保存在 `node_modules/.cache/orval` 中。删除该目录或传入 `--no-skip-if-unchanged` 即可强制运行。跳过时会重复显示上次运行的警告。未跳过时，Orval 会输出发现的第一处变化以及其余变化的数量。
+有些项目始终会重新生成，例如规范是 URL 或配置中包含函数的项目。Orval 会输出未跳过项目的原因。
 
-当 Orval 无法判断是否有变化时，始终会重新生成：
-
-- 规范或其引用的文件是 URL
-- 配置中包含函数，或 transformer 的路径
-- 设置了 `hooks.afterAllFilesWrite` 或 [`docs`](#docs)
-- mutator 设置了 `external`，或其文件只能通过 `alias` 找到，或设置了 `override.mcp.skills`
-- formatter 未安装在项目中，或运行失败
-
-<Callout type="warn">
-升级全局安装的 formatter 之后，或修改了 formatter 配置所导入或继承的文件之后，请使用 `--no-skip-if-unchanged` 运行一次。
-</Callout>
+如需强制运行（例如升级全局安装的 formatter 之后），请传入 [`--no-skip-if-unchanged`](/zh/docs/reference/cli#--skip-if-unchanged)。
 
 ## formatter
 

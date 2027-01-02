@@ -1503,19 +1503,9 @@ export default defineConfig({
 });
 ```
 
-Orval keeps what it needs to compare in `node_modules/.cache/orval`. Delete that folder, or pass `--no-skip-if-unchanged`, to force a run. Warnings of the last run are repeated when it is skipped. When it is not, Orval logs the first change it found and how many more there are.
+Some projects always generate, such as those with a URL as specification or a function in the config. Orval logs why a project is not skipped.
 
-Orval always generates when it cannot tell whether something changed:
-
-- the specification, or a file it references, is a URL
-- the config contains a function, or the path of a transformer
-- `hooks.afterAllFilesWrite` or [`docs`](#docs) is set
-- a mutator sets `external` or its file is only found through `alias`, or `override.mcp.skills` is set
-- the formatter is not installed in the project, or fails
-
-<Callout type="warn">
-After an upgrade of a globally installed formatter, or a change to a file that the formatter config imports or extends, run once with `--no-skip-if-unchanged`.
-</Callout>
+To force a run, for example after upgrading a globally installed formatter, pass [`--no-skip-if-unchanged`](/docs/reference/cli#--skip-if-unchanged).
 
 ## formatter
 
