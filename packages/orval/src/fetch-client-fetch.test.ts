@@ -113,12 +113,8 @@ type Call = (options?: RequestInit & { fetch?: typeof fetch }) => Promise<{
   error?: unknown;
   stream?: AsyncIterable<unknown>;
 }>;
-const load = () =>
-  dynamicImport<{ getPet: Call; watchPets: Call }>(
-    './client.ts',
-    workspace,
-    false,
-  );
+const load = (file = './client.ts') =>
+  dynamicImport<{ getPet: Call; watchPets: Call }>(file, workspace, false);
 
 const mockFetch = (respond: () => Response) =>
   vi.fn<typeof fetch>().mockImplementation(async () => respond());
@@ -194,8 +190,29 @@ describe('fetch clientFetch', () => {
     await generate({}, {}, { client, httpClient: 'fetch' });
     const source = await readFile(path.join(workspace, 'client.ts'), 'utf8');
     expect(source).toMatch(
-      /import \{[^}]*\bexecute\b[^}]*\} from '.\/client-config'/,
+      /import \{[^}]*\bexecute\b[^}]*\} from '.\/client.client-config'/,
     );
+  });
+
+  it('keeps the fetch of each output in the same folder', async () => {
+    for (const name of ['pets', 'orders']) {
+      await writeFile(
+        path.join(workspace, `${name}-fetch.ts`),
+        `export default ((input, init) => fetch(input, { ...init, headers: { Authorization: '${name}' } })) as typeof fetch;\n`,
+      );
+      await generate(
+        { clientFetch: `./${name}-fetch.ts` },
+        {},
+        { target: `./${name}.ts` },
+      );
+    }
+    for (const name of ['pets', 'orders']) {
+      const globalFetch = mockFetch(petResponse);
+      vi.stubGlobal('fetch', globalFetch);
+      const { getPet } = await load(`./${name}.ts`);
+      await getPet();
+      expect(sentAuthorization(globalFetch)).toBe(name);
+    }
   });
 
   it('typechecks', async () => {
@@ -258,21 +275,21 @@ export const events = () => watchPets({ retryDelay: 1 });
     ] as const)(
       'rejects %s mode with the tag %s',
       async (mode, tag, option) => {
-        await expect(generate({}, {}, { mode }, tagged(tag))).rejects.toThrow(
-          option,
-        );
+        await expect(
+          generate(
+            { clientConfigOutputPath: './client-config.ts' },
+            {},
+            { mode },
+            tagged(tag),
+          ),
+        ).rejects.toThrow(option);
       },
     );
 
     it.each(['tags', 'tags-split'] as const)(
-      'accepts another file name in %s mode',
+      'accepts the default file name in %s mode',
       async (mode) => {
-        await generate(
-          { clientConfigOutputPath: './api-config.ts' },
-          {},
-          { mode },
-          tagged('client-config'),
-        );
+        await generate({}, {}, { mode }, tagged('client-config'));
         const isSplit = mode === 'tags-split';
         const source = await readFile(
           path.join(
@@ -283,13 +300,15 @@ export const events = () => watchPets({ retryDelay: 1 });
           'utf8',
         );
         expect(source).toContain('export const getPet =');
-        expect(source).toContain(`from '${isSplit ? '..' : '.'}/api-config'`);
+        expect(source).toContain(
+          `from '${isSplit ? '..' : '.'}/client.client-config'`,
+        );
       },
     );
 
     it('accepts it in tags-split mode when imports have an extension', async () => {
       await generate(
-        {},
+        { clientConfigOutputPath: './client-config.ts' },
         {},
         {
           mode: 'tags-split',

@@ -1456,9 +1456,8 @@ export async function normalizeOptions(
     : normalizePath(outputOptions.target, outputWorkspace);
   // Same resolution as `clean`: an existing directory target means inside it,
   // otherwise the target's parent directory.
-  const outputTargetDirname = getFileInfo(outputTarget, {
-    extension: outputFileExtension,
-  }).dirname;
+  const { dirname: outputTargetDirname, filename: outputTargetFilename } =
+    getFileInfo(outputTarget, { extension: outputFileExtension });
 
   // Reusable Zod schemas land in `*.zod.ts` files by default so they sit
   // alongside any existing TypeScript types without a name collision. We
@@ -1910,7 +1909,9 @@ export async function normalizeOptions(
             outputOptions.override?.fetch?.clientConfigOutputPath ??
               nodePath.join(
                 outputTargetDirname,
-                `client-config${outputFileExtension}`,
+                // Named after the target, so that outputs in the same folder
+                // don't replace each other's `clientFetch`.
+                `${outputOptions.override?.fetch?.clientFetch ? `${outputTargetFilename}.` : ''}client-config${outputFileExtension}`,
               ),
             outputWorkspace,
           ),

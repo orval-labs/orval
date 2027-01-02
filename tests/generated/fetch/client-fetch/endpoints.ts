@@ -4,7 +4,7 @@
  * Swagger Petstore
  * OpenAPI spec version: 1.0.0
  */
-import { executeResult } from './client-config';
+import { executeResult } from './endpoints.client-config';
 
 import type {
   CreatePetsBody,

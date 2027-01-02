@@ -4504,11 +4504,12 @@ to share one runtime between them.
 ### clientConfigOutputPath
 
 **Type:** `String`
-**Default:** `client-config.ts` next to `output.target`
+**Default:** `client-config.ts` next to `output.target`, or `<target>.client-config.ts` with [`clientFetch`](#clientfetch)
 
 Where the per-output client config is generated. It wires the global
 `override.mutator` or [`clientFetch`](#clientfetch) to the shared runtime and is
-only emitted when one of them is configured.
+only emitted when one of them is configured. Outputs with different settings need
+a different file each.
 
 ---
 

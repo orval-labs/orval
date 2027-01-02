@@ -2479,7 +2479,11 @@ export interface FetchOptions {
   runtimeImplementationStyle?: FetchRuntimeImplementationStyle;
   /** @default `runtime.ts` next to the target */
   runtimeOutputPath?: string;
-  /** Emitted only with a global `mutator` or `clientFetch`. @default `client-config.ts` next to the target */
+  /**
+   * Emitted only with a global `mutator` or `clientFetch`.
+   *
+   * @default `client-config.ts` next to the target, or `<target>.client-config.ts` with `clientFetch`
+   */
   clientConfigOutputPath?: string;
   /**
    * The `fetch` implementation the shared runtime sends every request with,
