@@ -159,6 +159,11 @@ import {
   reportUnsupported,
 } from './unsupported';
 
+/** The options of `generateZodValidationSchemaDefinition`. */
+export type ZodSchemaRules = NonNullable<
+  Parameters<typeof generateZodValidationSchemaDefinition>[5]
+>;
+
 export const generateZodValidationSchemaDefinition = (
   schemaInput: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
   context: ContextSpec,
