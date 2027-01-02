@@ -1,6 +1,7 @@
 /* oxlint-disable unicorn/no-array-reduce */
 
 import {
+  type BoundRefinement,
   type ContextSpec,
   type DecodeStep,
   type GeneratorImport,
@@ -48,6 +49,7 @@ import {
   hasAnyFunction,
   hasBaseFunction,
   isFunction,
+  isNamed,
   isUnparsedDefault,
   type PropertyRename,
   type ZodFunctionName,
@@ -162,13 +164,12 @@ const collectRefinementImports = (
     seen.add(value);
 
     if (Array.isArray(value)) {
-      const entry = value as [string, unknown];
       if (
         value.length === 2 &&
-        isFunction(entry, 'refine') &&
-        Array.isArray(entry[1])
+        isNamed(value, 'refine') &&
+        Array.isArray(value[1])
       ) {
-        for (const refinement of entry[1]) {
+        for (const refinement of value[1] as BoundRefinement[]) {
           imports.push(...getRefinementImports(refinement));
         }
         return;

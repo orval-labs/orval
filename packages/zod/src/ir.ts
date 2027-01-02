@@ -312,6 +312,15 @@ export const isFunction = <Name extends ZodFunctionName>(
   name: Name,
 ): entry is ZodFunctionEntry<Name> => entry[0] === name;
 
+/**
+ * Whether the first item of `entry` is `name`. For values that are not known to
+ * be entries, so it narrows nothing.
+ */
+export const isNamed = (
+  entry: readonly unknown[],
+  name: ZodFunctionName,
+): boolean => entry[0] === name;
+
 /** Whether a definition contains any function in `names`. */
 export const hasAnyFunction = (
   { functions }: Pick<ZodValidationSchemaDefinition, 'functions'>,

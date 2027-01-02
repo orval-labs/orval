@@ -14,6 +14,7 @@ import {
   INT32_MIN,
   isExplicitlyClosed,
   isFunction,
+  isNamed,
   isUnparsedDefault,
   markExplicitlyClosed,
   type ZodFunctionName,
@@ -1209,7 +1210,7 @@ const isAnnotationEntry = (entry: unknown): boolean =>
 // A refinement holds user data (a predicate, its options and the values it
 // captures), which is compared as it is, never read as a definition.
 const isRefinementEntry = (entry: unknown): boolean =>
-  Array.isArray(entry) && isFunction(entry as [string, unknown], 'refine');
+  Array.isArray(entry) && isNamed(entry, 'refine');
 
 // A value without the inline `int32` range at any depth: array items, tuple
 // members, object properties, record values and unions included.
@@ -1264,8 +1265,8 @@ const coversInt32Bounds = (a: unknown, b: unknown): boolean => {
     if (
       a.length === 2 &&
       b.length === 2 &&
-      isFunction(a as [string, unknown], 'oneOf') &&
-      isFunction(b as [string, unknown], 'oneOf')
+      isNamed(a, 'oneOf') &&
+      isNamed(b, 'oneOf')
     ) {
       return renderedForComparison(a[1]) === renderedForComparison(b[1]);
     }
