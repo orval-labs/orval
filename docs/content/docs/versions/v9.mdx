@@ -1,0 +1,65 @@
+---
+title: Upgrading to v9
+description: Migrate Angular Query request options, error handlers and HTTP mocks from Orval v8.
+---
+
+## Angular Query
+
+These changes apply to [Angular Query](/docs/guides/angular-query) with `httpClient: 'angular'`. Regenerate your client, then check the following calls and tests.
+
+### Replace `fetch` with `http`
+
+In v8, the generated client only read `fetch.signal`. In v9, pass Angular `HttpClient` options under `http`. TanStack Query supplies the cancellation signal.
+
+```ts
+// v8
+pets = injectListPets({ limit: 10 }, { fetch: { credentials: 'include' } });
+
+// v9
+pets = injectListPets({ limit: 10 }, { http: { withCredentials: true } });
+```
+
+The v9 example sends credentials that v8 ignored. Check your config too. The client now applies `override.requestOptions` as defaults. Per-call `http` options override those defaults, and `override.lockedRequestOptions` takes precedence over both. Headers merge by name regardless of case.
+
+If an `http` option changes the response, include that value in `query.queryKey`. Orval does not include `http` in the generated key.
+
+### Check custom mutators
+
+- For a two-argument mutator, remove the unused `request` option from hook calls.
+- For a three-argument mutator, pass its third argument as `request`. If you call the exported request function directly, insert the options between `http` and `signal`. If you only need the signal and the options are optional, pass `undefined` in the options slot.
+
+### Read the error body
+
+Angular already returned an `HttpErrorResponse` in v8. The generated query and mutation error types now reflect that. Read the HTTP status from `error.status` and the nullable response body from `error.error`. Custom mutators keep their own error types.
+
+For an API error with a `message` field, the old expression still compiles but reads Angular's message.
+
+```ts
+// v8
+pet.error()?.message
+
+// v9
+pet.error()?.error?.message
+```
+
+Check for network and validation failures before assuming the error matches your API schema. Text and binary requests return error bodies as strings and blobs respectively.
+
+### Check response types and mocks
+
+An empty `204` no longer adds a JSON choice to `accept`. Remove `accept` when only one supported media type remains. With runtime validation, test an empty `204` separately from a `200` with a non-nullable schema. A `null` body is valid only for the former.
+
+If you use `useDatesTransform` without runtime validation and JSON formats have different date fields, the client uses the response `Content-Type` to pick the conversion. Return an `HttpResponse` from your `HttpClient` mock so the test exercises the format the server sent.
+
+```ts
+import { HttpResponse } from '@angular/common/http';
+import { of } from 'rxjs';
+
+// v8
+of(report);
+
+// v9
+of(new HttpResponse({
+  body: report,
+  headers: { 'Content-Type': 'application/vnd.report+json' },
+}));
+```

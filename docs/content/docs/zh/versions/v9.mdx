@@ -1,0 +1,65 @@
+---
+title: 升级到 v9
+description: 将 Angular Query 的请求选项、错误处理和 HTTP 模拟从 Orval v8 迁移到 v9。
+---
+
+## Angular Query
+
+以下变更适用于配置了 `httpClient: 'angular'` 的 [Angular Query](/zh/docs/guides/angular-query)。重新生成客户端后，请检查以下调用和测试。
+
+### 将 `fetch` 替换为 `http`
+
+v8 生成的客户端只读取 `fetch.signal`。在 v9 中，请通过 `http` 传入 Angular `HttpClient` 选项。TanStack Query 会提供取消信号。
+
+```ts
+// v8
+pets = injectListPets({ limit: 10 }, { fetch: { credentials: 'include' } });
+
+// v9
+pets = injectListPets({ limit: 10 }, { http: { withCredentials: true } });
+```
+
+上例中，v8 会忽略凭据选项，v9 则会发送凭据。请同时检查配置。客户端现在使用 `override.requestOptions` 作为默认值。单次调用的 `http` 选项可以覆盖默认值，`override.lockedRequestOptions` 的优先级最高。客户端按名称合并请求头，忽略大小写。
+
+如果某个 `http` 选项会影响响应，请将其值加入 `query.queryKey`。Orval 生成的查询键不包含 `http`。
+
+### 检查自定义 mutator
+
+- 如果 mutator 有两个参数，请从钩子调用中移除未生效的 `request` 选项。
+- 如果 mutator 有三个参数，请通过 `request` 传入第三个参数。直接调用导出的请求函数时，请在 `http` 和 `signal` 之间传入选项。如果选项可选且不需要设置，请传入 `undefined`，以免 `signal` 的位置出错。
+
+### 读取错误响应体
+
+在 v8 中，Angular 已经会返回 `HttpErrorResponse`。现在生成的查询和变更操作的错误类型与实际返回值一致。通过 `error.status` 读取 HTTP 状态码，通过 `error.error` 读取可能为 `null` 的响应体。自定义 mutator 保留原有的错误类型。
+
+如果 API 错误包含 `message` 字段，旧写法仍能通过编译，但读到的是 Angular 的错误消息。
+
+```ts
+// v8
+pet.error()?.message
+
+// v9
+pet.error()?.error?.message
+```
+
+按 API 错误模式读取数据前，请先检查是否发生了网络错误或验证失败。文本和二进制请求的错误响应体分别为字符串和 Blob。
+
+### 检查响应类型和模拟数据
+
+空的 `204` 响应不再为 `accept` 添加 JSON 选项。如果只剩一种支持的媒体类型，请移除 `accept`。启用运行时验证后，请分别测试空的 `204` 响应和模式不允许为空的 `200` 响应。只有前者允许响应体为 `null`。
+
+如果启用了 `useDatesTransform` 且未启用运行时验证，而不同 JSON 格式的日期字段不同，客户端会根据响应的 `Content-Type` 选择转换方式。请让模拟的 `HttpClient` 返回 `HttpResponse`，以测试服务器实际返回的格式。
+
+```ts
+import { HttpResponse } from '@angular/common/http';
+import { of } from 'rxjs';
+
+// v8
+of(report);
+
+// v9
+of(new HttpResponse({
+  body: report,
+  headers: { 'Content-Type': 'application/vnd.report+json' },
+}));
+```
