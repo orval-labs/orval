@@ -2081,7 +2081,7 @@ async function loadSpec(
     return { data: structuredClone(input) };
   }
   if (isUrl(input)) {
-    reportUntrackedInput(`the spec at ${input}`);
+    reportUntrackedInput('the spec at a URL');
     const response = await fetchFollowingRedirects(input, {
       getHeaders: (url) => getHeadersForUrl(url, headers),
     });
@@ -2388,7 +2388,7 @@ function createSafeUrlLoader(
     type: 'loader' as const,
     validate: base.validate,
     async exec(value: string) {
-      reportUntrackedInput(`the external $ref to ${value}`);
+      reportUntrackedInput('an external $ref to a URL');
       if (isWildcard) {
         return base.exec(value);
       }

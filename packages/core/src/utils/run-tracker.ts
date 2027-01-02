@@ -119,7 +119,10 @@ export function trackWarning(warning: RunWarning): void {
   currentTracker.getStore()?.warnings.push(warning);
 }
 
-/** Record an input that cannot be compared later, so the run is never skipped. */
+/**
+ * Record an input that cannot be compared later, so the run is never skipped.
+ * The description is logged, so leave out URLs, which can hold a token.
+ */
 export function reportUntrackedInput(description: string): void {
   const tracker = currentTracker.getStore();
   if (tracker) tracker.untrackedInput ??= description;

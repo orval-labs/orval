@@ -356,6 +356,34 @@ describe('output.skipIfUnchanged', () => {
         'Cannot be skipped: hooks.afterAllFilesWrite can do anything',
       ]);
     });
+
+    it('without the URL, which can hold a token', async () => {
+      vi.stubGlobal('fetch', (url: string | URL | Request) =>
+        Promise.resolve(
+          new Response(
+            String(url instanceof Request ? url.url : url).includes('pet.yaml')
+              ? PET
+              : SPEC.replace('./pet.yaml', '#/info'),
+          ),
+        ),
+      );
+      try {
+        const url = 'https://example.com/spec.yaml?token=secret';
+        await run({ input: { target: url } });
+        expect(reasons()).toEqual([
+          'Cannot be skipped: the spec at a URL can change unnoticed',
+        ]);
+
+        const ref = 'https://example.com/pet.yaml?token=secret';
+        write('spec.yaml', SPEC.replace('./pet.yaml', ref));
+        await run();
+        expect(reasons()).toEqual([
+          'Cannot be skipped: an external $ref to a URL can change unnoticed',
+        ]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 
   it('restores an edited generated file', async () => {
