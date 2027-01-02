@@ -1368,13 +1368,16 @@ const withLaterAnnotations = (earlier: unknown, later: unknown): unknown => {
 const mergedDefinition = (
   earlier: ZodValidationSchemaDefinition,
   later: ZodValidationSchemaDefinition,
-): ZodValidationSchemaDefinition =>
-  holdsInt32Range(earlier) &&
-  comparable(earlier) === comparable(later) &&
-  !coversInt32Bounds(later, earlier) &&
-  coversInt32Bounds(earlier, later)
-    ? (withLaterAnnotations(earlier, later) as ZodValidationSchemaDefinition)
-    : later;
+): ZodValidationSchemaDefinition => {
+  const keepsEarlier =
+    holdsInt32Range(earlier) &&
+    comparable(earlier) === comparable(later) &&
+    !coversInt32Bounds(later, earlier) &&
+    coversInt32Bounds(earlier, later);
+  if (!keepsEarlier) return later;
+  const annotated = withLaterAnnotations(earlier, later);
+  return annotated as ZodValidationSchemaDefinition;
+};
 
 // A later literal or enum narrows the property when it allows only values of
 // the earlier one and no null or missing value the earlier one rejects, which

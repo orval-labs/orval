@@ -277,7 +277,7 @@ export const toWireDefinition = (
         case 'strictObject':
         case 'openObject': {
           const [, properties] = mapDefinitions(entry, toWire);
-          if (keepsKeys || (strict && fn !== 'openObject')) {
+          if (keepsKeys || (strict && !isFunction(entry, 'openObject'))) {
             return [['object', properties]];
           }
           // An `object` without properties still merges with other objects.

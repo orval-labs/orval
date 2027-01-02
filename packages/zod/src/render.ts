@@ -1303,7 +1303,7 @@ ${Object.entries(mergedProperties)
     const [fn, args = ''] = property;
 
     if (unparsedDefaults.has(property)) {
-      return renderZod3UnparsedDefault(args as string);
+      return renderZod3UnparsedDefault(String(args));
     }
 
     if (isFunction(property, 'componentBrand')) {
