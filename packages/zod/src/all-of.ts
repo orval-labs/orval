@@ -133,7 +133,7 @@ const agreeOnDefault = (
   const declared = new Map(outer);
   for (const part of flat.filter(isPlainObjectPart)) {
     const args = getObjectProperties(part.functions[0]);
-    if (!args) continue;
+    if (args === undefined) continue;
     for (const [key, definition] of Object.entries(args)) {
       if (!Object.hasOwn(value, key)) continue;
       const rendered = comparable(withoutOptional(definition));
