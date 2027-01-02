@@ -35,16 +35,16 @@ interface RunRecord {
 
 /**
  * Run `generate` unless it would leave every file as it is
- * (`output.skipUnchanged`). Whenever that is uncertain, it runs.
+ * (`output.skipIfUnchanged`). Whenever that is uncertain, it runs.
  */
-export async function skipUnchangedRun(
+export async function skipRunIfUnchanged(
   workspace: string,
   options: NormalizedOptions,
   projectName: string | undefined,
   generate: () => Promise<void>,
 ): Promise<void> {
   // A check compares with what would be generated, so it has to generate.
-  if (!options.output.skipUnchanged || getGeneratedFileCheck()) {
+  if (!options.output.skipIfUnchanged || getGeneratedFileCheck()) {
     return generate();
   }
 

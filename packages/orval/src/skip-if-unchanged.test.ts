@@ -53,7 +53,7 @@ interface Project {
   name?: string;
 }
 
-describe('output.skipUnchanged', () => {
+describe('output.skipIfUnchanged', () => {
   let workspace: string;
 
   const file = (name: string) => path.join(workspace, name);
@@ -78,7 +78,7 @@ describe('output.skipUnchanged', () => {
           target: './gen/pets.ts',
           schemas: './gen/model',
           client: 'fetch',
-          skipUnchanged: true,
+          skipIfUnchanged: true,
           ...output,
         },
         hooks,
@@ -117,7 +117,7 @@ describe('output.skipUnchanged', () => {
   });
 
   it('is off by default', async () => {
-    const project = { output: { skipUnchanged: undefined } };
+    const project = { output: { skipIfUnchanged: undefined } };
     await run(project);
     expect(await run(project)).toBe(false);
     expect(fs.existsSync(file('node_modules/.cache'))).toBe(false);
@@ -164,7 +164,7 @@ describe('output.skipUnchanged', () => {
     const options = await normalizeOptions(
       {
         input: './pet-spec.yaml',
-        output: { target: './gen/pets.ts', mock: true, skipUnchanged: true },
+        output: { target: './gen/pets.ts', mock: true, skipIfUnchanged: true },
       },
       workspace,
     );
@@ -328,7 +328,7 @@ describe('output.skipUnchanged', () => {
 
   it('lets the flag override the config', async () => {
     await run();
-    expect(await run({ global: { skipUnchanged: false } })).toBe(false);
+    expect(await run({ global: { skipIfUnchanged: false } })).toBe(false);
   });
 
   it('never skips a check for outdated files', async () => {

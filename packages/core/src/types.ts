@@ -106,7 +106,7 @@ export interface NormalizedOutputOptions {
   client: OutputClient | OutputClientFunc;
   httpClient: OutputHttpClient;
   clean: boolean | string[];
-  skipUnchanged: boolean;
+  skipIfUnchanged: boolean;
   docs: boolean | OutputDocsOptions;
   formatter?: SupportedFormatter;
   tsconfig?: Tsconfig;
@@ -576,7 +576,7 @@ export interface OutputOptions {
    * it wrote are all unchanged.
    * @default false
    */
-  skipUnchanged?: boolean;
+  skipIfUnchanged?: boolean;
   docs?: boolean | OutputDocsOptions;
   formatter?: SupportedFormatter;
   tsconfig?: string | Tsconfig;
@@ -2795,7 +2795,7 @@ export interface GlobalOptions {
   watch?: boolean | string | string[];
   logLevel?: LogLevel;
   clean?: boolean | string[];
-  skipUnchanged?: boolean;
+  skipIfUnchanged?: boolean;
   formatter?: SupportedFormatter;
   mock?: OutputMocksOption;
   client?: OutputClient;

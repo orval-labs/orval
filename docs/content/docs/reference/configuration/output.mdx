@@ -1486,24 +1486,24 @@ Keep hand-written files (mutators, transformers, app code) outside the `target` 
 A directory configured by more than one project is cleaned by each of them before that project writes, so the last project to run wins and the earlier project's output is gone. This applies to `target`, `schemas`, and mock directories alike. Give each project its own output directories.
 </Callout>
 
-## skipUnchanged
+## skipIfUnchanged
 
 **Type:** `Boolean`
 **Default:** `false`
 
-Skip generating when nothing changed since the last run: not the config, the specification and other files Orval read, or the generated files.
+Skip generating when nothing changed since the last run: not the config, the specification and other files Orval read, or the generated files. If anything changed, the whole project is generated again.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
   petstore: {
     output: {
-      skipUnchanged: true,
+      skipIfUnchanged: true,
     },
   },
 });
 ```
 
-Orval keeps what it needs to compare in `node_modules/.cache/orval`. Delete that folder, or pass `--no-skip-unchanged`, to force a run. Warnings of the last run are repeated when it is skipped.
+Orval keeps what it needs to compare in `node_modules/.cache/orval`. Delete that folder, or pass `--no-skip-if-unchanged`, to force a run. Warnings of the last run are repeated when it is skipped.
 
 Orval always generates when it cannot tell whether something changed:
 
@@ -1514,7 +1514,7 @@ Orval always generates when it cannot tell whether something changed:
 - the formatter is not installed in the project, or fails
 
 <Callout type="warn">
-After a formatter upgrade, or a change to a file that the formatter config imports or extends, run once with `--no-skip-unchanged`.
+After a formatter upgrade, or a change to a file that the formatter config imports or extends, run once with `--no-skip-if-unchanged`.
 </Callout>
 
 ## formatter

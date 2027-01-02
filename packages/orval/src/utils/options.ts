@@ -1619,8 +1619,8 @@ export async function normalizeOptions(
       mode: normalizeOutputMode(outputOptions.mode ?? mode),
       mock: mocks,
       clean: outputOptions.clean ?? clean ?? false,
-      skipUnchanged:
-        globalOptions.skipUnchanged ?? outputOptions.skipUnchanged ?? false,
+      skipIfUnchanged:
+        globalOptions.skipIfUnchanged ?? outputOptions.skipIfUnchanged ?? false,
       docs: outputOptions.docs ?? false,
       formatter: outputOptions.formatter ?? globalOptions.formatter,
       tsconfig,

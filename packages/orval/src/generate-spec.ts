@@ -24,7 +24,7 @@ import {
 import { generateContentMapperOutput } from './content-mapper/generate';
 import { importSpecs } from './import-specs';
 import { logger } from './logger';
-import { skipUnchangedRun } from './skip-unchanged';
+import { skipRunIfUnchanged } from './skip-if-unchanged';
 import { namesAFile } from './utils/options';
 import { writeSpecs } from './write-specs';
 
@@ -82,7 +82,7 @@ export async function generateSpec(
   options: NormalizedOptions,
   projectName?: string,
 ) {
-  return skipUnchangedRun(workspace, options, projectName, () =>
+  return skipRunIfUnchanged(workspace, options, projectName, () =>
     withMutatorSourceCache(() =>
       generateSpecFiles(workspace, options, projectName),
     ),

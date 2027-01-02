@@ -5,7 +5,7 @@ import path from 'node:path';
 
 /**
  * What one generation read, wrote and warned about, so a later one can tell
- * whether it would produce the same result (`output.skipUnchanged`).
+ * whether it would produce the same result (`output.skipIfUnchanged`).
  */
 export interface RunFiles {
   /** Content hash per absolute path. */

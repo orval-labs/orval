@@ -70,13 +70,13 @@ orval --clean ./src
 This cleans all output target and schemas folders.
 </Callout>
 
-### --skip-unchanged
+### --skip-if-unchanged
 
-Skip the projects where nothing changed since the last run. `--no-skip-unchanged` always generates. Both override [`output.skipUnchanged`](/docs/reference/configuration/output#skipunchanged):
+Skip the projects where nothing changed since the last run. `--no-skip-if-unchanged` always generates. Both override [`output.skipIfUnchanged`](/docs/reference/configuration/output#skipifunchanged):
 
 ```bash
-orval --skip-unchanged
-orval --no-skip-unchanged
+orval --skip-if-unchanged
+orval --no-skip-if-unchanged
 ```
 
 ### --formatter
