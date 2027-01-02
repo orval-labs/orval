@@ -66,6 +66,9 @@ export async function getMutatorInfo(
   // one that leaves its mtime and size unchanged.
   const resolvedPath = path.resolve(root, filePath);
   const mutatorSource = source ?? (await tryReadMutatorSource(resolvedPath));
+  if (mutatorSource === undefined) {
+    reportUntrackedInput(`the file esbuild resolves ${filePath} to`);
+  }
   const verifiedOnDisk = source === undefined && mutatorSource !== undefined;
   const key = JSON.stringify([
     root,

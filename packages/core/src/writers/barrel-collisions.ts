@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import nodePath from 'node:path';
 
 import { logger } from '../utils';
+import { trackInputFile } from '../utils/run-files';
 
 const RE_EXPORT_STAR = /^\s*export\s+\*\s+from\s*['"](\.[^'"]*)['"]\s*;?\s*$/gm;
 
@@ -43,6 +44,8 @@ export const getAmbiguousBarrelExports = async (
     if (!file || scannedFiles.has(file)) continue;
     scannedFiles.add(file);
 
+    // Another project may have written it.
+    trackInputFile(file);
     const source = await fs.promises.readFile(file, 'utf8');
     // A value and its companion type (`const Cat` + `type Cat`) share a name
     // within one module, which is not ambiguous.

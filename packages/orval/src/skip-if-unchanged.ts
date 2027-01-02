@@ -8,12 +8,15 @@ import {
   getGeneratedFileCheck,
   hashFile,
   type NormalizedOptions,
+  resolveInstalledVersion,
   type RunFiles,
   type RunWarning,
+  SupportedFormatter,
   withRunFiles,
 } from '@orval/core';
 
 import pkg from '../package.json';
+import { getCleanTargets, listCleanTargets } from './clean-targets';
 import { logger } from './logger';
 import { findUpMultiple } from './utils/find-up';
 import { getDefaultFilesHeader } from './utils/options';
@@ -71,7 +74,7 @@ export async function skipRunIfUnchanged(
 
   const { formatter } = options.output;
   const record = readRecord(recordPath);
-  if (record && isUnchanged(record, fingerprint, formatter)) {
+  if (record && (await isUnchanged(record, fingerprint, options))) {
     // They still apply, and `failOnWarnings` has to fail again.
     for (const { packageName, message } of record.warnings) {
       createLogger(packageName).warn(message);
@@ -113,6 +116,12 @@ function getRecordPath(
   return path.join(nodeModules, '.cache', 'orval', `${project}.json`);
 }
 
+const FORMATTER_PACKAGES: Record<SupportedFormatter, string> = {
+  [SupportedFormatter.PRETTIER]: 'prettier',
+  [SupportedFormatter.BIOME]: '@biomejs/biome',
+  [SupportedFormatter.OXFMT]: 'oxfmt',
+};
+
 /**
  * The normalized options already hold the evaluated config, the CLI flags, the
  * tsconfig, the package.json and the installed versions. `undefined` when they
@@ -127,14 +136,29 @@ function getFingerprint(
     // The default is a function too, but only changes with Orval's version.
     if (value === getDefaultFilesHeader) return 'default';
     if (typeof value === 'function') throw new TypeError('Not comparable');
-    // JSON turns every regular expression into `{}`.
-    return value instanceof RegExp ? String(value) : value;
+    // JSON turns every regular expression into `{}`. Wrapped, as a string with
+    // the same characters filters differently.
+    return value instanceof RegExp ? { regExp: String(value) } : value;
   };
+
+  // A monorepo often declares it only in the root package.json, which is not
+  // part of the options.
+  const { formatter } = options.output;
+  const formatterVersion =
+    formatter &&
+    resolveInstalledVersion(FORMATTER_PACKAGES[formatter], workspace);
 
   try {
     return hash(
       JSON.stringify(
-        [pkg.version, process.cwd(), workspace, projectName, options],
+        [
+          pkg.version,
+          formatterVersion,
+          process.cwd(),
+          workspace,
+          projectName,
+          options,
+        ],
         replaceValue,
       ),
     );
@@ -143,11 +167,11 @@ function getFingerprint(
   }
 }
 
-function isUnchanged(
+async function isUnchanged(
   record: RunRecord,
   fingerprint: string,
-  formatter: string | undefined,
-): boolean {
+  options: NormalizedOptions,
+): Promise<boolean> {
   return (
     record.fingerprint === fingerprint &&
     Object.entries(record.inputs).every(
@@ -157,8 +181,26 @@ function isUnchanged(
       ([file, state]) => getFileState(file) === state,
     ) &&
     record.formatterConfig ===
-      hashFormatterConfig(formatter, Object.keys(record.outputs))
+      hashFormatterConfig(
+        options.output.formatter,
+        Object.keys(record.outputs),
+      ) &&
+    !(await hasFilesToClean(record, options))
   );
+}
+
+/** Whether `output.clean` would remove a file that the run does not write. */
+async function hasFilesToClean(
+  { outputs }: RunRecord,
+  options: NormalizedOptions,
+): Promise<boolean> {
+  if (!options.output.clean) return false;
+
+  const files = await listCleanTargets(await getCleanTargets(options));
+  return files.some((file) => {
+    const filePath = path.resolve(file);
+    return !(filePath in outputs) && fs.existsSync(filePath);
+  });
 }
 
 function createRecord(
@@ -189,8 +231,8 @@ const FORMATTER_CONFIG_RE =
   /prettier|biome|oxfmt|^(?:\.editorconfig|\.gitignore|package\.(?:json|yaml)|vite\.config\..+)$/;
 
 /**
- * The formatters look for their config in the folders above each file, so one
- * that is added counts as a change too.
+ * The formatters look for their config in the folders above each file, or
+ * above the working directory, so one that is added counts as a change too.
  */
 function hashFormatterConfig(
   formatter: string | undefined,
@@ -199,8 +241,11 @@ function hashFormatterConfig(
   if (!formatter) return '';
 
   const directories = new Set<string>();
-  for (const file of files) {
-    let directory = path.dirname(file);
+  for (const start of [
+    process.cwd(),
+    ...files.map((file) => path.dirname(file)),
+  ]) {
+    let directory = start;
     while (!directories.has(directory)) {
       directories.add(directory);
       directory = path.dirname(directory);

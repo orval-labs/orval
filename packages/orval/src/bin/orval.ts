@@ -199,6 +199,7 @@ cli
       'client',
       'mock',
       'clean',
+      'skipIfUnchanged',
       'formatter',
       'tsconfig',
       'outdated',

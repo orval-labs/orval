@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import {
   createGeneratedFileCheck,
@@ -230,13 +232,14 @@ describe('output.skipIfUnchanged', () => {
     expect(await run(project)).toBe(true);
   });
 
-  const filter = (tag: RegExp): Project => ({
+  const filter = (tag: RegExp | string): Project => ({
     input: { filters: { tags: [tag], mode: 'exclude' } },
   });
 
   it.each<[string, Project, Project]>([
     ['an option', {}, { output: { headers: true } }],
     ['a regular expression', filter(/pets/), filter(/cats/)],
+    ['a string like a regular expression', filter(/pets/), filter('/pets/')],
     ['a CLI flag', {}, { global: { mock: true } }],
   ])('generates again with another value for %s', async (_, before, after) => {
     await run(before);
@@ -272,6 +275,181 @@ describe('output.skipIfUnchanged', () => {
     expect(fs.readFileSync(file('gen/index.ts'), 'utf8')).not.toContain('dogs');
   });
 
+  it('removes a file that clean would remove', async () => {
+    const project = { output: { clean: true } };
+    await run(project);
+    expect(await run(project)).toBe(true);
+
+    write('gen/model/removedPet.ts', 'export type RemovedPet = string;\n');
+    expect(await run(project)).toBe(false);
+    expect(fs.existsSync(file('gen/model/removedPet.ts'))).toBe(false);
+    expect(await run(project)).toBe(true);
+  });
+
+  it('skips with hand-written files that clean keeps', async () => {
+    const project: Project = {
+      output: {
+        clean: ['!**/custom.ts'],
+        mock: {
+          generators: [{ type: 'msw' }],
+          path: './mocks',
+        },
+      },
+    };
+    write('gen/custom.ts', '');
+    write('mocks/handlers.ts', '');
+    await run(project);
+    expect(await run(project)).toBe(true);
+
+    write('mocks/old.msw.ts', '');
+    expect(await run(project)).toBe(false);
+    expect(fs.existsSync(file('mocks/handlers.ts'))).toBe(true);
+  });
+
+  it('generates again after a change to a file:// reference', async () => {
+    write(
+      'spec.yaml',
+      SPEC.replace('./pet.yaml', pathToFileURL(file('pet.yaml')).href),
+    );
+    await run();
+    expect(await run()).toBe(true);
+
+    write('pet.yaml', PET.replace('name', 'nick'));
+    expect(await run()).toBe(false);
+  });
+
+  it('restores a barrel that the last run left as it was', async () => {
+    write(
+      'spec.yaml',
+      SPEC.replace(
+        '      responses:',
+        '      parameters: [{ name: limit, in: query, schema: { type: integer } }]\n      responses:',
+      ).replace("$ref: './pet.yaml'", 'type: string'),
+    );
+    const project = { output: { operationSchemas: './gen/operations' } };
+    await run(project);
+    fs.appendFileSync(file('spec.yaml'), '# edited\n');
+    await run(project);
+    expect(await run(project)).toBe(true);
+
+    fs.rmSync(file('gen/model/index.ts'));
+    expect(await run(project)).toBe(false);
+    expect(fs.existsSync(file('gen/model/index.ts'))).toBe(true);
+  });
+
+  it('restores a faker barrel that the last run left as it was', async () => {
+    write(
+      'spec.yaml',
+      `openapi: 3.1.0
+info: { title: Pets, version: 1.0.0 }
+paths: {}
+components: { schemas: { Pet: { type: object, properties: { name: { type: string } } } } }
+`,
+    );
+    const project: Project = {
+      output: {
+        mock: {
+          indexMockFiles: true,
+          generators: [
+            {
+              type: 'faker',
+              schemas: true,
+              path: './mocks',
+              schemasPath: './mocks/schemas',
+            },
+          ],
+        },
+      },
+    };
+    await run(project);
+    const barrel = file('mocks/index.faker.ts');
+    expect(fs.existsSync(barrel)).toBe(true);
+    fs.appendFileSync(file('spec.yaml'), '# edited\n');
+    await run(project);
+    expect(await run(project)).toBe(true);
+
+    fs.rmSync(barrel);
+    expect(await run(project)).toBe(false);
+    expect(fs.existsSync(barrel)).toBe(true);
+  });
+
+  it('generates again when the faker index that fixtures need appears', async () => {
+    write(
+      'spec.yaml',
+      'openapi: 3.1.0\ninfo: { title: Pets, version: 1.0.0 }\npaths: {}\n',
+    );
+    const project: Project = {
+      output: {
+        mode: 'split',
+        mock: {
+          fixtures: true,
+          indexMockFiles: true,
+          generators: [{ type: 'faker' }],
+        },
+      },
+    };
+    await run(project);
+    expect(await run(project)).toBe(true);
+
+    write('gen/index.faker.ts', '');
+    expect(await run(project)).toBe(false);
+  });
+
+  it('checks for name clashes again after another project changes a schema', async () => {
+    write('gen/model/other.ts', 'export type ListPets200 = string;\n');
+    write('gen/model/index.ts', "export * from './other';\n");
+    await run();
+    await run();
+    expect(await run()).toBe(true);
+
+    write('gen/model/other.ts', 'export type Other = string;\n');
+    expect(await run()).toBe(false);
+  });
+
+  it('generates again after a formatter upgrade', async () => {
+    const manifest = file('node_modules/prettier/package.json');
+    const install = (version: string) => {
+      write(
+        'node_modules/prettier/package.json',
+        JSON.stringify({ name: 'prettier', version }),
+      );
+      // A new process would not have it cached.
+      const { cache } = createRequire(import.meta.url);
+      for (const key of Object.keys(cache)) {
+        if (key.endsWith(path.relative(workspace, manifest))) delete cache[key];
+      }
+    };
+    const project: Project = { output: { formatter: 'prettier' } };
+    install('3.0.0');
+    await run(project);
+    expect(await run(project)).toBe(true);
+
+    install('3.1.0');
+    expect(await run(project)).toBe(false);
+  });
+
+  it('generates again after a formatter config change in the working directory', async () => {
+    write('app/.keep', '');
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(file('app'));
+    try {
+      const project: Project = { output: { formatter: 'prettier' } };
+      await run(project);
+      expect(await run(project)).toBe(true);
+
+      write('app/biome.json', '{}');
+      expect(await run(project)).toBe(false);
+    } finally {
+      cwd.mockRestore();
+    }
+  });
+
+  it('always generates when prettier fails', async () => {
+    write('.prettierrc', '{"plugins":["./missing.mjs"]}');
+    const project: Project = { output: { formatter: 'prettier' } };
+    await run(project);
+    expect(await run(project)).toBe(false);
+  });
+
   it.each<[string, Project]>([
     ['a function', { output: { override: { operationName: () => 'pets' } } }],
     [
@@ -284,6 +462,20 @@ describe('output.skipIfUnchanged', () => {
         output: {
           override: {
             mutator: { ...mutator.override.mutator, external: ['x'] },
+          },
+        },
+      },
+    ],
+    [
+      'a mutator that only esbuild can find',
+      {
+        output: {
+          override: {
+            mutator: {
+              path: 'my-request',
+              name: 'request',
+              alias: { 'my-request': './mutator.ts' },
+            },
           },
         },
       },

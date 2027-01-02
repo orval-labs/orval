@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import nodePath from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   FACTORY_MARKER,
@@ -2223,6 +2224,16 @@ function formatDisallowedRefsError(
   );
 }
 
+/** `readFiles()` accepts a `file:` URL as well. */
+function toFilePath(value: string): string {
+  if (!/^file:/i.test(value)) return value;
+  try {
+    return fileURLToPath(value);
+  } catch {
+    return value; // `readFiles()` reports that it cannot read it.
+  }
+}
+
 /**
  * Wrap `readFiles()` so every file read is checked against the allow-list.
  * The top-level spec file (matching `origin`) is always allowed; subsequent
@@ -2235,7 +2246,7 @@ function createSafeFileLoader(
 ) {
   const base = readFiles();
   const read = (value: string) => {
-    trackInputFile(value);
+    trackInputFile(toFilePath(value));
     return base.exec(value);
   };
   return {

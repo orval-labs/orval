@@ -46,6 +46,8 @@ export async function createPrettierFileTransform(): Promise<
         return content;
       }
 
+      // Repairing its config or plugins changes the result.
+      reportUntrackedInput(`prettier, which failed on ${filePath}`);
       logger.warn(error, `Failed to format file ${filePath}`);
       return content;
     }
@@ -83,6 +85,8 @@ export async function formatWithPrettier(paths: string[]): Promise<void> {
             return;
           }
 
+          // Repairing its config or plugins changes the result.
+          reportUntrackedInput(`prettier, which failed on ${filePath}`);
           logger.warn(error, `Failed to format file ${filePath}`);
         }
       }),

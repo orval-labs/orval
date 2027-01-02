@@ -52,10 +52,12 @@ export function hashFile(filePath: string): string {
  * run generates again.
  */
 export function trackInputFile(filePath: string): void {
-  const inputs = runFiles.getStore()?.inputs;
+  const files = runFiles.getStore();
+  if (!files) return;
   const resolvedPath = path.resolve(filePath);
-  if (!inputs || inputs.has(resolvedPath)) return;
-  inputs.set(resolvedPath, hashFile(resolvedPath));
+  // A file the run wrote is compared as output.
+  if (files.inputs.has(resolvedPath) || files.outputs.has(resolvedPath)) return;
+  files.inputs.set(resolvedPath, hashFile(resolvedPath));
 }
 
 /** Record a file the run writes. */

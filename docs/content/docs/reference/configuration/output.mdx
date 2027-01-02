@@ -1510,11 +1510,11 @@ Orval always generates when it cannot tell whether something changed:
 - the specification, or a file it references, is a URL
 - the config contains a function, or the path of a transformer
 - `hooks.afterAllFilesWrite` or [`docs`](#docs) is set
-- a mutator sets `external`, or `override.mcp.skills` is set
+- a mutator sets `external` or its file is only found through `alias`, or `override.mcp.skills` is set
 - the formatter is not installed in the project, or fails
 
 <Callout type="warn">
-After a formatter upgrade, or a change to a file that the formatter config imports or extends, run once with `--no-skip-if-unchanged`.
+After an upgrade of a globally installed formatter, or a change to a file that the formatter config imports or extends, run once with `--no-skip-if-unchanged`.
 </Callout>
 
 ## formatter
