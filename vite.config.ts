@@ -147,6 +147,20 @@ export default defineConfig({
           ],
         },
       },
+      {
+        // The modules of @orval/zod import each other in one direction only.
+        files: ['packages/zod/src/**/*.ts'],
+        rules: {
+          'import/no-cycle': 'error',
+          'eslint/max-lines': ['error', { max: 2600 }],
+        },
+      },
+      {
+        files: ['packages/zod/src/**/*.test.ts'],
+        rules: {
+          'eslint/max-lines': 'off',
+        },
+      },
     ],
   },
   staged: {
