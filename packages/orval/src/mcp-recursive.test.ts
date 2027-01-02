@@ -1504,6 +1504,10 @@ export const NodeSchema = models;
                   at: { ...date, default: day },
                   until: date,
                   fixed: { ...date, const: day, default: day },
+                  never: {
+                    anyOf: [date, { type: 'string', enum: ['never'] }],
+                  },
+                  text: { anyOf: [date, { type: 'string' }] },
                   config: {
                     allOf: [
                       {
@@ -1518,7 +1522,7 @@ export const NodeSchema = models;
                   },
                   child: {
                     ...ref('Tree'),
-                    default: { until: day, config: {} },
+                    default: { until: day, never: day, text: day, config: {} },
                   },
                 },
               },
@@ -1537,7 +1541,14 @@ export const NodeSchema = models;
       expect(SaveTreeBody.parse({})).toEqual({
         at,
         fixed: day,
-        child: { at, until: at, fixed: day, config: { at } },
+        child: {
+          at,
+          until: at,
+          never: at,
+          text: at,
+          fixed: day,
+          config: { at },
+        },
       });
     },
   );

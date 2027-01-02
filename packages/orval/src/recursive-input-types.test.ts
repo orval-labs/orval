@@ -263,7 +263,16 @@ export const wrong: Holder = { node: { alias: 2, inline: { value: 3 } }, tree: {
           type: 'object',
           properties: {
             wrapped: { allOf: [{ anyOf: [dated] }] },
-            child: { ...ref('Tree'), default: { wrapped: {} } },
+            never: {
+              anyOf: [
+                { type: 'string', format: 'date-time' },
+                { type: 'string', enum: ['never'] },
+              ],
+            },
+            child: {
+              ...ref('Tree'),
+              default: { wrapped: {}, never: date.default },
+            },
           },
         },
         Holder: { type: 'object', properties: { tree: ref('Tree') } },
@@ -274,6 +283,7 @@ export const wrong: Holder = { node: { alias: 2, inline: { value: 3 } }, tree: {
 
     expect(errors).toEqual([]);
     expect(source).toContain('"wrapped": { "at": new Date(');
+    expect(source).toContain('"never": new Date(');
   });
 
   it('imports the input types of schemas in other files', async () => {

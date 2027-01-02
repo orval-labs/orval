@@ -1960,10 +1960,21 @@ const fillNestedDefaults = (
 
   if (!isObject(value) && !Array.isArray(value)) {
     for (const { members } of unions) {
-      const fitting = members.filter(({ resolved }) =>
-        canBeUnionMember(value, resolved, name, context),
+      const fitting = members.filter(
+        ({ resolved }) =>
+          canBeUnionMember(value, resolved, name, context) &&
+          (!resolved?.enum || resolved.enum.includes(value)) &&
+          (resolved?.const === undefined || resolved.const === value),
       );
-      if (fitting.length === 1) return fill(value, fitting[0].raw);
+      const first = fitting.at(0);
+      // A union returns what its first fitting member makes of the value.
+      const isFirstDate =
+        !!first?.resolved &&
+        isDateSchema(first.resolved, context) &&
+        !Number.isNaN(Date.parse(String(value)));
+      if (first && (fitting.length === 1 || isFirstDate)) {
+        return fill(value, first.raw);
+      }
     }
     if (findCustomFormatType(node as OpenApiSchemaObject, context)) {
       return undefined;
