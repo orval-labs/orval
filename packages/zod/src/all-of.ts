@@ -417,6 +417,11 @@ export const mergeAllOfObjectParts = (
   };
 };
 
+/** Whether a non-empty list of `allOf` parts all accept `null`. */
+export const isAllNullable = (
+  parts: ZodValidationSchemaDefinition[],
+): boolean => parts.length > 0 && parts.every(isNullablePart);
+
 // The merge that both emitters start from: the flattened parts, and the one
 // object they make, or null when a part isn't a plain object. The object is
 // nullable when every `allOf` member is, unless the caller decided that.
@@ -428,9 +433,7 @@ export const mergeAllOfObjects = (
   parts: ZodValidationSchemaDefinition[];
   merged: MergedAllOfObject | null;
 } => {
-  const allNullable =
-    nullableOverride ??
-    (allOfArgs.length > 0 && allOfArgs.every(isNullablePart));
+  const allNullable = nullableOverride ?? isAllNullable(allOfArgs);
   const defaultEntry = mergeAllOfDefaults(allOfArgs);
   const parts = flattenAllOf(allOfArgs);
   const merged = mergeAllOfObjectParts(
@@ -879,7 +882,7 @@ export const distributeOverUnion = (
   allOfArgs: ZodValidationSchemaDefinition[],
   isZodV4: boolean,
 ): ZodValidationSchemaDefinition | null => {
-  const allNullable = allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
+  const allNullable = isAllNullable(allOfArgs);
   const mergedDefault = mergeAllOfDefaults(allOfArgs);
   const parts = flattenAllOf(allOfArgs);
   const objectUnions = parts.filter(isObjectUnionPart);

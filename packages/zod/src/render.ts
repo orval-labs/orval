@@ -21,6 +21,7 @@ import {
   ANNOTATION_FUNCTIONS,
   distributeOverUnion,
   flattenAllOf,
+  isAllNullable,
   isNullablePart,
   isPlainObjectPart,
   mergeAllOfDefaults,
@@ -749,8 +750,7 @@ ${Object.entries(objectArgs)
         }
 
         if (strict) {
-          const allNullable =
-            allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
+          const allNullable = isAllNullable(allOfArgs);
           const objectParts = plan.flatParts.filter(isPlainObjectPart);
           if (objectParts.length >= 2) {
             const mergedObjects = mergeAllOfObjectsMini(
@@ -1352,8 +1352,7 @@ ${Object.entries(mergedProperties)
       }
 
       if (strict) {
-        const allNullable =
-          allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
+        const allNullable = isAllNullable(allOfArgs);
         const objectParts = plan.flatParts.filter(isPlainObjectPart);
         if (objectParts.length >= 2) {
           const mergedObjects = mergeAllOfObjectsClassic(
