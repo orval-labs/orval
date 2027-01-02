@@ -19,6 +19,15 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 
 import { takeUntil } from 'rxjs/operators';
 
+export interface Report {
+  id: number;
+}
+
+/**
+ * No content
+ */
+export type NoContentResponse = void;
+
 export const readText = (
   http: HttpClient,
   options?: { signal?: AbortSignal | null },
@@ -289,6 +298,409 @@ export function injectReadTexts<
     // Resolve options if getter function (for signal reactivity)
     const _options = typeof options === 'function' ? options() : options;
     return getReadTextsQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const readVendorOrText = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null; accept?: ReadVendorOrTextAccept },
+): Promise<Report | string | void> => {
+  const url = `/vendor`;
+  const $accept = options?.accept ?? 'application/vnd.report+json';
+  const $responseType = $accept === 'text/plain' ? 'text' : 'json';
+  const request$ = http.request('GET', url, {
+    headers: { Accept: $accept },
+    responseType: $responseType,
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export type ReadVendorOrTextAccept =
+  | 'application/vnd.report+json'
+  | 'text/plain';
+
+export const getReadVendorOrTextQueryKey = (
+  $accept?: ReadVendorOrTextAccept,
+) => {
+  return [
+    `/vendor`,
+    ...($accept && $accept !== 'application/vnd.report+json'
+      ? [[{ $accept: $accept }]]
+      : []),
+  ] as const;
+};
+
+export const getReadVendorOrTextQueryOptions = <
+  TData = Awaited<ReturnType<typeof readVendorOrText>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof readVendorOrText>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+    accept?: ReadVendorOrTextAccept;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const $accept = options?.accept;
+
+  const queryKey =
+    queryOptions?.queryKey ?? getReadVendorOrTextQueryKey($accept);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readVendorOrText>>
+  > = ({ signal }) =>
+    readVendorOrText(http, { signal, ...fetchOptions, accept: $accept });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof readVendorOrText>>,
+    TError,
+    TData
+  >;
+};
+
+export type ReadVendorOrTextQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readVendorOrText>>
+>;
+export type ReadVendorOrTextQueryError = unknown;
+
+export function injectReadVendorOrText<
+  TData = Awaited<ReturnType<typeof readVendorOrText>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof readVendorOrText>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: ReadVendorOrTextAccept;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof readVendorOrText>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: ReadVendorOrTextAccept;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getReadVendorOrTextQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const readTextOrHtml = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null; accept?: ReadTextOrHtmlAccept },
+): Promise<string> => {
+  const url = `/html`;
+  const $accept = options?.accept ?? 'text/plain';
+  const request$ = http.get(url, {
+    headers: { Accept: $accept },
+    responseType: 'text',
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export type ReadTextOrHtmlAccept = 'text/plain' | 'text/html';
+
+export const getReadTextOrHtmlQueryKey = ($accept?: ReadTextOrHtmlAccept) => {
+  return [
+    `/html`,
+    ...($accept && $accept !== 'text/plain' ? [[{ $accept: $accept }]] : []),
+  ] as const;
+};
+
+export const getReadTextOrHtmlQueryOptions = <
+  TData = Awaited<ReturnType<typeof readTextOrHtml>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof readTextOrHtml>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+    accept?: ReadTextOrHtmlAccept;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const $accept = options?.accept;
+
+  const queryKey = queryOptions?.queryKey ?? getReadTextOrHtmlQueryKey($accept);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof readTextOrHtml>>> = ({
+    signal,
+  }) => readTextOrHtml(http, { signal, ...fetchOptions, accept: $accept });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof readTextOrHtml>>,
+    TError,
+    TData
+  >;
+};
+
+export type ReadTextOrHtmlQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readTextOrHtml>>
+>;
+export type ReadTextOrHtmlQueryError = unknown;
+
+export function injectReadTextOrHtml<
+  TData = Awaited<ReturnType<typeof readTextOrHtml>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof readTextOrHtml>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: ReadTextOrHtmlAccept;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof readTextOrHtml>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: ReadTextOrHtmlAccept;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getReadTextOrHtmlQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const readTextOrReferencedEmpty = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null },
+): Promise<string | void> => {
+  const url = `/text-ref`;
+  const request$ = http.get(url, { responseType: 'text' });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getReadTextOrReferencedEmptyQueryKey = () => {
+  return [`/text-ref`] as const;
+};
+
+export const getReadTextOrReferencedEmptyQueryOptions = <
+  TData = Awaited<ReturnType<typeof readTextOrReferencedEmpty>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof readTextOrReferencedEmpty>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getReadTextOrReferencedEmptyQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readTextOrReferencedEmpty>>
+  > = ({ signal }) =>
+    readTextOrReferencedEmpty(http, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof readTextOrReferencedEmpty>>,
+    TError,
+    TData
+  >;
+};
+
+export type ReadTextOrReferencedEmptyQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readTextOrReferencedEmpty>>
+>;
+export type ReadTextOrReferencedEmptyQueryError = unknown;
+
+export function injectReadTextOrReferencedEmpty<
+  TData = Awaited<ReturnType<typeof readTextOrReferencedEmpty>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof readTextOrReferencedEmpty>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof readTextOrReferencedEmpty>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getReadTextOrReferencedEmptyQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const readReportOrEmpty = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null },
+): Promise<Report | void> => {
+  const url = `/json-empty`;
+  const request$ = http.get<Report | void>(url);
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getReadReportOrEmptyQueryKey = () => {
+  return [`/json-empty`] as const;
+};
+
+export const getReadReportOrEmptyQueryOptions = <
+  TData = Awaited<ReturnType<typeof readReportOrEmpty>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof readReportOrEmpty>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getReadReportOrEmptyQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readReportOrEmpty>>
+  > = ({ signal }) => readReportOrEmpty(http, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof readReportOrEmpty>>,
+    TError,
+    TData
+  >;
+};
+
+export type ReadReportOrEmptyQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readReportOrEmpty>>
+>;
+export type ReadReportOrEmptyQueryError = unknown;
+
+export function injectReadReportOrEmpty<
+  TData = Awaited<ReturnType<typeof readReportOrEmpty>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof readReportOrEmpty>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof readReportOrEmpty>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getReadReportOrEmptyQueryOptions(http, _options);
   }) as CreateQueryResult<TData, TError>;
 
   return query;

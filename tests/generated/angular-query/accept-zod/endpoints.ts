@@ -32,7 +32,7 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 
 import { map, takeUntil } from 'rxjs/operators';
 
-import { CsvReportResponse, Item, ReportResponse } from './model';
+import { CsvReportResponse, Item } from './model';
 import type {
   Csv,
   CsvReportResponseOutput,
@@ -43,6 +43,7 @@ import type {
   GetXmlHeaders,
   ItemOutput,
   ReportParams,
+  ReportResponse,
   ReportResponseOutput,
   Version,
 } from './model';
@@ -1437,7 +1438,7 @@ export const getXml = (
         deserializeGetXmlResponse(data as unknown as ReportResponse),
       ),
     )
-    .pipe(map((data) => ReportResponse.parse(data)));
+    .pipe(map((data) => Item.parse(data)));
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -1964,13 +1965,22 @@ export const getVersions = (
   const request$ = http
     .get<
       Item | Version
-    >(url, { params: httpParams, headers: { Accept: $accept } })
+    >(url, { params: httpParams, headers: { Accept: $accept }, observe: 'response' })
     .pipe(
-      map((data) =>
-        $accept === 'application/json'
+      map(({ headers, body: data }) => {
+        const received = headers
+          .get('Content-Type')
+          ?.split(';')[0]
+          ?.trim()
+          .toLowerCase();
+        const $contentType =
+          ['application/json', 'application/vnd.version+json'].find(
+            (type) => type.split(';')[0]?.trim().toLowerCase() === received,
+          ) ?? $accept;
+        return $contentType === 'application/json'
           ? deserializeGetVersionsResponse(data as Item)
-          : deserializeGetVersionsResponse2(data as Version),
-      ),
+          : deserializeGetVersionsResponse2(data as Version);
+      }),
     );
   if (options?.signal) {
     return lastValueFrom(

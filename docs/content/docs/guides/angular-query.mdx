@@ -148,6 +148,12 @@ parameters.
 
 JSON is parsed, text arrives as a string, and binary types arrive as a `Blob`.
 The declared return type is the union of these and does not depend on `accept`.
+It is `unknown` when one of the JSON media types has no schema.
+
+With `useDatesTransform` and no runtime validation, operations with different
+date fields across JSON formats read the response `Content-Type` to choose
+the conversion. If the header is missing, they use the requested media type.
+Mocks of these operations must return an `HttpResponse` with headers and a body.
 
 Next to JSON, `accept` offers only the media types that arrive as their schema
 says. An XML body with an object schema arrives as a string, so it is left out.
@@ -484,8 +490,13 @@ const request$ = http.get<PetsOutput>(url, { params: httpParams }).pipe(
 
 Use `runtimeValidation: true` to keep the existing `Schema.parse()` behavior.
 Add `standardSchema: true` to validate through the Standard Schema interface; see [`standardSchema`](/docs/reference/configuration/output#standardschema).
-Validation is automatically skipped for `void`/`unknown` responses, non-JSON
-responses and operations using a custom mutator.
+Validation is automatically skipped for responses without a schema, non-JSON
+responses and operations using a custom mutator. An inline union such as
+`A | B` can also skip validation when Orval has no single schema to parse it.
+When only some statuses have a
+body with a schema, the request function reads the status with
+`observe: 'response'` and validates only those. A 204 next to a 200 is an
+example.
 
 A validated request function is typed with the schema's `zod.output` alias
 (`Promise<PetsOutput>` above), since that is what the parse returns at runtime —

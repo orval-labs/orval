@@ -3,6 +3,7 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 import { resolveRef } from '../resolvers/ref';
 import type {
   ContextSpec,
+  DeclaredSuccess,
   GetterResponse,
   OpenApiReferenceObject,
   OpenApiResponseObject,
@@ -21,7 +22,12 @@ import {
   isOctetStreamContentType,
   isXmlContentType,
 } from '../utils';
-import { getReferencedResponseTypes, getResReqTypes } from './res-req-types';
+import {
+  getDeclaredMediaTypeSchema,
+  getReferencedResponseTypes,
+  getResReqTypes,
+  getSwaggerSchema,
+} from './res-req-types';
 import { getGlobalTypeNames } from './scalar';
 import { getSchemaKind } from './schema-kind';
 
@@ -48,20 +54,18 @@ export const isBinaryResponseType = ({
 
 function normalizeNoContentResponse(
   status: string,
-  response: OpenApiResponseObject | OpenApiReferenceObject,
+  resolved: OpenApiResponseObject,
   context: ContextSpec,
 ) {
   if (!['204', '205', '304'].includes(status)) return;
 
-  const resolved = isInlineSchema(response)
-    ? response
-    : resolveRef<OpenApiResponseObject>(response, context).schema;
   const mediaTypes = Object.entries(resolved.content ?? {});
   if (mediaTypes.length === 0) return;
 
   // Match the omitted-content path when an impossible schema denotes no body.
   const hasOnlyImpossibleSchemas = mediaTypes.every(([, { schema }]) => {
-    if (schema === undefined) return false;
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    if (schema === undefined || schema === null) return false;
     const payload = isInlineSchema(schema)
       ? schema
       : resolveRef<OpenApiSchemaObject>(schema, context).schema;
@@ -84,16 +88,63 @@ function normalizeNoContentResponse(
  */
 function isRawText(
   contentType: string,
-  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | null | undefined,
   context: ContextSpec,
 ): boolean {
   const kind = getMediaTypeKind(contentType);
   if (kind !== 'text') return kind === 'event-stream' || kind === 'ndjson';
-  const schemaKind = getSchemaKind(schema, context);
+  const schemaKind = getSchemaKind(schema ?? undefined, context);
   return (
     schemaKind === 'string' ||
     (isXmlContentType(contentType) && schemaKind !== 'binary')
   );
+}
+
+interface ResolvedResponse {
+  status: string;
+  response: OpenApiResponseObject | OpenApiReferenceObject;
+  /** `response` behind its `$ref`. */
+  resolved: OpenApiResponseObject;
+  noContent: ReturnType<typeof normalizeNoContentResponse>;
+}
+
+/** Reads what the 2xx responses declare, see {@link DeclaredSuccess}. */
+function getDeclaredSuccess(
+  successResponses: ResolvedResponse[],
+  filter?: OverrideOutputContentType,
+): DeclaredSuccess {
+  const declared: DeclaredSuccess = { mediaTypes: [], bodylessStatuses: [] };
+  for (const { status, resolved, noContent } of successResponses) {
+    if (noContent) {
+      if (filterByContentType(noContent.mediaTypes, filter).length > 0) {
+        declared.bodylessStatuses.push(status);
+      }
+      continue;
+    }
+
+    const mediaTypes = Object.entries(resolved.content ?? {}).map(
+      ([contentType, mediaType]) => ({
+        status,
+        contentType,
+        hasSchema:
+          getDeclaredMediaTypeSchema(mediaType, contentType) !== undefined,
+      }),
+    );
+    if (!resolved.content && getSwaggerSchema(resolved)) {
+      mediaTypes.push({
+        status,
+        contentType: 'application/json',
+        hasSchema: true,
+      });
+    }
+
+    if (mediaTypes.length === 0) {
+      declared.bodylessStatuses.push(status);
+    } else {
+      declared.mediaTypes.push(...filterByContentType(mediaTypes, filter));
+    }
+  }
+  return declared;
 }
 
 export function getResponse({
@@ -104,13 +155,20 @@ export function getResponse({
   generatePrimitiveSchemas = false,
   resolveRepresentations = false,
 }: GetResponseOptions): GetterResponse {
-  const entries = Object.entries(responses) as [
-    string,
-    OpenApiResponseObject | OpenApiReferenceObject | undefined,
-  ][];
-  const filteredTypes = entries.flatMap(([status, response]) => {
+  const entries = (
+    Object.entries(responses) as [
+      string,
+      OpenApiResponseObject | OpenApiReferenceObject | undefined,
+    ][]
+  ).flatMap(([status, response]): ResolvedResponse[] => {
     if (!response) return [];
-    const noContent = normalizeNoContentResponse(status, response, context);
+    const resolved = isInlineSchema(response)
+      ? response
+      : resolveRef<OpenApiResponseObject>(response, context).schema;
+    const noContent = normalizeNoContentResponse(status, resolved, context);
+    return [{ status, response, resolved, noContent }];
+  });
+  const filteredTypes = entries.flatMap(({ status, response, noContent }) => {
     // Apply the filter to the declared media types before dropping the body.
     if (
       noContent &&
@@ -140,15 +198,13 @@ export function getResponse({
       : types;
   });
 
-  const successContents = entries.flatMap(([status, response]) => {
-    if (!response || !status.startsWith('2')) return [];
-    const { content } =
-      normalizeNoContentResponse(status, response, context)?.response ??
-      (isInlineSchema(response)
-        ? response
-        : resolveRef<OpenApiResponseObject>(response, context).schema);
-    return [content ?? {}];
-  });
+  const successResponses = entries.filter(({ status }) =>
+    status.startsWith('2'),
+  );
+  const successContents = successResponses.map(
+    ({ resolved, noContent }) =>
+      (noContent?.response ?? resolved).content ?? {},
+  );
   // `types` leaves out inline media types without a schema.
   const successMediaTypes = filterByContentType(
     successContents.flatMap((content) =>
@@ -187,18 +243,16 @@ export function getResponse({
         !isXmlContentType(contentType),
     ) &&
     // The media type filter is for typing, so errors are checked without it.
-    entries.every(([status, response]) => {
-      if (!response || status.startsWith('2')) return true;
-      const { content } = isInlineSchema(response)
-        ? response
-        : resolveRef<OpenApiResponseObject>(response, context).schema;
-      // One ndjson record is valid JSON, which axios parses.
-      return Object.entries(content ?? {}).every(
-        ([contentType, { schema }]) =>
-          getMediaTypeKind(contentType) !== 'ndjson' &&
-          isRawText(contentType, schema, context),
-      );
-    });
+    entries.every(
+      ({ status, resolved }) =>
+        status.startsWith('2') ||
+        // One ndjson record is valid JSON, which axios parses.
+        Object.entries(resolved.content ?? {}).every(
+          ([contentType, { schema }]) =>
+            getMediaTypeKind(contentType) !== 'ndjson' &&
+            isRawText(contentType, schema, context),
+        ),
+    );
 
   const imports = filteredTypes.flatMap(({ imports, representations = [] }) => [
     ...imports,
@@ -244,6 +298,7 @@ export function getResponse({
     ...(blobTypeName !== 'Blob' && { blobTypeName }),
     types: groupedByStatus,
     contentTypes,
+    declaredSuccess: getDeclaredSuccess(successResponses, contentType),
     ...(hasUntypedJson && { hasUntypedJson, untypedJsonMediaTypes }),
     ...(hasOnlyRawText && { hasOnlyRawText }),
     ...(hasNoParsedBody && { hasNoParsedBody }),

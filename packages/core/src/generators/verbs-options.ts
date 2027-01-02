@@ -214,11 +214,16 @@ async function buildVerbOption({
     // and a Valibot or Effect schema output have no deserializer, and MCP
     // imports all of `response.imports`.
     // A Valibot or Effect schema output has no type for a single
-    // representation, so its branches keep the alias type.
+    // representation, so its branches keep the alias type. angular-query only
+    // validates with the schema that a representation names.
     resolveRepresentations:
-      !getStandardSchemaLibrary(output) &&
-      (output.client === 'angular' ||
-        (!!override.useDatesTransform && output.client !== 'mcp')),
+      (output.client === 'angular-query' &&
+        !override.mutator &&
+        getSchemaLibrary(output) !== undefined &&
+        !!override.query.runtimeValidation?.enabled) ||
+      (!getStandardSchemaLibrary(output) &&
+        (output.client === 'angular' ||
+          (!!override.useDatesTransform && output.client !== 'mcp'))),
   });
 
   const parameters = getParameters({
@@ -461,7 +466,14 @@ async function buildVerbOption({
     context.workspace,
   );
 
-  const transformed = transformer ? transformer(verbOption) : verbOption;
+  const { success } = response.definition;
+  let transformed = transformer ? transformer(verbOption) : verbOption;
+  if (transformed.response.definition.success !== success) {
+    transformed = {
+      ...transformed,
+      response: { ...transformed.response, hasCustomDefinition: true },
+    };
+  }
   if (
     reservedMethodNamesByTag &&
     (!transformed.deprecated ||

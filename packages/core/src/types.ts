@@ -3306,12 +3306,37 @@ export interface ClientGeneratorsBuilder {
 
 export type GeneratorClients = Record<OutputClient, ClientGeneratorsBuilder>;
 
+export interface DeclaredMediaType {
+  status: string;
+  /** The media type as the spec spells it. */
+  contentType: string;
+  hasSchema: boolean;
+}
+
+export interface DeclaredSuccess {
+  /** The media types of the 2xx responses that `override.contentType` keeps. */
+  mediaTypes: DeclaredMediaType[];
+  /**
+   * The 2xx statuses without a body. A response without content has no media
+   * type to filter, so it stays here under any `override.contentType`, while
+   * `types.success` can drop it. A 204 or 205 that declares only impossible
+   * schemas (`false` or `not: {}`) has media types, so it needs one that the
+   * filter keeps.
+   */
+  bodylessStatuses: string[];
+}
+
 export interface GetterResponse {
   imports: GeneratorImport[];
   definition: {
     success: string;
     errors: string;
   };
+  /**
+   * `override.transformer` changed `definition.success`. A client that derives
+   * another type from the spec keeps this one instead.
+   */
+  hasCustomDefinition?: boolean;
   isBlob: boolean;
   /**
    * The built-in `Blob`, set to `globalThis.Blob` when a component named `Blob`
@@ -3323,6 +3348,13 @@ export interface GetterResponse {
     errors: ResReqTypesValue[];
   };
   contentTypes: string[];
+  /**
+   * What the 2xx responses declare. `types.success` records a response without
+   * content as `application/json`, and omits most media types without a schema.
+   * `getResponse` always sets it. It is optional for code that builds a
+   * `GetterResponse` itself.
+   */
+  declaredSuccess?: DeclaredSuccess;
   /** A success response declares JSON without a schema, which `types` omits. */
   hasUntypedJson?: boolean;
   /** The JSON media types declared without a schema, for media-scoped checks. */
@@ -3603,8 +3635,8 @@ export type ResReqTypesValue = ScalarValue & {
   }[];
   /**
    * The type of each media type that the alias of a referenced response joins.
-   * Set for the Angular client and with `useDatesTransform`, which
-   * converts the JSON ones.
+   * Set for the Angular client, for angular-query with runtime validation, and
+   * with `useDatesTransform`, which converts the JSON ones.
    */
   representations?: ResReqTypesValue[];
 };

@@ -40,3 +40,65 @@ paths:
                 type: string
         '204':
           description: No content
+  /vendor:
+    get:
+      operationId: readVendorOrText
+      responses:
+        '200':
+          description: OK
+          content:
+            application/vnd.report+json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+        '204':
+          description: No content
+  /html:
+    get:
+      operationId: readTextOrHtml
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+            text/html: {}
+  /text-ref:
+    get:
+      operationId: readTextOrReferencedEmpty
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+        '204':
+          $ref: '#/components/responses/NoContent'
+  /json-empty:
+    get:
+      operationId: readReportOrEmpty
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '204':
+          description: No content
+          content: {}
+components:
+  responses:
+    NoContent:
+      description: No content
+  schemas:
+    Report:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer

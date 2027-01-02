@@ -48,6 +48,30 @@ const runVerbsOptions = ({
 };
 
 describe('generateVerbsOptions', () => {
+  it('records that a transformer changed the success type', async () => {
+    const flags = await Promise.all(
+      ['unknown', 'Receipt'].map(async (success) => {
+        const [{ response }] = await runVerbsOptions({
+          verbs: {
+            get: {
+              operationId: 'getPet',
+              responses: { 204: { description: 'Empty', content: {} } },
+            },
+          },
+          override: {
+            transformer: (verbOptions) => {
+              verbOptions.response.definition.success = success;
+              return verbOptions;
+            },
+          },
+        });
+        return response.hasCustomDefinition;
+      }),
+    );
+
+    expect(flags).toEqual([undefined, true]);
+  });
+
   it('inherits path-level parameters and merges operation params', async () => {
     const result = await runVerbsOptions({
       pathRoute: '/pets/{id}',
@@ -446,5 +470,44 @@ describe('generateVerbsOptions', () => {
     ]);
     expect(representations?.[0].value).toContain('name?: string');
     expect(representations?.[1].value).toBe('string');
+  });
+
+  it('handles a frozen response returned by override.transformer', async () => {
+    const result = await runVerbsOptions({
+      pathRoute: '/frozen',
+      verbs: {
+        get: {
+          operationId: 'readFrozen',
+          responses: {
+            200: {
+              description: 'ok',
+              content: {
+                'application/json': { schema: { type: 'string' } },
+              },
+            },
+          },
+        },
+      },
+      output: {
+        client: 'angular-query',
+        override: {
+          transformer: (verbOption) =>
+            Object.freeze({
+              ...verbOption,
+              response: Object.freeze({
+                ...verbOption.response,
+                definition: Object.freeze({
+                  ...verbOption.response.definition,
+                  success: 'CustomString',
+                }),
+              }),
+            }),
+        },
+      },
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].response.definition.success).toBe('CustomString');
+    expect(result[0].response.hasCustomDefinition).toBe(true);
   });
 });

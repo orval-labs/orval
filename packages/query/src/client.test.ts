@@ -33,28 +33,33 @@ import {
   getQueryHeader,
   getQueryErrorType,
   getQueryOptions,
-  getRawResponseType,
   getSignalDefinition,
+  getAngularResponse,
 } from './client';
 import { createFrameworkAdapter } from './frameworks';
 import { logger } from './logger';
 
-describe('getRawResponseType', () => {
+describe('getAngularResponse', () => {
   it.each([
     ['Upload', 'Blob'],
     ['Blob', 'globalThis.Blob'],
   ])('names the built-in Blob next to a schema named %s', (name, expected) => {
+    const context = createTestContextSpec({
+      output: { httpClient: OutputHttpClient.ANGULAR },
+      spec: { components: { schemas: { [name]: { type: 'object' } } } },
+    });
     const response = getResponse({
       responses: {
         200: { description: 'OK', content: { 'application/octet-stream': {} } },
       },
       operationName: 'getFile',
-      context: createTestContextSpec({
-        spec: { components: { schemas: { [name]: { type: 'object' } } } },
-      }),
+      context,
     });
 
-    expect(getRawResponseType(response)).toBe(expected);
+    expect(
+      getAngularResponse(createTestGeneratorVerbOptions({ response }), context)
+        .dataType,
+    ).toBe(expected);
   });
 });
 

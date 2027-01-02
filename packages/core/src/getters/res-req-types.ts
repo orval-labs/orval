@@ -6,7 +6,10 @@ import {
 } from '@scalar/openapi-types/helpers';
 import { keyword } from 'esutils';
 
-import { isPrimitiveResponseSchema } from '../generators/runtime-validation';
+import {
+  getStandardSchemaLibrary,
+  isPrimitiveResponseSchema,
+} from '../generators/runtime-validation';
 import { resolveObject } from '../resolvers/object';
 import { resolveExampleRefs, resolveRef } from '../resolvers/ref';
 import { resolveValue } from '../resolvers/value';
@@ -123,10 +126,17 @@ export const SSE_JSON_MARKER = 'x-orval-sse-json';
 export const isEventStreamMediaType = (contentType: string) =>
   getMediaTypeKind(contentType) === 'event-stream';
 
-const getMediaTypeSchema = (
+/** The schema of a Swagger 2.0 response, which has no `content`. */
+export const getSwaggerSchema = (
+  res: OpenApiResponseObject | OpenApiRequestBodyObject,
+) =>
+  (res as { schema?: OpenApiSchemaObject | OpenApiReferenceObject | null })
+    .schema ?? undefined;
+
+/** The schema that the spec declares, which is `itemSchema` for a stream. */
+export const getDeclaredMediaTypeSchema = (
   mediaType: OpenApiMediaTypeObject,
   contentType: string,
-  context: ContextSpec,
 ): OpenApiSchemaObject | OpenApiReferenceObject | undefined => {
   if (isStreamingContentType(contentType)) {
     const withItemSchema = mediaType as OpenApiMediaTypeObject & {
@@ -140,9 +150,18 @@ const getMediaTypeSchema = (
       return withItemSchema.itemSchema;
     }
   }
+  return mediaType.schema ?? undefined;
+};
+
+const getMediaTypeSchema = (
+  mediaType: OpenApiMediaTypeObject,
+  contentType: string,
+  context: ContextSpec,
+): OpenApiSchemaObject | OpenApiReferenceObject | undefined => {
+  const schema = getDeclaredMediaTypeSchema(mediaType, contentType);
   // A binary media type implies a Blob unless the schema specifies a type.
   if (hasZodComponents(context) && isBinaryContentType(contentType)) {
-    const resolved = resolveMediaSchema(mediaType.schema ?? true, context);
+    const resolved = resolveMediaSchema(schema ?? true, context);
     if (isUntypedMediaSchema(resolved)) {
       return { ...resolved, type: 'string', format: 'binary' };
     }
@@ -150,7 +169,7 @@ const getMediaTypeSchema = (
       return resolved;
     }
   }
-  return mediaType.schema ?? undefined;
+  return schema;
 };
 
 /** Schema keywords that do not constrain the instance. */
@@ -856,14 +875,7 @@ export function getResReqTypes(
           ...(untypedMediaTypes.length > 0 && { untypedMediaTypes }),
         })) as ResReqTypesValue[];
       }
-      const swaggerSchema =
-        'schema' in res
-          ? (
-              res as {
-                schema?: OpenApiSchemaObject | OpenApiReferenceObject;
-              }
-            ).schema
-          : undefined;
+      const swaggerSchema = getSwaggerSchema(res);
 
       if (swaggerSchema) {
         const propName = key
@@ -930,11 +942,12 @@ export function getReferencedResponseTypes(
   if (!isComponentRef(response.$ref)) return undefined;
   const { schema, imports } = resolveResponseOrRequestRef(response, context);
   if (Object.keys(schema.content ?? {}).length < 2) return undefined;
-  // Zod schema output has no type of its own for an inline schema of a
-  // component. Without a key, the types here spell it out.
-  const key = hasZodSchemaTypes(context)
-    ? ''
-    : context.output.override.components.responses.suffix;
+  // Zod, Valibot and Effect schema output has no type of its own for an inline
+  // schema of a component. Without a key, the types here spell it out.
+  const key =
+    hasZodSchemaTypes(context) || getStandardSchemaLibrary(context.output)
+      ? ''
+      : context.output.override.components.responses.suffix;
   return getResReqTypes(
     [[key, schema]],
     getComponentBaseName(

@@ -216,8 +216,7 @@ export const validate = async <T>(url: string, { schema, ...init }: RequestInit 
   });
 
   it.each([
-    // It knows only the media type that it asked for.
-    ['angular-query', ['data as MixedResponse']],
+    ['angular-query', ['data as MixedResponse, $contentType']],
     // It dispatches on the media type that it asked for.
     ['angular', ['data as MixedResponse, accept']],
   ] as const)('tells the media type in %s', async (client, calls) => {
@@ -689,21 +688,39 @@ export const useSendRaw = () => sendRaw;`,
     const source = await readFile(path.join(workspace, 'client.ts'), 'utf8');
     const [helper] =
       /^const deserializeReadXResponse = [^]*?^};$/m.exec(source) ?? [];
-    const [, call] =
-      /map\(\(data\) => (deserializeReadXResponse\(.*?\))\)/.exec(source) ?? [];
+    const [, convertBody] =
+      /map\(\(\{ headers, body: data \}\) => \{([^]*?)\}\)\)/.exec(source) ??
+      [];
+    expect(source).toContain("observe: 'response'");
     await writeFile(
       path.join(workspace, 'convert.ts'),
       `type MixedResponse = any; type MixedResponseOne = any; type MixedResponseTwo = any;
 ${helper}
-export const convert = (data: unknown, $accept: string) => ${call};`,
+export function convert(data: unknown, $accept: string, receivedType?: string) {
+  const headers = new Headers(receivedType ? { 'Content-Type': receivedType } : {});
+  ${convertBody}
+}`,
     );
     const { convert } = await dynamicImport<{
-      convert: (data: unknown, accept: string) => unknown;
+      convert: (
+        data: unknown,
+        accept: string,
+        receivedType?: string,
+      ) => unknown;
     }>('./convert.ts', workspace, false);
-
-    expect(convert({ ...firstBody }, 'application/problem+json')).toStrictEqual(
-      firstConverted,
-    );
+    expect(
+      convert({ ...firstBody }, 'application/problem+json', 'application/json'),
+    ).toStrictEqual(firstConverted);
+    expect(
+      convert(
+        { ...secondBody },
+        'application/json',
+        'Application/Problem+JSON; charset=utf-8',
+      ),
+    ).toStrictEqual(secondConverted);
+    expect(
+      convert({ ...secondBody }, 'application/problem+json'),
+    ).toStrictEqual(secondConverted);
   });
 
   it('leaves the binary and text bodies of the axios request alone', async () => {

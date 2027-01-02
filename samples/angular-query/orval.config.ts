@@ -284,4 +284,23 @@ export default defineConfig({
       target: '../../tests/specifications/angular-query-accept.yaml',
     },
   },
+  // See `src/app/validated-statuses.spec.ts`.
+  validatedStatuses: {
+    output: {
+      target: 'src/api/endpoints-validated-statuses/items.ts',
+      schemas: { path: 'src/api/model-validated-statuses', type: 'zod' },
+      client: 'angular-query',
+      httpClient: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useDates: true,
+        useDatesTransform: true,
+        query: { runtimeValidation: true },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/validated-statuses.yaml',
+    },
+  },
 });

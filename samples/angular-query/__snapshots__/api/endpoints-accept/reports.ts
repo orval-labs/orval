@@ -1568,13 +1568,22 @@ export const getVersions = (
   const request$ = http
     .get<
       Item | Version
-    >(url, { params: httpParams, headers: { Accept: $accept } })
+    >(url, { params: httpParams, headers: { Accept: $accept }, observe: 'response' })
     .pipe(
-      map((data) =>
-        $accept === 'application/json'
+      map(({ headers, body: data }) => {
+        const received = headers
+          .get('Content-Type')
+          ?.split(';')[0]
+          ?.trim()
+          .toLowerCase();
+        const $contentType =
+          ['application/json', 'application/vnd.version+json'].find(
+            (type) => type.split(';')[0]?.trim().toLowerCase() === received,
+          ) ?? $accept;
+        return $contentType === 'application/json'
           ? deserializeGetVersionsResponse(data as Item)
-          : deserializeGetVersionsResponse2(data as Version),
-      ),
+          : deserializeGetVersionsResponse2(data as Version);
+      }),
     );
   if (options?.signal) {
     return lastValueFrom(
