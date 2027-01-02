@@ -13,45 +13,25 @@ import type {
   RequestHandlerOptions,
 } from 'msw';
 
-import type { Pet, PetBase, PetExtended } from './model';
-
-export const getCreatePetsResponsePetBaseMock = (
-  overrideResponse: Partial<PetBase> = {},
-): PetBase => ({
-  ...{
-    name: faker.helpers.arrayElement([
-      faker.string.alpha({ length: { min: 10, max: 20 } }),
-      undefined,
-    ]),
-    tag: faker.helpers.arrayElement([
-      faker.string.alpha({ length: { min: 10, max: 20 } }),
-      undefined,
-    ]),
-  },
-  ...overrideResponse,
-});
-
-export const getCreatePetsResponsePetExtendedMock = (
-  overrideResponse: Partial<PetExtended> = {},
-): PetExtended => ({
-  ...{
-    id: faker.helpers.arrayElement([faker.number.int(), undefined]),
-    name: faker.helpers.arrayElement([
-      faker.string.alpha({ length: { min: 10, max: 20 } }),
-      undefined,
-    ]),
-    tag: faker.helpers.arrayElement([
-      faker.string.alpha({ length: { min: 10, max: 20 } }),
-      undefined,
-    ]),
-  },
-  ...overrideResponse,
-});
+import type { Pet } from './model';
 
 export const getCreatePetsResponseMock = (): Pet => ({
   ...faker.helpers.arrayElement([
-    { ...getCreatePetsResponsePetBaseMock() },
-    { ...getCreatePetsResponsePetExtendedMock() },
+    {
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      tag: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        undefined,
+      ]),
+    },
+    {
+      id: faker.number.int(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      tag: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        undefined,
+      ]),
+    },
   ]),
   '@id': faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 10, max: 20 } }),

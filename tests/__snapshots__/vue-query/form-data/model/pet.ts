@@ -4,19 +4,24 @@
  * Swagger Petstore
  * OpenAPI spec version: 1.0.0
  */
-import type { PetBase } from './petBase';
 import type { PetCallingCode } from './petCallingCode';
 import type { PetCountry } from './petCountry';
-import type { PetExtended } from './petExtended';
 
 export type Pet =
-  | (PetBase & {
+  | ({
+      name: string;
+      tag?: string;
+    } & {
       '@id'?: string;
       email?: string;
       callingCode?: PetCallingCode;
       country?: PetCountry;
     })
-  | (PetExtended & {
+  | ({
+      id: number;
+      name: string;
+      tag?: string;
+    } & {
       '@id'?: string;
       email?: string;
       callingCode?: PetCallingCode;

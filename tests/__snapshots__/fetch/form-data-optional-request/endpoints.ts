@@ -86,7 +86,7 @@ export const createPets = async (
       ? undefined
       : (() => {
           const formData = new FormData();
-          Object.entries(pet ?? {}).forEach(([key, value]) => {
+          Object.entries(pet ?? {}).forEach(([key, value]: [string, any]) => {
             if (['@id', 'email', 'callingCode', 'country'].includes(key))
               return;
             if (value !== undefined && value !== null) {

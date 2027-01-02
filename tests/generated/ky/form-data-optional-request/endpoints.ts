@@ -26,12 +26,6 @@ export interface PetBase {
   tag?: string;
 }
 
-export interface PetExtended {
-  id?: number;
-  name: string;
-  tag?: string;
-}
-
 export type Pet =
   | (PetBase & {
       '@id'?: string;
@@ -39,7 +33,11 @@ export type Pet =
       callingCode?: PetCallingCode;
       country?: PetCountry;
     })
-  | (PetExtended & {
+  | ({
+      id: number;
+      name: string;
+      tag?: string;
+    } & {
       '@id'?: string;
       email?: string;
       callingCode?: PetCallingCode;
@@ -49,6 +47,12 @@ export type Pet =
 export interface Error {
   code: number;
   message: string;
+}
+
+export interface PetExtended {
+  id?: number;
+  name: string;
+  tag?: string;
 }
 
 export type HTTPStatusCode1xx = 100 | 101 | 102 | 103;
@@ -131,7 +135,7 @@ export const createPets = async (
       ? undefined
       : (() => {
           const formData = new FormData();
-          Object.entries(pet ?? {}).forEach(([key, value]) => {
+          Object.entries(pet ?? {}).forEach(([key, value]: [string, any]) => {
             if (['@id', 'email', 'callingCode', 'country'].includes(key))
               return;
             if (value !== undefined && value !== null) {

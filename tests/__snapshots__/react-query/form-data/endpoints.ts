@@ -20,7 +20,7 @@ import { customInstance } from '../../../mutators/custom-instance';
  */
 export const createPets = (pet: Pet, signal?: AbortSignal) => {
   const formData = new FormData();
-  Object.entries(pet ?? {}).forEach(([key, value]) => {
+  Object.entries(pet ?? {}).forEach(([key, value]: [string, any]) => {
     if (['@id', 'email', 'callingCode', 'country'].includes(key)) return;
     if (value !== undefined && value !== null) {
       if (

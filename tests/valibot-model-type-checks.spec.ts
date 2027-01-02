@@ -154,7 +154,6 @@ describe('modelTypeChecks', () => {
       /\/\/ Labelled: skipped, the readOnly of a reference/,
     );
     expect(schemas).toMatch(/\/\/ Grid: skipped, a readOnly array in an array/);
-    expect(schemas).toMatch(/\/\/ Contact: skipped, a required key that only/);
     expect(schemas).toMatch(/\/\/ Marker: skipped, a component of constants/);
     // Without a type, an object shape is validated as unknown, in a
     // component, a member of `allOf` and a property.
@@ -172,6 +171,7 @@ describe('modelTypeChecks', () => {
     expect(schemas).not.toContain('Models.Requirement>');
     expect(schemas).toContain('Models.Pet>');
     expect(schemas).toContain('Models.Receipt>');
+    expect(schemas).toContain('Models.Contact>');
   });
 
   it('fails when a model drifts from its schema', async () => {

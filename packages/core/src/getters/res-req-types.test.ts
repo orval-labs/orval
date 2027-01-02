@@ -2119,7 +2119,9 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
 
       // Shared fields used to be appended once per variant because TypeScript
       // casts are erased at runtime. The runtime loop appends each key once.
-      expect(formData).toContain('Object.entries(');
+      // Without the type, an inline variant with only strings does not compile
+      // (`value instanceof File` on a `string`).
+      expect(formData).toContain('.forEach(([key, value]: [string, any]) => {');
       expect(formData).not.toMatch(/as UploadDtoV[12]/);
       // Guard against a future refactor reintroducing the per-variant
       // appends keyed off the shared field.
@@ -3652,9 +3654,8 @@ describe('getResReqTypes (JSON form-data parts, issue #4560)', () => {
 
     it('sends a JSON-encoded variant key as one Blob at runtime', async () => {
       const formData = formDataForVariants() ?? '';
-      // The loop is plain JavaScript, so it can run as it is.
       const build = runInNewContext(
-        `(bodyRequestBody) => {\n${formData}\nreturn formData;\n}`,
+        toScript(`(bodyRequestBody) => {\n${formData}\nreturn formData;\n}`),
         { FormData, Blob, File, Buffer },
       ) as (body: unknown) => FormData;
       const file = new Blob(['bytes'], { type: 'image/png' });

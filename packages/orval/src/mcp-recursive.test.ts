@@ -1809,10 +1809,15 @@ const requiredInUnionBad: RequiredInUnionInput = {
 void [requiredInUnionValid, requiredInUnionBad];
 
 type UnionOwnRequiredInput = zod.input<typeof SaveUnionOwnRequiredBody>;
-const unionOwnRequiredValid: UnionOwnRequiredInput = { next: { other: 'o' } };
+const unionOwnRequiredValid: UnionOwnRequiredInput = {
+  code: 'c',
+  next: { code: 'c', other: 'o' },
+};
 // @ts-expect-error \`code\` is a string in \`next\`
-const unionOwnRequiredBad: UnionOwnRequiredInput = { next: { code: 1 } };
-void [unionOwnRequiredValid, unionOwnRequiredBad];
+const unionOwnRequiredBad: UnionOwnRequiredInput = { code: 'c', next: { code: 1 } };
+// @ts-expect-error \`next\` requires \`code\`
+const unionOwnRequiredMissing: UnionOwnRequiredInput = { code: 'c', next: { other: 'o' } };
+void [unionOwnRequiredValid, unionOwnRequiredBad, unionOwnRequiredMissing];
 
 type RequiredSiblingInput = zod.input<typeof SaveRequiredSiblingBody>;
 const requiredSiblingValid: RequiredSiblingInput = { next: { code: 'a' } };

@@ -237,6 +237,10 @@ async function resolveSpec(
   // restored above are normalized too.
   specification = normalizeToOpenApi31(specification) as typeof specification;
 
+  specification = requireKeysInUnionMembers(
+    specification,
+  ) as typeof specification;
+
   markFactoryComponents(specification, refComponents);
 
   return specification as OpenApiDocument;
@@ -1334,6 +1338,69 @@ function childContext(context: NodeContext, key: string): NodeContext {
       return { ...context, kind: 'oas', mapKeyword: undefined };
     }
   }
+}
+
+/**
+ * Copy `required` keys next to a `oneOf`/`anyOf` into the members that declare
+ * them. Generators render each member on its own, so a key that only the
+ * enclosing schema requires would otherwise come out optional.
+ *
+ * A `$ref` member is inlined when it leaves such a key optional, as the
+ * component itself has to stay unchanged. Discriminated unions are skipped,
+ * because their members have to stay refs.
+ */
+export function requireKeysInUnionMembers(spec: unknown): unknown {
+  const components = isObject(spec) ? spec.components : undefined;
+  const schemas = isObject(components) ? components.schemas : undefined;
+
+  return normalizeNode(spec, { kind: 'oas' }, (obj) => {
+    if (!Array.isArray(obj.required) || obj.discriminator) {
+      return obj;
+    }
+    const own = isObject(obj.properties) ? obj.properties : {};
+    const keys = (obj.required as string[]).filter(
+      (key) => !Object.hasOwn(own, key),
+    );
+
+    const result = { ...obj };
+    for (const union of ['oneOf', 'anyOf']) {
+      const members = obj[union];
+      if (!Array.isArray(members)) continue;
+      result[union] = members.map((member: unknown) => {
+        const schema = resolveComponentSchema(member, schemas);
+        if (!isObject(schema) || !isObject(schema.properties)) return member;
+        const { properties } = schema;
+        const required = (schema.required as string[] | undefined) ?? [];
+        const missing = keys.filter(
+          (key) => Object.hasOwn(properties, key) && !required.includes(key),
+        );
+        return missing.length > 0
+          ? { ...schema, required: [...required, ...missing] }
+          : member;
+      });
+    }
+    return result;
+  });
+}
+
+/** Follows a `$ref` without siblings to the component schema it names. */
+function resolveComponentSchema(schema: unknown, schemas: unknown): unknown {
+  const prefix = '#/components/schemas/';
+  const seen = new Set<unknown>();
+  let current = schema;
+  while (isObject(current) && isString(current.$ref)) {
+    const isPlainRef = Object.keys(current).length === 1;
+    if (!isPlainRef || !current.$ref.startsWith(prefix) || seen.has(current)) {
+      return undefined;
+    }
+    seen.add(current);
+    const name = decodeRefToken(current.$ref.slice(prefix.length));
+    current =
+      isObject(schemas) && Object.hasOwn(schemas, name)
+        ? schemas[name]
+        : undefined;
+  }
+  return current;
 }
 
 /**

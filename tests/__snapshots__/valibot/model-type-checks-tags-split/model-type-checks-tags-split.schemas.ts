@@ -179,7 +179,10 @@ type SchemaModelTypeChecks = {
   ];
   // Labelled: skipped, the readOnly of a reference to an array is readonly in the schema output only
   // Grid: skipped, a readOnly array in an array is readonly in the schema, which the model applies to the outer array
-  // Contact: skipped, a required key that only the alternatives declare is required in each of them, which the model does not
+  Contact: [
+    Assert<Extends<v.InferOutput<typeof Contact>, Models.Contact>>,
+    Assert<Extends<Models.Contact, v.InferOutput<typeof Contact>>>,
+  ];
   Receipt: [
     Assert<Extends<v.InferOutput<typeof Receipt>, Models.Receipt>>,
     Assert<Extends<Models.Receipt, v.InferOutput<typeof Receipt>>>,
