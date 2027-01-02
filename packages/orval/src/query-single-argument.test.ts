@@ -317,6 +317,38 @@ describe.each(['inline', 'shared'] as const)(
       expect(await fetchUrl(getGetPageQueryOptions())).toBe('/pages/1/20');
     });
 
+    it('reads named path parameters that are inherited getters', async () => {
+      await generate({ override: { useNamedParameters: true } });
+      const { getGetRecordQueryOptions } = await load();
+      class RecordPath {
+        get data() {
+          return 'a';
+        }
+        get variables() {
+          return 'b';
+        }
+      }
+      const options = getGetRecordQueryOptions({
+        pathParams: new RecordPath(),
+      });
+      expect(options).toMatchObject({
+        queryKey: ['/records/a/b'],
+        enabled: true,
+      });
+      expect((await capture(() => createCache().fetchQuery(options))).url).toBe(
+        '/records/a/b',
+      );
+    });
+
+    it('types the copy of named path parameters with `exactOptionalPropertyTypes`', async () => {
+      const compilerOptions = { exactOptionalPropertyTypes: true };
+      await generate({
+        override: { useNamedParameters: true, useReadonly: true },
+        output: { tsconfig: { compilerOptions } },
+      });
+      expect(diagnose(`import './client';`, compilerOptions)).toEqual([]);
+    });
+
     it('disables a query without its path parameter', async () => {
       await generate();
       const { getGetPetQueryOptions } = await load();

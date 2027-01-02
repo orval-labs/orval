@@ -112,11 +112,25 @@ export const getCopiedArgumentParameter = ({
 }: SingleArgument) =>
   `{ ...${name} }: ${typeName}${areOptional(members) ? ' = {}' : ''},`;
 
-/** Copies the named path parameters too, since the key holds their values. */
-export const getPathParamsCopy = ({ name, members }: SingleArgument) =>
+/**
+ * Copies the named path parameters too, since the key holds their values. Each
+ * one is read by name, because a spread leaves out inherited getters. The
+ * assertion allows a missing one with `exactOptionalPropertyTypes`.
+ */
+export const getPathParamsCopy = ({
+  name,
+  members,
+  pathParamNames,
+}: SingleArgument) =>
   members
     .filter(({ prop }) => prop.type === GetterPropType.NAMED_PATH_PARAMS)
-    .map(({ key }) => `${name}.${key} = { ...${name}.${key} };`)
+    .map(({ key, isOptional, type }) => {
+      const source = `${name}.${key}${isOptional ? '?' : ''}`;
+      const copies = pathParamNames.map(
+        (param) => `${param}: ${source}.${param}`,
+      );
+      return `${name}.${key} = { ${copies.join(', ')} } as ${type};`;
+    })
     .join('');
 
 /**
