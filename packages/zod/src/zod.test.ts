@@ -3422,6 +3422,31 @@ describe('generateZodValidationSchemaDefinition`', () => {
       },
     );
 
+    it('keeps a union default if the nested default differs from its `const`', () => {
+      const { functions } = generateZodValidationSchemaDefinition(
+        {
+          anyOf: [
+            {
+              type: 'object',
+              properties: {
+                n: { type: 'number' },
+                mode: { type: 'string', const: 'a', default: 'b' },
+              },
+            },
+            { type: 'string' },
+          ],
+          default: { n: 1, payload: 'keep' },
+        },
+        context,
+        'nested',
+        false,
+        true,
+        { required: false },
+      );
+
+      expect(functions.map(([fn]) => fn)).toContain('default');
+    });
+
     it('keeps tuple (prefixItems) defaults inline for contextual tuple typing (#3984)', () => {
       const result = generateZodValidationSchemaDefinition(
         {

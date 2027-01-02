@@ -71,6 +71,23 @@ const target = {
                     ],
                     default: { n: 1 },
                   },
+                  mixedEnum: {
+                    anyOf: [
+                      {
+                        ...members[0],
+                        properties: {
+                          ...members[0].properties,
+                          n: { type: 'object' },
+                        },
+                      },
+                      {
+                        type: 'object',
+                        required: ['n'],
+                        properties: { n: { enum: [{ x: 1 }, 'off'] } },
+                      },
+                    ],
+                    default: { n: {} },
+                  },
                   objectEnum: {
                     anyOf: [
                       members[0],
@@ -172,6 +189,7 @@ describe('defaults of unions that omit a nested default', () => {
         composed: filled,
         never: filled,
         mismatch: { mode: 'a', n: 1 },
+        mixedEnum: { mode: 'a', n: {} },
         objectEnum: { n: { x: 1 } },
         open: { payload: 'keep' },
       });

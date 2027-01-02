@@ -1341,6 +1341,12 @@ const isDateSchema = (
     );
   });
 
+// Whether a property has a default that the generated schema fills in.
+const hasNestedDefault = (property: unknown, context: ContextSpec): boolean => {
+  const schema = resolveDefaultSchema(property, context);
+  return !!schema && hasEmittedZod3Default(schema, context);
+};
+
 // Whether an object in a default leaves out a property that has a default of its
 // own. Zod fills such a property in for an input value only, see `prefault`.
 const omitsNestedDefault = (
@@ -1382,7 +1388,7 @@ const omitsNestedDefault = (
     ([key, property]) =>
       Object.hasOwn(value, key)
         ? omitsNestedDefault(value[key], property, name, context)
-        : resolveDefaultSchema(property, context)?.default !== undefined,
+        : hasNestedDefault(property, context),
   );
 };
 
@@ -1392,8 +1398,8 @@ const isBinarySchema = (schema: OpenApiNonBooleanSchemaObject): boolean =>
   (isOctetStreamContentType(schema.contentMediaType) &&
     !schema.contentEncoding);
 
-// Whether the `enum` and `const` of a schema allow a value. Zod does not compare
-// objects and arrays, so any of those allows another.
+// Whether the `enum` and `const` of a schema allow a value. The generated schema
+// leaves out one with only objects and arrays, so that allows any of those.
 const allowsValue = (
   value: unknown,
   schema: OpenApiNonBooleanSchemaObject,
@@ -1405,7 +1411,7 @@ const allowsValue = (
     .every(
       (allowed) =>
         allowed.includes(value) ||
-        (isContainer(value) && allowed.some((entry) => isContainer(entry))),
+        (isContainer(value) && allowed.every((entry) => isContainer(entry))),
     );
 };
 
@@ -1479,9 +1485,7 @@ const canBeUnionMember = (
     required.every(
       (key) =>
         Object.hasOwn(value, key) ||
-        (fillsDefaults &&
-          resolveDefaultSchema(properties[key], context)?.default !==
-            undefined),
+        (fillsDefaults && hasNestedDefault(properties[key], context)),
     ) &&
     Object.entries(properties).every(([key, property]) => {
       const schema = resolveDefaultSchema(property, context);
