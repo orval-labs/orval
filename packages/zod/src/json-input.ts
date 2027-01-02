@@ -27,6 +27,7 @@ import {
   resolveCircularRef,
 } from './circular-refs';
 import {
+  decodeDiscriminatorSeparator,
   isFunction,
   type ZodFunctionEntry,
   type ZodFunctionName,
@@ -274,10 +275,13 @@ export const getComponentInput = (
 export const isUnionFunction = (fn: string): boolean =>
   fn.startsWith('oneOf') || fn.startsWith('anyOf');
 
-/** Narrows an entry to a union, whose name `isUnionFunction` checks. */
+/** Narrows an entry to a union: `anyOf` or `oneOf`, discriminated or not. */
 export const isUnionEntry = (
   entry: readonly [string, unknown],
-): entry is ZodFunctionEntry<ZodUnionFunctionName> => isUnionFunction(entry[0]);
+): entry is ZodFunctionEntry<ZodUnionFunctionName> => {
+  const keyword = decodeDiscriminatorSeparator(entry[0])?.base ?? entry[0];
+  return keyword === 'anyOf' || keyword === 'oneOf';
+};
 
 /**
  * Narrows an entry to an object. Unlike `isObjectFunction`, it counts a loose
