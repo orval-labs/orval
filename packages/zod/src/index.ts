@@ -9675,7 +9675,11 @@ const schemaNeedsZod3Input = (
   if (isRequiredPosition && hasEmittedZod3Default(node, context)) return true;
   const circularRef = getCircularRef(node);
   if (circularRef) {
-    const entry = findRenderedTarget(circularRef, entries);
+    const entry = findRenderedTarget(
+      circularRef,
+      entries,
+      getRequiredByMember(circularRef, [...extraRequired], context),
+    );
     return !!entry && affected.has(entry.key);
   }
   visited.add(node);
@@ -9880,7 +9884,11 @@ const renderZod3InputType = (
 
   const circularRef = getCircularRef(node);
   if (circularRef) {
-    const targetEntry = findRenderedTarget(circularRef, entries);
+    const targetEntry = findRenderedTarget(
+      circularRef,
+      entries,
+      getRequiredByMember(circularRef, [...extraRequired], context),
+    );
     const refType = targetEntry
       ? (inputTypeNames.get(targetEntry.key) ?? targetEntry.outputType)
       : (baseModelType ?? 'unknown');
@@ -9950,7 +9958,11 @@ const renderZod3InputType = (
       ...schema.allOf.flatMap((member) => {
         const ref = getCircularRef(member);
         if (!ref) return [];
-        const target = findRenderedTarget(ref, entries, required);
+        const target = findRenderedTarget(
+          ref,
+          entries,
+          getRequiredByMember(ref, required, context),
+        );
         return [
           target
             ? (inputTypeNames.get(target.key) ?? target.outputType)

@@ -134,6 +134,10 @@ const spec = {
       'saveUnionRequiredDefault',
       ref('UnionRequiredDefault'),
     ),
+    '/required-variant': operation(
+      'saveRequiredVariant',
+      ref('RequiredVariant'),
+    ),
     '/required-in-union': operation(
       'saveRequiredInUnion',
       ref('RequiredInUnion'),
@@ -1186,6 +1190,27 @@ const spec = {
           },
         ],
       },
+      // A recursive ref that is used both with and without a required key.
+      RequiredVariant: {
+        type: 'object',
+        required: ['label'],
+        properties: {
+          id: { type: 'string' },
+          label: { type: 'string', default: 'x' },
+          plain: ref('RequiredVariant'),
+          union: {
+            required: ['id'],
+            anyOf: [
+              { oneOf: [ref('RequiredVariant'), { type: 'number' }] },
+              { type: 'boolean' },
+            ],
+          },
+          merged: {
+            required: ['id', 'label'],
+            allOf: [ref('RequiredVariant')],
+          },
+        },
+      },
       // A key that the root requires and only the union branches declare.
       RequiredInUnion: {
         required: ['code'],
@@ -1641,6 +1666,7 @@ import {
   SaveScalarAllOfBranchBody,
   SaveTwoUnionsBody,
   SaveUnionOwnRequiredBody,
+  SaveRequiredVariantBody,
   SaveOpenExtraBody,
   SaveRequiredInUnionBody,
   SaveRequiredItemDefaultBody,
@@ -1829,6 +1855,16 @@ const requiredInUnionBad: RequiredInUnionInput = {
   next: { a: 'a' },
 };
 void [requiredInUnionValid, requiredInUnionBad];
+
+type RequiredVariantInput = zod.input<typeof SaveRequiredVariantBody>;
+const requiredVariantValid: RequiredVariantInput = {
+  plain: { plain: {}, union: { id: '1' }, merged: { id: '1' } },
+};
+// @ts-expect-error a member of \`union\` requires \`id\`
+const requiredVariantUnion: RequiredVariantInput = { plain: { union: {} } };
+// @ts-expect-error \`merged\` requires \`id\`
+const requiredVariantMerged: RequiredVariantInput = { plain: { merged: {} } };
+void [requiredVariantValid, requiredVariantUnion, requiredVariantMerged];
 
 type UnionOwnRequiredInput = zod.input<typeof SaveUnionOwnRequiredBody>;
 const unionOwnRequiredValid: UnionOwnRequiredInput = {
