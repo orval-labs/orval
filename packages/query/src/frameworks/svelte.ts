@@ -181,6 +181,7 @@ export const createSvelteAdapter = ({
       useRuntimeFetcher,
       lockedRequestOptions,
       streamedQueryType,
+      partialTypeName,
     }): string {
       const definition = getQueryOptionsDefinition({
         operationName,
@@ -194,6 +195,7 @@ export const createSvelteAdapter = ({
         pageParamType,
         isReturnType: false,
         initialData,
+        partialTypeName,
       });
 
       if (!isRequestOptions) {

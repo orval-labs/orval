@@ -45,6 +45,12 @@ function withoutNullType(schema: MockSchema): MockSchema | undefined {
   } as MockSchema;
 }
 
+export interface VisitedAllOfState {
+  seen: Set<string>;
+  baseRefs: Set<string>;
+  taint?: { value: boolean };
+}
+
 interface CombineSchemasMockOptions {
   item: MockSchemaObject;
   separator: 'allOf' | 'oneOf' | 'anyOf';
@@ -78,6 +84,14 @@ interface CombineSchemasMockOptions {
   // would wrongly skip that base. Such re-entry can't loop forever anyway —
   // `existingReferencedProperties` already bounds it.
   existingReferencedAllOfRefs?: string[];
+  // Tracks pure `$ref` members already expanded within the same `allOf` merge
+  // (traversed right-to-left so last-member-wins spread precedence holds) and
+  // skips caching any expansion altered by enclosing `existingReferencedProperties`.
+  visitedAllOfRefs?: VisitedAllOfState;
+  // For synthetic `anyOf` wrappers (e.g. `type: ['object', 'null']`), keep
+  // `seen` reset while still forwarding `baseRefs`/`taint` so a recursive guard
+  // inside the object branch prevents caching that tainted `allOf` member.
+  propagateTaintOnly?: boolean;
   splitMockImplementations: string[];
 }
 
@@ -92,9 +106,28 @@ export function combineSchemasMock({
   imports,
   existingReferencedProperties,
   existingReferencedAllOfRefs = [],
+  visitedAllOfRefs,
+  propagateTaintOnly,
   splitMockImplementations,
 }: CombineSchemasMockOptions): MockDefinition {
   const combineImports: GeneratorImport[] = [];
+  const isNullableItemType =
+    Array.isArray(item.type) && item.type.includes('null');
+  const allOfState: VisitedAllOfState | undefined =
+    separator === 'allOf'
+      ? visitedAllOfRefs
+        ? isNullableItemType && !mockOptions?.nonNullable
+          ? {
+              seen: new Set<string>(),
+              baseRefs: visitedAllOfRefs.baseRefs,
+              taint: visitedAllOfRefs.taint,
+            }
+          : visitedAllOfRefs
+        : {
+            seen: new Set<string>(),
+            baseRefs: new Set(existingReferencedProperties),
+          }
+      : undefined;
   const includedProperties: string[] = [...(combine?.includedProperties ?? [])];
   const separatorItems = (item[separator] ?? []) as MockSchema[];
   const itemRequired = item.required;
@@ -188,8 +221,6 @@ export function combineSchemasMock({
   // merged value below. Left nullable, they resolved to a complete
   // `arrayElement([{...}, null])` expression, which was then pasted into the
   // object literal as if it were a property list.
-  const isNullableItemType =
-    Array.isArray(item.type) && item.type.includes('null');
   if (Array.isArray(item.type) && isNullableItemType) {
     const nonNullTypes = item.type.filter((type) => type !== 'null');
     itemSchemaForResolve.type =
@@ -217,6 +248,7 @@ export function combineSchemasMock({
           imports,
           existingReferencedProperties,
           existingReferencedAllOfRefs,
+          visitedAllOfRefs: allOfState,
           splitMockImplementations,
         })
       : undefined;
@@ -235,8 +267,18 @@ export function combineSchemasMock({
   let scalarAllOfValue: string | undefined;
 
   let value = separator === 'allOf' ? '' : 'faker.helpers.arrayElement([';
+  const allOfParts: string[] = [];
+  const allOfImports: GeneratorImport[][] = [];
+  const indices =
+    separator === 'allOf'
+      ? Array.from(
+          { length: separatorItems.length },
+          (_, i) => separatorItems.length - 1 - i,
+        )
+      : Array.from({ length: separatorItems.length }, (_, i) => i);
 
-  for (const val of separatorItems) {
+  for (const index of indices) {
+    const val = separatorItems[index];
     const refName = isInlineSchema(val)
       ? ''
       : getReferenceName(val.$ref, context);
@@ -266,6 +308,17 @@ export function combineSchemasMock({
       continue;
     }
 
+    const pureRef =
+      separator === 'allOf' &&
+      !isInlineSchema(val) &&
+      typeof val.$ref === 'string' &&
+      Object.keys(val).length === 1
+        ? val.$ref
+        : undefined;
+    if (pureRef && allOfState?.seen.has(pureRef)) {
+      containsOnlyPrimitiveValues = false;
+      continue;
+    }
     // Left nullable, the member resolved to a complete
     // `arrayElement([{...}, null])` expression, which was pasted into the
     // merged object literal without a spread and did not parse.
@@ -322,6 +375,24 @@ export function combineSchemasMock({
         : ({ ...rest, [unionKey]: nonNullVariants } as MockSchema);
     })();
 
+    const memberTaint = allOfState ? { value: false } : undefined;
+    const nextAllOfState: VisitedAllOfState | undefined = allOfState
+      ? {
+          seen:
+            member !== val && !mockOptions?.nonNullable
+              ? new Set<string>()
+              : allOfState.seen,
+          baseRefs: allOfState.baseRefs,
+          taint: memberTaint,
+        }
+      : propagateTaintOnly && visitedAllOfRefs
+        ? {
+            seen: new Set<string>(),
+            baseRefs: visitedAllOfRefs.baseRefs,
+            taint: visitedAllOfRefs.taint,
+          }
+        : undefined;
+
     // the required fields in this schema need to be considered
     // in the sub schema under the allOf key
     const schema = (() => {
@@ -368,10 +439,36 @@ export function combineSchemasMock({
         separator === 'allOf' && refName
           ? [...existingReferencedAllOfRefs, refName]
           : [],
+      visitedAllOfRefs: nextAllOfState,
       splitMockImplementations,
     });
 
-    combineImports.push(...resolvedValue.imports);
+    const resolvedMemberType = resolvedValue.type as
+      | string
+      | string[]
+      | undefined;
+    const isObjectLikeExpansion =
+      resolvedValue.value.startsWith('{') ||
+      !resolvedValue.type ||
+      resolvedMemberType === 'object' ||
+      (Array.isArray(resolvedMemberType) &&
+        resolvedMemberType.includes('object') &&
+        resolvedMemberType.every(
+          (type) => type === 'object' || type === 'null',
+        ));
+    if (memberTaint?.value || resolvedValue.nullWrapped) {
+      if (allOfState?.taint) {
+        allOfState.taint.value = true;
+      }
+    } else if (pureRef && allOfState && isObjectLikeExpansion) {
+      allOfState.seen.add(pureRef);
+    }
+
+    if (separator === 'allOf') {
+      allOfImports.push(resolvedValue.imports);
+    } else {
+      combineImports.push(...resolvedValue.imports);
+    }
     includedProperties.push(...(resolvedValue.includedProperties ?? []));
 
     // A union keeps a variant whose declared properties were all left out.
@@ -386,7 +483,7 @@ export function combineSchemasMock({
     if (separator === 'allOf') {
       if (resolvedValue.value.startsWith('{') || !resolvedValue.type) {
         containsOnlyPrimitiveValues = false;
-        value += `...${resolvedValue.value},`;
+        allOfParts.push(`...${resolvedValue.value},`);
         continue;
       }
 
@@ -404,25 +501,37 @@ export function combineSchemasMock({
           memberType.every((type) => type === 'object' || type === 'null'))
       ) {
         containsOnlyPrimitiveValues = false;
-        value += resolvedValue.value.startsWith('faker')
-          ? `...${resolvedValue.value},`
-          : `...{${resolvedValue.value}},`;
+        allOfParts.push(
+          resolvedValue.value.startsWith('faker')
+            ? `...${resolvedValue.value},`
+            : `...{${resolvedValue.value}},`,
+        );
         continue;
       }
 
-      // Primitive member: appended as before, but also remembered (last one
-      // wins). When an object member forces the brace wrap below, a bare
-      // primitive inside it would be invalid shorthand — the remembered
-      // scalar then replaces the whole composition.
-      scalarAllOfValue = resolvedValue.value;
+      // Primitive member: iterating right-to-left means the first primitive
+      // encountered is the last one in spec order (last-one-wins).
+      if (scalarAllOfValue === undefined) {
+        scalarAllOfValue = resolvedValue.value;
+      }
+      allOfParts.push(`${resolvedValue.value},`);
+      continue;
     }
 
-    if (separator !== 'allOf' && resolvedValue.value === 'null') {
+    if (resolvedValue.value === 'null') {
       if (hasNullMember) continue;
       hasNullMember = true;
     }
 
     value += `${resolvedValue.value},`;
+  }
+  if (separator === 'allOf') {
+    if (value !== 'undefined') {
+      value = allOfParts.reverse().join('');
+    }
+    for (const memberImports of allOfImports.reverse()) {
+      combineImports.push(...memberImports);
+    }
   }
   // When every oneOf/anyOf variant was skipped (e.g. all $refs were already on
   // the resolution stack) the loop leaves `value` at its initial opener. Emit

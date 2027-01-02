@@ -1195,40 +1195,117 @@ const acceptsEnumValues = (
  *
  * @param name Used in the error for a misplaced boolean `required`. A `$ref`
  *   member is named by its `$ref`, an inline one by its position.
- * @param seen Nodes on the current recursion path, guarding against a
- *   self-referential `allOf`
  */
 const getObjectLevel = (
   schema: OpenApiNonBooleanSchemaObject,
   name: string,
   context: ContextSpec,
-  seen = new Set<object>(),
 ): { properties: Record<string, unknown>; required: string[] } => {
-  const own = isObject(schema.properties)
-    ? (schema.properties as Record<string, unknown>)
-    : {};
-  const required: string[] = [...getRequiredKeys(schema, name)];
-  if (!schema.allOf || seen.has(schema)) return { properties: own, required };
+  // Pass 1 (iterative forward post-order): preserves exact JS key insertion
+  // order and first-forward `getRequiredKeys` error reporting in O(V + E).
+  const orderedKeys: string[] = [];
+  const seenKeyOrder = new Set<string>();
+  const emittedKeys = new Set<object>();
+  const requiredSet = new Set<string>();
+  const forwardVisited = new Set<object>();
+  const forwardStack: Array<{
+    node: OpenApiNonBooleanSchemaObject;
+    label: string;
+    expanded: boolean;
+  }> = [{ node: schema, label: name, expanded: false }];
 
-  seen.add(schema);
+  const recordOwnKeys = (node: OpenApiNonBooleanSchemaObject) => {
+    if (emittedKeys.has(node)) return;
+    emittedKeys.add(node);
+    if (!isObject(node.properties)) return;
+    for (const key of Object.keys(node.properties)) {
+      if (!seenKeyOrder.has(key)) {
+        seenKeyOrder.add(key);
+        orderedKeys.push(key);
+      }
+    }
+  };
+
+  while (forwardStack.length > 0) {
+    const frame = forwardStack.pop();
+    if (!frame) break;
+    const { node, label, expanded } = frame;
+    if (expanded) {
+      recordOwnKeys(node);
+      continue;
+    }
+    if (forwardVisited.has(node)) {
+      recordOwnKeys(node);
+      continue;
+    }
+    forwardVisited.add(node);
+
+    for (const key of getRequiredKeys(node, label) as string[]) {
+      requiredSet.add(key);
+    }
+    forwardStack.push({ node, label, expanded: true });
+    if (node.allOf) {
+      for (let index = node.allOf.length - 1; index >= 0; index--) {
+        const member = node.allOf[index];
+        const resolved = resolveUnionMemberSchema(member, context);
+        if (!resolved) continue;
+        const memberName =
+          isObject(member) && typeof member.$ref === 'string'
+            ? member.$ref
+            : `${label}.allOf[${index}]`;
+        forwardStack.push({
+          node: resolved,
+          label: memberName,
+          expanded: false,
+        });
+      }
+    }
+  }
+
+  // Pass 2 (iterative reverse pre-order, first-write-wins): matches forward
+  // post-order precedence (later allOf members and own properties win) without
+  // recursion or exponential re-traversal on diamond/cyclic allOf graphs.
+  const winners = new Map<string, unknown>();
+  const reverseVisited = new Set<object>();
+  const reverseStack: OpenApiNonBooleanSchemaObject[] = [schema];
+
+  while (reverseStack.length > 0) {
+    const current = reverseStack.pop();
+    if (!current || reverseVisited.has(current)) continue;
+    reverseVisited.add(current);
+
+    if (isObject(current.properties)) {
+      const own = current.properties as Record<string, unknown>;
+      for (const [key, value] of Object.entries(own)) {
+        if (!winners.has(key)) {
+          winners.set(key, value);
+        }
+      }
+    }
+    if (current.allOf) {
+      for (const member of current.allOf) {
+        const resolved = resolveUnionMemberSchema(member, context);
+        if (resolved) {
+          reverseStack.push(resolved);
+        }
+      }
+    }
+  }
+
   const properties: Record<string, unknown> = {};
-  schema.allOf.forEach((member, index) => {
-    const resolved = resolveUnionMemberSchema(member, context);
-    if (!resolved) return;
-    const memberName =
-      isObject(member) && typeof member.$ref === 'string'
-        ? member.$ref
-        : `${name}.allOf[${index}]`;
-    const level = getObjectLevel(resolved, memberName, context, seen);
-    Object.assign(properties, level.properties);
-    required.push(...level.required);
-  });
-  Object.assign(properties, own);
-  // `seen` tracks the current path only: a schema reached again through a
-  // later sibling must still be collected so that sibling wins.
-  seen.delete(schema);
-
-  return { properties, required };
+  for (const key of orderedKeys) {
+    if (key === '__proto__') {
+      Object.defineProperty(properties, key, {
+        value: winners.get(key),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      properties[key] = winners.get(key);
+    }
+  }
+  return { properties, required: [...requiredSet] };
 };
 
 // The schema a default is read with. Keywords beside a ref narrow its target.
@@ -1342,41 +1419,38 @@ const collectReachableObjectKeys = (
   declaredKeys = new Set<string>(),
   seen = new Set<unknown>(),
 ): { declaredKeys: Set<string>; hasAdditionalProperties: boolean } => {
-  if (!isObject(node)) {
-    return { declaredKeys, hasAdditionalProperties: false };
-  }
-  const key = getSchemaNodeKey(node);
-  if (seen.has(key)) {
-    return { declaredKeys, hasAdditionalProperties: false };
-  }
-  seen.add(key);
+  let hasAdditionalProperties = false;
+  const stack: unknown[] = [node];
 
-  const schema = resolveDefaultSchema(node, context);
-  if (!schema) {
-    return { declaredKeys, hasAdditionalProperties: false };
-  }
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!isObject(current)) continue;
+    const key = getSchemaNodeKey(current);
+    if (seen.has(key)) continue;
+    seen.add(key);
 
-  let hasAdditionalProperties =
-    schema.additionalProperties !== undefined &&
-    schema.additionalProperties !== false;
+    const schema = resolveDefaultSchema(current, context);
+    if (!schema) continue;
 
-  if (isObject(schema.properties)) {
-    for (const propKey of Object.keys(schema.properties)) {
-      declaredKeys.add(propKey);
+    if (
+      schema.additionalProperties !== undefined &&
+      schema.additionalProperties !== false
+    ) {
+      hasAdditionalProperties = true;
     }
-  }
 
-  for (const composition of ['allOf', 'oneOf', 'anyOf'] as const) {
-    const members = schema[composition];
-    if (!Array.isArray(members)) continue;
-    for (const member of members) {
-      const result = collectReachableObjectKeys(
-        member,
-        context,
-        declaredKeys,
-        seen,
-      );
-      if (result.hasAdditionalProperties) hasAdditionalProperties = true;
+    if (isObject(schema.properties)) {
+      for (const propKey of Object.keys(schema.properties)) {
+        declaredKeys.add(propKey);
+      }
+    }
+
+    for (const composition of ['anyOf', 'oneOf', 'allOf'] as const) {
+      const members = schema[composition];
+      if (!Array.isArray(members)) continue;
+      for (let index = members.length - 1; index >= 0; index--) {
+        stack.push(members[index]);
+      }
     }
   }
 
@@ -9115,26 +9189,32 @@ const getModelRenames = (
   seen = new Set<object>(),
 ): ReadonlyMap<string, ReadonlySet<string>> => {
   const convention = getPropertyNamingConvention(context.output);
-  const resolved = resolveUnionMemberSchema(schema, context);
-  if (!resolved || seen.has(resolved)) return renames;
-  seen.add(resolved);
+  const stack: (OpenApiSchemaObject | OpenApiReferenceObject)[] = [schema];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) continue;
+    const resolved = resolveUnionMemberSchema(current, context);
+    if (!resolved || seen.has(resolved)) continue;
+    seen.add(resolved);
 
-  const keys = Object.keys(resolved.properties ?? {});
-  const converted = new Map(
-    (convention ? getRenamedPropertyKeys(keys, convention) : []).map(
-      ({ from, to }) => [from, to],
-    ),
-  );
-  for (const key of keys) {
-    const names = renames.get(key) ?? new Set();
-    renames.set(key, names.add(converted.get(key) ?? key));
-  }
-  for (const member of [
-    ...(resolved.allOf ?? []),
-    ...(resolved.oneOf ?? []),
-    ...(resolved.anyOf ?? []),
-  ]) {
-    getModelRenames(member, context, renames, seen);
+    const keys = Object.keys(resolved.properties ?? {});
+    const converted = new Map(
+      (convention ? getRenamedPropertyKeys(keys, convention) : []).map(
+        ({ from, to }) => [from, to],
+      ),
+    );
+    for (const key of keys) {
+      const names = renames.get(key) ?? new Set();
+      renames.set(key, names.add(converted.get(key) ?? key));
+    }
+    const members = [
+      ...(resolved.allOf ?? []),
+      ...(resolved.oneOf ?? []),
+      ...(resolved.anyOf ?? []),
+    ];
+    for (let index = members.length - 1; index >= 0; index--) {
+      stack.push(members[index]);
+    }
   }
   return renames;
 };

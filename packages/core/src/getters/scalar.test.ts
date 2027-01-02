@@ -669,6 +669,9 @@ describe('getGlobalTypeNames and qualifyTemplate', () => {
       file: 'File',
       promise: 'Promise',
       record: 'Record',
+      response: 'Response',
+      array: 'Array',
+      partial: 'Partial',
     });
     expect(qualifyTemplate(template, context)).toBe(template);
   });
@@ -687,11 +690,39 @@ describe('getGlobalTypeNames and qualifyTemplate', () => {
       file: 'File',
       promise: 'globalThis.Promise',
       record: 'globalThis.Record',
+      response: 'Response',
+      array: 'Array',
+      partial: 'Partial',
     });
     expect(getBinaryTypeNames).toBe(getGlobalTypeNames);
     expect(qualifyTemplate(template, shadowed)).toBe(
       'const load = (): globalThis.Promise<globalThis.Record<string, MyRecord<T>>> => globalThis.Promise.all([]);',
     );
+  });
+
+  it('qualifies Response, Array and Partial in every position (#5120)', () => {
+    const shadowed = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: {
+            Response: { type: 'object' },
+            Array: { type: 'object' },
+            Partial: { type: 'object' },
+          },
+        },
+      },
+    });
+    const qualify = (text: string) => qualifyTemplate(text, shadowed);
+
+    expect(qualify('(res: Response, all: Promise<Response>): Response')).toBe(
+      '(res: globalThis.Response, all: Promise<globalThis.Response>): globalThis.Response',
+    );
+    expect(qualify('Array.isArray(a) ? a : b as Array<Partial<T>>')).toBe(
+      'globalThis.Array.isArray(a) ? a : b as globalThis.Array<globalThis.Partial<T>>',
+    );
+    const other =
+      'HttpResponse ReadonlyArray<T> TypedResponse<T> initialResponse';
+    expect(qualify(other)).toBe(other);
   });
 });
 

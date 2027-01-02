@@ -1,6 +1,7 @@
 import {
   type ContextSpec,
   type GeneratorImport,
+  getGlobalTypeNames,
   getRefInfo,
   isInlineSchema,
   getRequiredKeys,
@@ -25,6 +26,7 @@ import {
 import type { MockDefinition, MockSchema, MockSchemaObject } from '../../types';
 import { overrideVarName } from '../getters';
 import { collectAllOfRequiredWithDeclared } from '../getters/all-of-required';
+import type { VisitedAllOfState } from '../getters/combine';
 import { type ArrayBounds, getMockScalar } from '../getters/scalar';
 import { appendImportsDelta, mergeReturnedMockImports } from '../imports';
 
@@ -247,6 +249,7 @@ interface ResolveMockValueOptions {
   // inheritance; threaded through to `combineSchemasMock`.
   // See `existingReferencedAllOfRefs` docs in getters/combine.ts.
   existingReferencedAllOfRefs?: string[];
+  visitedAllOfRefs?: VisitedAllOfState;
   splitMockImplementations: string[];
   allowOverride?: boolean;
   isArrayItems?: boolean;
@@ -264,6 +267,7 @@ export function resolveMockValue({
   imports,
   existingReferencedProperties,
   existingReferencedAllOfRefs = [],
+  visitedAllOfRefs,
   splitMockImplementations,
   allowOverride,
   isArrayItems,
@@ -356,6 +360,9 @@ export function resolveMockValue({
       );
 
       if (expandingAsVariant) {
+        if (visitedAllOfRefs?.taint) {
+          visitedAllOfRefs.taint.value = true;
+        }
         const mutableSchema = newSchema as Record<string, unknown>;
         delete mutableSchema.oneOf;
         const parentProperties = newSchema.properties as
@@ -525,6 +532,8 @@ export function resolveMockValue({
       imports,
       existingReferencedProperties,
       existingReferencedAllOfRefs,
+      visitedAllOfRefs:
+        newSchema.oneOf || newSchema.anyOf ? undefined : visitedAllOfRefs,
       splitMockImplementations,
       allowOverride,
       isArrayItems,
@@ -546,7 +555,7 @@ export function resolveMockValue({
           | undefined;
         const discriminatedProperty = discriminator?.propertyName;
 
-        let overrideType = `Partial<${newSchema.name}>`;
+        let overrideType = `${getGlobalTypeNames(context).partial}<${newSchema.name}>`;
         if (discriminatedProperty) {
           overrideType = `Omit<${overrideType}, ${getStringLiteralType(
             discriminatedProperty,
@@ -629,6 +638,7 @@ export function resolveMockValue({
     imports,
     existingReferencedProperties,
     existingReferencedAllOfRefs,
+    visitedAllOfRefs,
     splitMockImplementations,
     allowOverride,
     isArrayItems,

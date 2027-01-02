@@ -155,6 +155,7 @@ function getMockNumberOption(
 function getMockScalarJsTypes(
   definition: string,
   mockOptionsWithoutFunc: Record<string, unknown>,
+  arrayName: string,
 ) {
   // `generalJSTypesWithArray` includes both `T[]` and `Array<T>`; treat them
   // the same so number/string keep their faker paths and other array JS types
@@ -177,7 +178,7 @@ function getMockScalarJsTypes(
       const numArrArg =
         numArrParts.length > 0 ? `{${numArrParts.join(', ')}}` : '';
       return isArray
-        ? `Array.from({length: faker.number.int(${numArrArg})}, () => faker.number.int())`
+        ? `${arrayName}.from({length: faker.number.int(${numArrArg})}, () => faker.number.int())`
         : 'faker.number.int()';
     }
     case 'string': {
@@ -187,7 +188,7 @@ function getMockScalarJsTypes(
       const strArrArg =
         strArrParts.length > 0 ? `{${strArrParts.join(', ')}}` : '';
       return isArray
-        ? `Array.from({length: faker.number.int(${strArrArg})}, () => faker.word.sample())`
+        ? `${arrayName}.from({length: faker.number.int(${strArrArg})}, () => faker.word.sample())`
         : 'faker.word.sample()';
     }
     default: {
@@ -379,6 +380,7 @@ export function getResponsesMockDefinition({
       const value = getMockScalarJsTypes(
         scalarDefinition,
         mockOptionsWithoutFunc,
+        getGlobalTypeNames(context).array,
       );
 
       result.definitions.push(

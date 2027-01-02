@@ -92,6 +92,7 @@ import {
 
 import pkg from '../../package.json';
 import { logger } from '../logger';
+import { fetchFollowingRedirects } from './fetch';
 import { loadPackageJson } from './package-json';
 import {
   createTsconfigPathsResolver,
@@ -2213,10 +2214,11 @@ async function resolveFirstValidTarget(
   for (const target of targets) {
     if (isUrl(target)) {
       try {
-        const headers = getHeadersForUrl(target, parserOptions?.headers);
+        const getHeaders = (url: string) =>
+          getHeadersForUrl(url, parserOptions?.headers);
         const headResponse = await fetchWithTimeout(target, {
           method: 'HEAD',
-          headers,
+          getHeaders,
         });
 
         if (headResponse.ok) {
@@ -2226,7 +2228,7 @@ async function resolveFirstValidTarget(
         if (headResponse.status === 405 || headResponse.status === 501) {
           const getResponse = await fetchWithTimeout(target, {
             method: 'GET',
-            headers,
+            getHeaders,
           });
 
           if (getResponse.ok) {
@@ -2282,7 +2284,13 @@ export function getHeadersForUrl(
 
 async function fetchWithTimeout(
   target: string,
-  init: RequestInit,
+  {
+    method,
+    getHeaders,
+  }: {
+    method: string;
+    getHeaders: (url: string) => Record<string, string>;
+  },
 ): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {
@@ -2290,9 +2298,9 @@ async function fetchWithTimeout(
   }, INPUT_TARGET_FETCH_TIMEOUT_MS);
 
   try {
-    return await fetch(target, {
-      ...init,
-      signal: controller.signal,
+    return await fetchFollowingRedirects(target, {
+      getHeaders,
+      init: { method, signal: controller.signal },
     });
   } finally {
     clearTimeout(timeoutId);

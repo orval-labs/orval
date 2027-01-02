@@ -303,6 +303,158 @@ describe('collectAllOfRequired', () => {
 
     expect(result).toEqual([]);
   });
+
+  it('handles 9 mutually referencing allOf schemas without exponential blowup', () => {
+    const context = createMockContext();
+    const schemas: Record<string, unknown> = {};
+    for (let i = 0; i < 9; i++) {
+      schemas[`S${i}`] = {
+        allOf: [
+          ...Array.from({ length: 9 }, (_, j) => j)
+            .filter((j) => j !== i)
+            .map((j) => ({ $ref: `#/components/schemas/S${j}` })),
+          {
+            type: 'object',
+            required: [`p${i}`],
+            properties: { [`p${i}`]: { type: 'string' } },
+          },
+        ],
+      };
+    }
+    context.spec.components = {
+      schemas: schemas as NonNullable<
+        typeof context.spec.components
+      >['schemas'],
+    };
+
+    const result = collectAllOfRequired(
+      [{ $ref: '#/components/schemas/S0' }],
+      context,
+    );
+    expect(new Set(result)).toEqual(
+      new Set(Array.from({ length: 9 }, (_, i) => `p${i}`)),
+    );
+  });
+
+  it('handles an 18-layer diamond allOf DAG without exponential blowup', () => {
+    const context = createMockContext();
+    const schemas: Record<string, unknown> = {
+      Leaf: {
+        type: 'object',
+        required: ['leaf'],
+        properties: { leaf: { type: 'string' } },
+      },
+    };
+    for (let layer = 18; layer >= 0; layer--) {
+      const children =
+        layer === 18
+          ? [{ $ref: '#/components/schemas/Leaf' }]
+          : [
+              { $ref: `#/components/schemas/L${layer + 1}A` },
+              { $ref: `#/components/schemas/L${layer + 1}B` },
+            ];
+      schemas[`L${layer}A`] = { allOf: children };
+      schemas[`L${layer}B`] = { allOf: children };
+    }
+    context.spec.components = {
+      schemas: schemas as NonNullable<
+        typeof context.spec.components
+      >['schemas'],
+    };
+
+    const result = collectAllOfRequired(
+      [{ $ref: '#/components/schemas/L0A' }],
+      context,
+    );
+    expect(result).toContain('leaf');
+  });
+
+  it('handles a 5000-node allOf chain without stack overflow', () => {
+    const context = createMockContext();
+    const schemas: Record<string, unknown> = {
+      Leaf: {
+        type: 'object',
+        required: ['leaf'],
+        properties: { leaf: { type: 'string' } },
+      },
+    };
+    for (let i = 4999; i >= 0; i--) {
+      const target = i === 4999 ? 'Leaf' : `N${i + 1}`;
+      schemas[`N${i}`] = {
+        allOf: [{ $ref: `#/components/schemas/${target}` }],
+      };
+    }
+    context.spec.components = {
+      schemas: schemas as NonNullable<
+        typeof context.spec.components
+      >['schemas'],
+    };
+    expect(
+      collectAllOfRequired([{ $ref: '#/components/schemas/N0' }], context),
+    ).toEqual(['leaf']);
+  });
+
+  it('ignores null and boolean members inside nested allOf arrays', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Wrapper: {
+          allOf: [
+            null as unknown as MockSchema,
+            true,
+            false,
+            {
+              type: 'object',
+              required: ['id'],
+              properties: { id: { type: 'string' } },
+            },
+          ],
+        },
+      },
+    };
+
+    expect(
+      collectAllOfRequired([{ $ref: '#/components/schemas/Wrapper' }], context),
+    ).toEqual(['id']);
+  });
+
+  it('collects required properties declared elsewhere in the same non-root cyclic SCC', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Entry: { allOf: [{ $ref: '#/components/schemas/A' }] },
+        A: {
+          properties: { x: { type: 'string' } },
+          allOf: [{ $ref: '#/components/schemas/B' }],
+        },
+        B: { allOf: [{ $ref: '#/components/schemas/C' }] },
+        C: {
+          required: ['x'],
+          allOf: [{ $ref: '#/components/schemas/A' }],
+        },
+      },
+    };
+
+    expect(
+      collectAllOfRequired([{ $ref: '#/components/schemas/Entry' }], context),
+    ).toEqual(['x']);
+  });
+
+  it('does not treat inherited Object.prototype keys as declared by a nested composition', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Wrapper: {
+          properties: { id: { type: 'string' } },
+          allOf: [{ required: ['toString'] }],
+        },
+      },
+    };
+
+    expect(
+      collectAllOfRequired([{ $ref: '#/components/schemas/Wrapper' }], context),
+    ).toEqual([]);
+  });
 });
 
 describe('combineSchemasMock', () => {
@@ -1775,5 +1927,516 @@ describe('combineSchemasMock', () => {
     }).not.toThrow();
 
     expect(result).toBeDefined();
+  });
+
+  it('deduplicates an 18-layer diamond allOf DAG without stack overflow or exponential output', () => {
+    const context = createMockContext();
+    const schemas: Record<string, unknown> = {
+      Leaf: {
+        type: 'object',
+        required: ['leaf'],
+        properties: { leaf: { type: 'string' } },
+      },
+    };
+    for (let layer = 18; layer >= 0; layer--) {
+      const children =
+        layer === 18
+          ? [{ $ref: '#/components/schemas/Leaf' }]
+          : [
+              { $ref: `#/components/schemas/L${layer + 1}A` },
+              { $ref: `#/components/schemas/L${layer + 1}B` },
+            ];
+      schemas[`L${layer}A`] = { allOf: children };
+      schemas[`L${layer}B`] = { allOf: children };
+    }
+    context.spec.components = {
+      schemas: schemas as NonNullable<
+        typeof context.spec.components
+      >['schemas'],
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'L0a',
+        isRef: true,
+        allOf: [
+          { $ref: '#/components/schemas/L1A' },
+          { $ref: '#/components/schemas/L1B' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: ['L0a'],
+      existingReferencedAllOfRefs: ['L0a'],
+      splitMockImplementations: [],
+    });
+
+    expect(result.value.match(/leaf:/g)).toHaveLength(1);
+    expect(result.value.length).toBeLessThan(200);
+  });
+
+  it('deduplicates 9 mutually referencing allOf schemas with all required properties intact', () => {
+    const context = createMockContext();
+    const schemas: Record<string, unknown> = {};
+    for (let i = 0; i < 9; i++) {
+      schemas[`S${i}`] = {
+        allOf: [
+          ...Array.from({ length: 9 }, (_, j) => j)
+            .filter((j) => j !== i)
+            .map((j) => ({ $ref: `#/components/schemas/S${j}` })),
+          {
+            type: 'object',
+            required: [`p${i}`],
+            properties: { [`p${i}`]: { type: 'string' } },
+          },
+        ],
+      };
+    }
+    context.spec.components = {
+      schemas: schemas as NonNullable<
+        typeof context.spec.components
+      >['schemas'],
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'S0',
+        isRef: true,
+        allOf: (schemas.S0 as MockSchemaObject).allOf,
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: ['S0'],
+      existingReferencedAllOfRefs: ['S0'],
+      splitMockImplementations: [],
+    });
+
+    for (let i = 0; i < 9; i++) {
+      expect(result.value).toContain(`p${i}: faker.string.alpha`);
+    }
+    expect(result.value.length).toBeLessThan(1000);
+  });
+
+  it('does not skip a $ref reused inside an object property or oneOf branch of an allOf', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string' } },
+        },
+        Holder: {
+          type: 'object',
+          required: ['nested'],
+          properties: { nested: { $ref: '#/components/schemas/Base' } },
+        },
+        Variant: {
+          oneOf: [{ $ref: '#/components/schemas/Base' }, { type: 'string' }],
+        },
+      },
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'Composite',
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/Holder' },
+          { $ref: '#/components/schemas/Variant' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+
+    expect(result.value).toContain('nested:');
+    expect(
+      result.value.match(/id: faker\.string\.alpha/g)?.length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('preserves last-member-wins spread precedence for allOf: [Sub, Base] and diamond [A, B]', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: {
+          type: 'object',
+          required: ['x'],
+          properties: {
+            x: { type: 'string', enum: ['fromBase'] },
+            y: { type: 'string' },
+          },
+        },
+        Sub: {
+          allOf: [
+            { $ref: '#/components/schemas/Base' },
+            {
+              type: 'object',
+              properties: { x: { type: 'string', enum: ['fromSub'] } },
+            },
+          ],
+        },
+        A: {
+          allOf: [
+            { $ref: '#/components/schemas/Base' },
+            {
+              type: 'object',
+              properties: { x: { type: 'string', enum: ['fromA'] } },
+            },
+          ],
+        },
+        B: {
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+        },
+      },
+    };
+
+    const subBase = combineSchemasMock({
+      item: {
+        name: 'SubBase',
+        allOf: [
+          { $ref: '#/components/schemas/Sub' },
+          { $ref: '#/components/schemas/Base' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    expect(subBase.value).toContain('fromBase');
+    expect(subBase.value.lastIndexOf('fromBase')).toBeGreaterThan(
+      subBase.value.lastIndexOf('fromSub'),
+    );
+    expect(subBase.value).toContain('y:');
+
+    const diamond = combineSchemasMock({
+      item: {
+        name: 'Diamond',
+        allOf: [
+          { $ref: '#/components/schemas/A' },
+          { $ref: '#/components/schemas/B' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    expect(diamond.value).toContain('fromBase');
+    expect(diamond.value.lastIndexOf('fromBase')).toBeGreaterThan(
+      diamond.value.lastIndexOf('fromA'),
+    );
+    expect(diamond.value).toContain('y:');
+  });
+
+  it('preserves discriminator fields when a parent is expanded alongside its variant in either order', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Parent: {
+          type: 'object',
+          required: ['kind', 'shared'],
+          properties: {
+            kind: { type: 'string', enum: ['v', 'o'] },
+            shared: { type: 'string' },
+          },
+          discriminator: {
+            propertyName: 'kind',
+            mapping: {
+              v: '#/components/schemas/Variant',
+              o: '#/components/schemas/Other',
+            },
+          },
+          oneOf: [
+            { $ref: '#/components/schemas/Variant' },
+            { $ref: '#/components/schemas/Other' },
+          ],
+        },
+        Variant: {
+          allOf: [
+            { $ref: '#/components/schemas/Parent' },
+            {
+              type: 'object',
+              required: ['vField'],
+              properties: { vField: { type: 'string' } },
+            },
+          ],
+        },
+        Other: {
+          allOf: [
+            { $ref: '#/components/schemas/Parent' },
+            {
+              type: 'object',
+              required: ['oField'],
+              properties: { oField: { type: 'string' } },
+            },
+          ],
+        },
+      },
+    };
+
+    const variantFirstSplit: string[] = [];
+    const variantFirst = combineSchemasMock({
+      item: {
+        name: 'VariantFirst',
+        allOf: [
+          { $ref: '#/components/schemas/Variant' },
+          { $ref: '#/components/schemas/Parent' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: variantFirstSplit,
+    });
+    expect(variantFirst.value).toContain('getTestOpResponseVariantMock');
+    expect(variantFirst.value).toContain('getTestOpResponseOtherMock');
+    expect(variantFirst.value).toContain('shared:');
+    expect(variantFirst.value).toContain('vField:');
+    expect(variantFirstSplit.length).toBeGreaterThanOrEqual(2);
+
+    const parentFirstSplit: string[] = [];
+    const parentFirst = combineSchemasMock({
+      item: {
+        name: 'ParentFirst',
+        allOf: [
+          { $ref: '#/components/schemas/Parent' },
+          { $ref: '#/components/schemas/Variant' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: parentFirstSplit,
+    });
+    expect(parentFirst.value).toContain('getTestOpResponseVariantMock');
+    expect(parentFirst.value).toContain('getTestOpResponseOtherMock');
+    expect(parentFirst.value).toContain('shared:');
+    expect(parentFirst.value).toContain('vField:');
+    expect(parentFirstSplit.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('does not reuse a Base expansion tainted by an enclosing recursive property guard', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: {
+          type: 'object',
+          properties: {
+            refToB: { $ref: '#/components/schemas/B' },
+            label: { type: 'string' },
+          },
+        },
+        B: {
+          allOf: [
+            { $ref: '#/components/schemas/Base' },
+            {
+              type: 'object',
+              required: ['bField'],
+              properties: { bField: { type: 'string' } },
+            },
+          ],
+        },
+      },
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'Root',
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/B' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    expect(result.value).toContain('refToB:');
+    expect(result.value).toContain('bField:');
+  });
+
+  it('does not reuse a nullable Base expansion tainted by an enclosing recursive property guard', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: {
+          type: ['object', 'null'],
+          properties: {
+            refToB: { $ref: '#/components/schemas/B' },
+            label: { type: 'string' },
+          },
+        },
+        B: {
+          allOf: [
+            { $ref: '#/components/schemas/Base' },
+            {
+              type: 'object',
+              required: ['bField'],
+              properties: { bField: { type: 'string' } },
+            },
+          ],
+        },
+      },
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'Root',
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/B' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    expect(result.value).toContain('refToB:');
+    expect(result.value).toContain('bField:');
+  });
+
+  it('isolates seen entries inside a nullable nested allOf composition', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string' } },
+        },
+        N: {
+          type: ['object', 'null'],
+          properties: { n: { type: 'string' } },
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+        },
+      },
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'Root',
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/N' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    // Base must still be emitted unconditionally before the nullable wrapper spread.
+    expect(result.value).toMatch(
+      /^\{\.\.\.\{id:\s*faker\.string\.alpha\(\)\},/,
+    );
+  });
+
+  it('isolates seen entries when an allOf member is narrowed from nullable', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string' } },
+        },
+        N: {
+          allOf: [
+            {
+              type: ['object', 'null'],
+              properties: { n: { type: 'string' } },
+              allOf: [{ $ref: '#/components/schemas/Base' }],
+            },
+          ],
+        },
+      },
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'Root',
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/N' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    expect(result.value).toMatch(
+      /^\{\.\.\.\{id:\s*faker\.string\.alpha\(\)\},/,
+    );
+  });
+
+  it('does not record scalar references as object-merge duplicates in allOf', () => {
+    const context = createMockContext();
+    context.spec.components = {
+      schemas: {
+        Base: { type: 'string' },
+        Wrapper: {
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+        },
+      },
+    };
+
+    const result = combineSchemasMock({
+      item: {
+        name: 'Root',
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { $ref: '#/components/schemas/Wrapper' },
+        ],
+      },
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context,
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+    expect(result.value).toBe('faker.string.alpha()');
   });
 });

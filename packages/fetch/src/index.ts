@@ -475,12 +475,13 @@ const generateRequestFunctionParts = (
       ? { ...parameter, schema: { ...schema, type: 'array' as const } }
       : parameter;
   });
+  const { array: arrayName } = getGlobalTypeNames(context);
   const emptyArrayImplementation =
     getArrayQueryParamDelimiters(parametersWithoutNull, context).length > 0 ||
     (arrayFormat === 'comma' &&
       getArrayFormatParameters(parametersWithoutNull, context, arrayFormat)
         .length > 0)
-      ? `if (Array.isArray(value) && value.length === 0) {
+      ? `if (${arrayName}.isArray(value) && value.length === 0) {
       return;
     }
       `
@@ -488,7 +489,7 @@ const generateRequestFunctionParts = (
 
   const delimitedArrayImplementation =
     delimitedParameters.length > 0
-      ? `if (Array.isArray(value) && delimitedParameters.has(key)) {
+      ? `if (${arrayName}.isArray(value) && delimitedParameters.has(key)) {
       delimitedEntries.push(encodeURIComponent(key) + '=' + value.map((v) => encodeURIComponent(${stringifyItem(delimitedParameters)})).join(delimitedParameters.get(key)));
       return;
     }
@@ -499,7 +500,7 @@ const generateRequestFunctionParts = (
     explodeParameters.length > 0
       ? `const explodeParameters = ${JSON.stringify(explodeParametersNames)};
 
-    if (Array.isArray(value) && explodeParameters.includes(key)) {
+    if (${arrayName}.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {
         normalizedParams.append(key, ${stringifyItem(explodeParameters)});
       });
@@ -512,7 +513,7 @@ const generateRequestFunctionParts = (
     arrayFormatParameters.length > 0
       ? `const arrayFormatParameters = ${JSON.stringify(arrayFormatParametersNames)};
 
-    if (Array.isArray(value) && arrayFormatParameters.includes(key)) {
+    if (${arrayName}.isArray(value) && arrayFormatParameters.includes(key)) {
       ${
         arrayFormat === 'repeat'
           ? `value.forEach((v) => { normalizedParams.append(key, ${stringifyItem(arrayFormatParameters)}); });`
@@ -557,7 +558,7 @@ const generateRequestFunctionParts = (
     deepObjectParameters.length > 0
       ? `const deepObjectParameters = ${JSON.stringify(deepObjectParameterNames)};
 
-    if (typeof value === 'object' && value !== null && !Array.isArray(value) && deepObjectParameters.includes(key)) {
+    if (typeof value === 'object' && value !== null && !${arrayName}.isArray(value) && deepObjectParameters.includes(key)) {
       Object.entries(value).forEach(([subKey, subValue]) => {
         if (subValue !== undefined) {
           deepObjectEntries.push(encodeURIComponent(key) + '[' + encodeURIComponent(subKey) + ']=' + (subValue === null ? 'null' : encodeURIComponent(${deepObjectValue})));
@@ -587,7 +588,7 @@ const generateRequestFunctionParts = (
 
   const formObjectImplementation =
     formObjectParameters.length > 0
-      ? getFormObjectQueryImplementation(useBigInt, isDayProperty)
+      ? getFormObjectQueryImplementation(useBigInt, isDayProperty, arrayName)
       : '';
 
   const paramsEncoding = paramsSerializer
@@ -608,7 +609,7 @@ const generateRequestFunctionParts = (
       holdsDateArray(parameter.schema, context),
   );
   const normalParamsImplementation = `if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : ${getQueryValue('value', { ...getDates(parameterObjects), hasDateArrays: hasJoinedDateArrays })})
+      normalizedParams.append(key, value === null ? 'null' : ${getQueryValue('value', { ...getDates(parameterObjects), hasDateArrays: hasJoinedDateArrays, arrayName })})
     }`;
 
   const encodedEntries = [
@@ -767,7 +768,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     isEventStream
       ? sseBareResultType
       : ndJsonMode
-        ? getNdJsonBareType({ response, mutator })
+        ? getNdJsonBareType({ response, mutator }, context)
         : response.definition.success,
     typeName,
   );
@@ -909,7 +910,11 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const hasSuccess = responseDataTypes.some((r) => r.success);
   const hasError = responseDataTypes.some((r) => !r.success);
 
-  const { promise, record } = getGlobalTypeNames(context);
+  const {
+    promise,
+    record,
+    response: rawResponse,
+  } = getGlobalTypeNames(context);
   const responseHeadersType = override.fetch.serializeResponseHeaders
     ? override.useReadonly
       ? `globalThis.Readonly<${record}<string, string>>`
@@ -970,7 +975,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : '';
   const optionsParam = isRequestOptions
     ? isEventStream
-      ? `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean; retryInitial?: boolean; shouldRetry?: (response: Response, attempt: number) => boolean; onRetry?: (error: unknown, attempt: number) => void; onOpen?: (response: Response) => void; onDisconnect?: (error?: unknown) => void }`
+      ? `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean; retryInitial?: boolean; shouldRetry?: (response: ${rawResponse}, attempt: number) => boolean; onRetry?: (error: unknown, attempt: number) => void; onOpen?: (response: ${rawResponse}) => void; onDisconnect?: (error?: unknown) => void }`
       : `options?: ${getRequestOptionsType(mutator, lockedRequestOptions, usesKy)}`
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
@@ -1594,10 +1599,10 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : mutator?.name;
   const sseMutatorArgs = `url${mutator?.hasSecondArg ? `, (init ?? {}) as unknown as ${mutatorOptionsType}` : ', init ?? {}'}${mutatorMetaArgument ? `, ${mutatorMetaArgument}` : ''}`;
   const sseMutatorCall = mutator?.isHook
-    ? `(await ${sseMutatorFetcher}(${sseMutatorArgs})) as unknown as Response`
-    : `await ${sseMutatorFetcher}<Response>(${sseMutatorArgs})`;
+    ? `(await ${sseMutatorFetcher}(${sseMutatorArgs})) as unknown as ${rawResponse}`
+    : `await ${sseMutatorFetcher}<${rawResponse}>(${sseMutatorArgs})`;
   const sseMutatorFetchDeclaration = mutator
-    ? `const ${sseFetchName} = async (url: string, init?: globalThis.RequestInit): ${promise}<Response> => {
+    ? `const ${sseFetchName} = async (url: string, init?: globalThis.RequestInit): ${promise}<${rawResponse}> => {
     const ${sseResponseName} = ${sseMutatorCall};
     ${getSseResponseContractCheck(sseResponseName, sseMutatorFetcher ?? 'The mutator')}
     return ${sseResponseName};
@@ -2085,7 +2090,7 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
   const implementation = isFactoryMode
     ? getFactoryOpening(title)
     : output.httpClient === OutputHttpClient.KY
-      ? getKyTypes(clientImplementation)
+      ? qualifyTemplate(getKyTypes(clientImplementation), { spec, output })
       : '';
   // Factory mode moves the response types to the footer, out of the
   // implementation scanned here, so they are assumed to need the status codes.

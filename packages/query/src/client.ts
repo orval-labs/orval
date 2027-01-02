@@ -254,6 +254,7 @@ export const generateAngularHttpRequestFunction = (
       isAngular,
       paramsFilter,
       paramsExpression: paramsEncoding ? 'encodedParams' : undefined,
+      arrayTypeName: getGlobalTypeNames(context).array,
     });
 
     const requestOptions = isRequestOptions
@@ -349,6 +350,7 @@ export const generateAngularHttpRequestFunction = (
       ? getPresentParamsExpression(queryParams?.requiredNullableKeys)
       : buildAngularParamsFilterExpression({
           recordTypeName: getGlobalTypeNames(context).record,
+          arrayTypeName: getGlobalTypeNames(context).array,
           paramsExpression: hasParamsHook
             ? 'params ?? {}'
             : getAngularJsonParamsExpression({
@@ -406,7 +408,11 @@ export const generateAngularHttpRequestFunction = (
       })
     : undefined;
   const declaredHeaders = headers
-    ? getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)
+    ? getAngularHeadersExpression(
+        'headers ?? {}',
+        headers.requiredNullableKeys,
+        getGlobalTypeNames(context).array,
+      )
     : undefined;
   const requestHeaders = jsonBody
     ? `{ ${getAngularContentTypeMember(jsonBody)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} }`

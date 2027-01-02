@@ -1092,6 +1092,7 @@ const buildResourceRequest = (
   mergeHeadersName: string,
   filterParamsName: string,
   _isExactOptionalPropertyTypes: boolean,
+  context: GlobalTypeContext,
 ): ResourceRequest => {
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
@@ -1157,6 +1158,7 @@ const buildResourceRequest = (
     ? getAngularHeadersExpression(
         `headers?.(${contextName}) ?? {}`,
         headers.requiredNullableKeys,
+        getGlobalTypeNames(context).array,
       )
     : undefined;
   const { headers: staticHeaders, ...staticOptions } = getStaticRequestOptions({
@@ -1829,6 +1831,7 @@ const buildHttpResourceFunction = (
     headerHelperNames.merge,
     headerHelperNames.filterParams,
     !!output.tsconfig?.compilerOptions?.exactOptionalPropertyTypes,
+    context,
   );
 
   // Statements emitted at the top of the request factory, before the request
@@ -2262,7 +2265,7 @@ function ${headerHelperNames.merge}(
     const toHeaderValue = (
       value: string | readonly string[],
     ): string | string[] =>
-      Array.isArray(value) ? Array.from(value, String) : String(value);
+      ${getGlobalTypeNames(context).array}.isArray(value) ? ${getGlobalTypeNames(context).array}.from(value, String) : String(value);
     let merged =
       base instanceof HttpHeaders
         ? base

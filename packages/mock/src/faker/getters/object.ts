@@ -2,6 +2,7 @@ import {
   compareNatural,
   type ContextSpec,
   type GeneratorImport,
+  getGlobalTypeNames,
   getKey,
   getRefInfo,
   isClosedEmptyObjectSchema,
@@ -25,7 +26,7 @@ import {
   isNullableSchema,
   resolveRefTarget,
 } from '../resolvers/value';
-import { combineSchemasMock } from './combine';
+import { combineSchemasMock, type VisitedAllOfState } from './combine';
 
 export const overrideVarName = 'overrideResponse';
 
@@ -115,6 +116,7 @@ interface GetMockObjectOptions {
   // Tracks the current contiguous `allOf` composition to break cyclic
   // inheritance. See `existingReferencedAllOfRefs` docs in getters/combine.ts.
   existingReferencedAllOfRefs?: string[];
+  visitedAllOfRefs?: VisitedAllOfState;
   splitMockImplementations: string[];
   // This is used to add the overrideResponse to the object
   allowOverride?: boolean;
@@ -130,6 +132,7 @@ export function getMockObject({
   imports,
   existingReferencedProperties,
   existingReferencedAllOfRefs = [],
+  visitedAllOfRefs,
   splitMockImplementations,
   allowOverride = false,
 }: GetMockObjectOptions): MockDefinition {
@@ -147,6 +150,7 @@ export function getMockObject({
       imports,
       existingReferencedProperties,
       existingReferencedAllOfRefs,
+      visitedAllOfRefs,
       splitMockImplementations,
     });
   }
@@ -182,6 +186,7 @@ export function getMockObject({
       imports,
       existingReferencedProperties,
       existingReferencedAllOfRefs,
+      visitedAllOfRefs,
       splitMockImplementations,
     });
   }
@@ -264,6 +269,8 @@ export function getMockObject({
       imports,
       existingReferencedProperties,
       existingReferencedAllOfRefs,
+      visitedAllOfRefs,
+      propagateTaintOnly: true,
       splitMockImplementations,
     });
 
@@ -340,6 +347,13 @@ export function getMockObject({
           // an all-required cycle has no finite value, and unbounded
           // re-expansion blows up on dense specs.
           if (isRecursiveRef) {
+            if (
+              visitedAllOfRefs?.taint &&
+              !visitedAllOfRefs.baseRefs.has(refName) &&
+              refName !== item.name
+            ) {
+              visitedAllOfRefs.taint.value = true;
+            }
             if (!isRequired) {
               return;
             }
@@ -536,12 +550,20 @@ export function getMockObject({
     }
     const additionalProperties =
       itemAdditionalProperties === true ? {} : itemAdditionalProperties;
+    const additionalRefName = !isInlineSchema(additionalProperties)
+      ? getReferenceName(additionalProperties.$ref, context)
+      : '';
     if (
-      !isInlineSchema(additionalProperties) &&
-      existingReferencedProperties.includes(
-        getReferenceName(additionalProperties.$ref, context),
-      )
+      additionalRefName &&
+      existingReferencedProperties.includes(additionalRefName)
     ) {
+      if (
+        visitedAllOfRefs?.taint &&
+        !visitedAllOfRefs.baseRefs.has(additionalRefName) &&
+        additionalRefName !== item.name
+      ) {
+        visitedAllOfRefs.taint.value = true;
+      }
       const { value: finalValue, nullWrapped } = wrapRootNullableObjectValue(
         `{}`,
         schemaItem,
@@ -594,7 +616,7 @@ export function getMockObject({
       const min = minProperties ?? Math.min(1, maxProperties ?? 1);
       const max = maxProperties ?? Math.max(1, minProperties ?? 1);
       // Spread into an object literal, so an allOf member can spread it too.
-      objectValue = `{...Object.fromEntries(Array.from({ length: faker.number.int({min: ${min}, max: ${max}}) }, (_, i) => [\`\${${DEFAULT_OBJECT_KEY_MOCK}}\${i}\`, ${resolvedValue.value}]))}`;
+      objectValue = `{...Object.fromEntries(${getGlobalTypeNames(context).array}.from({ length: faker.number.int({min: ${min}, max: ${max}}) }, (_, i) => [\`\${${DEFAULT_OBJECT_KEY_MOCK}}\${i}\`, ${resolvedValue.value}]))}`;
     }
     const { value: finalValue, nullWrapped } = wrapRootNullableObjectValue(
       objectValue,

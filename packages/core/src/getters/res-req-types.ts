@@ -1150,7 +1150,7 @@ function getSchemaFormDataAndUrlEncoded({
   // Only the body's own value and its items can be unnamed, see
   // `getUnnamedValueContext`.
   const context = getNamedValueContext(bodyContext);
-  const { blob, file } = getGlobalTypeNames(context);
+  const { array, blob, file } = getGlobalTypeNames(context);
   const valueContext = isInlineSchema(schemaObject) ? bodyContext : context;
   const { schema, imports } = resolveSchemaRef(schemaObject, context);
   const bodyName = camel(
@@ -1250,7 +1250,7 @@ function getSchemaFormDataAndUrlEncoded({
           );
           const value = (expr: string) =>
             formEntryValue(expr, 'key', variants, context);
-          form += `    if (Array.isArray(value)) {\n`;
+          form += `    if (${array}.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
           if (!isUrlEncoded) {
             form += `        if ((typeof ${file} !== 'undefined' && v instanceof ${file}) || v instanceof ${blob}) {\n`;
@@ -1276,7 +1276,7 @@ function getSchemaFormDataAndUrlEncoded({
         } else if (isUrlEncoded) {
           // url-encoded: URLSearchParams holds strings only, so File/Blob/
           // Buffer handling does not apply — coerce every value to string (#1624)
-          form += `    if (Array.isArray(value)) {\n`;
+          form += `    if (${array}.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
           form += `        ${variableName}.append(key, typeof v === 'object' ? JSON.stringify(v) : String(v));\n`;
           form += `      });\n`;
@@ -1290,7 +1290,7 @@ function getSchemaFormDataAndUrlEncoded({
           form += `      ${variableName}.append(key, value);\n`;
           form += `    } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) {\n`;
           form += `      ${variableName}.append(key, new ${blob}([Uint8Array.from(value)]));\n`;
-          form += `    } else if (Array.isArray(value)) {\n`;
+          form += `    } else if (${array}.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
           form += `        if ((typeof ${file} !== 'undefined' && v instanceof ${file}) || v instanceof ${blob}) {\n`;
           form += `          ${variableName}.append(key, v);\n`;
@@ -2110,7 +2110,7 @@ function resolveSchemaPropertiesToFormData({
   fromComponentSchema = false,
 }: ResolveSchemaPropertiesToFormDataOptions): string {
   let formDataValues = '';
-  const { blob } = getGlobalTypeNames(context);
+  const { array, blob } = getGlobalTypeNames(context);
   const nestedAncestors = new Set(ancestors).add(schema);
   // url-encoded bodies use URLSearchParams (string values only), so file/binary
   // fields are appended as plain strings rather than wrapped in a Blob (#1624).
@@ -2301,7 +2301,7 @@ function resolveSchemaPropertiesToFormData({
         !isUrlEncoded &&
         !unionMembers.some((member) => isArrayMember(member, context))
           ? `${appendValue}\n`
-          : `if (Array.isArray(${nonOptionalValueKey})) {
+          : `if (${array}.isArray(${nonOptionalValueKey})) {
   ${nonOptionalValueKey}.forEach((v${isExplode ? ', i' : ''}) => { ${useHelper ? 'if (v !== null && v !== undefined) ' : ''}${append(itemSuffix, toValue('v', itemSchemas))} });
 }${appendDeepObject} else {
   ${appendValue}

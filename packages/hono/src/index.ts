@@ -20,6 +20,7 @@ import {
   getGlobalTypeNames,
   getOperationTagKey,
   getOrvalGeneratedTypes,
+  qualifyTemplate,
   getParamsInPath,
   hasPackageVersionAtLeast,
   type HonoHandlerStrategy,
@@ -986,7 +987,7 @@ const generateContextFile = ({
   tsconfig,
   useReadonly,
   useReadonlyArrays,
-  blobTypeName,
+  context,
   validator,
 }: {
   path: string;
@@ -995,7 +996,7 @@ const generateContextFile = ({
   tsconfig?: Tsconfig;
   useReadonly?: boolean;
   useReadonlyArrays?: boolean;
-  blobTypeName?: string;
+  context: ContextSpec;
   validator?: boolean | 'hono' | NormalizedMutator;
 }) => {
   let content = `import type { Context, Env } from 'hono';\n\n`;
@@ -1031,11 +1032,17 @@ const generateContextFile = ({
         return imports;
       })
       .map((imp) => imp.name)
-      .filter((imp) => contexts.some((context) => context.includes(imp))),
+      .filter((imp) => contexts.some((type) => type.includes(imp))),
   );
 
-  if (contexts.some((context) => context.includes('NonReadonly<'))) {
-    content += getOrvalGeneratedTypes(useReadonlyArrays, blobTypeName);
+  if (contexts.some((type) => type.includes('NonReadonly<'))) {
+    content += qualifyTemplate(
+      getOrvalGeneratedTypes(
+        useReadonlyArrays,
+        getGlobalTypeNames(context).blob,
+      ),
+      context,
+    );
     content += '\n';
   }
 
@@ -1078,7 +1085,7 @@ const generateContextFiles = (
         tsconfig: output.tsconfig,
         useReadonly: output.override.useReadonly,
         useReadonlyArrays: output.override.useReadonlyArrays,
-        blobTypeName: getGlobalTypeNames(context).blob,
+        context,
         validator: output.override.hono.validator,
       });
       return { content: `${header}${code}`, path };
@@ -1093,7 +1100,7 @@ const generateContextFiles = (
     tsconfig: output.tsconfig,
     useReadonly: output.override.useReadonly,
     useReadonlyArrays: output.override.useReadonlyArrays,
-    blobTypeName: getGlobalTypeNames(context).blob,
+    context,
     validator: output.override.hono.validator,
   });
 
