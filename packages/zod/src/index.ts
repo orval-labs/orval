@@ -1359,7 +1359,7 @@ const omitsNestedDefault = (
     unionParents,
   )) {
     const fitting = members.filter(({ resolved }) =>
-      canBeUnionMember(value, resolved, name, context, true),
+      canBeUnionMember(value, resolved, name, context, PARSED_MEMBER),
     );
     // A member that fits the default as it is makes it a valid output value.
     if (
@@ -1392,20 +1392,58 @@ const isBinarySchema = (schema: OpenApiNonBooleanSchemaObject): boolean =>
   (isOctetStreamContentType(schema.contentMediaType) &&
     !schema.contentEncoding);
 
+// Whether each layer of a schema, itself and its `allOf` members, takes a value of
+// this type. A layer without a type takes any value, or an object if it has
+// properties.
+const acceptsType = (
+  value: unknown,
+  valueType: string,
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): boolean => {
+  const seen = new Set<unknown>();
+  const pending: unknown[] = [schema];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    const layer = resolveDefaultSchema(current, context);
+    if (!layer || !isObject(current)) continue;
+    const key = getSchemaNodeKey(current);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const types =
+      layer.type ?? (isObject(layer.properties) ? 'object' : undefined);
+    if (types !== undefined && ![types].flat().includes(valueType as never)) {
+      return false;
+    }
+    if (
+      (layer.enum && !layer.enum.includes(value)) ||
+      (layer.const !== undefined && layer.const !== value)
+    ) {
+      return false;
+    }
+    pending.push(...(layer.allOf ?? []));
+  }
+  return true;
+};
+
 // Whether a default can belong to a union member, going by its type and, for an
 // object, by the member's required keys and enum properties. With `fillsDefaults`
-// a required key can also come from the default of its property.
+// a required key can also come from the default of its property. With
+// `readsUntyped` the member does not need a type of its own.
 const canBeUnionMember = (
   value: unknown,
   member: OpenApiNonBooleanSchemaObject | undefined,
   name: string,
   context: ContextSpec,
-  fillsDefaults = false,
+  { fillsDefaults = false, readsUntyped = false } = {},
 ): boolean => {
   const valueType = Array.isArray(value) ? 'array' : typeof value;
-  if (!member || ![member.type].flat().some((type) => type === valueType)) {
-    return false;
-  }
+  if (!member) return false;
+  const hasType =
+    member.type === undefined && readsUntyped
+      ? acceptsType(value, valueType, member, context)
+      : [member.type].flat().some((type) => type === valueType);
+  if (!hasType) return false;
   if (!isObject(value)) return true;
   const { properties, required } = getObjectLevel(member, name, context);
   return (
@@ -1428,6 +1466,9 @@ const canBeUnionMember = (
     })
   );
 };
+
+// For a default that the member parses.
+const PARSED_MEMBER = { fillsDefaults: true, readsUntyped: true };
 
 const getSchemaNodeKey = (node: Record<string, unknown>): unknown =>
   getCircularRef(node)?.key ??
@@ -1695,7 +1736,8 @@ const isEndlessDefault = (
     )) {
       const stopsEarly = !canParseAllMembers(union, context, isZodV4);
       for (const { raw, resolved } of members) {
-        if (!canBeUnionMember(value, resolved, name, context, true)) continue;
+        if (!canBeUnionMember(value, resolved, name, context, PARSED_MEMBER))
+          continue;
         if (reachesStart(value, raw, parents)) return true;
         if (stopsEarly && surelyAccepts(value, resolved, context)) break;
       }
@@ -2038,7 +2080,7 @@ const fillNestedDefaults = (
   let memberValue: unknown = value;
   for (const { members, parents } of unions) {
     const fitting = members.filter(({ resolved }) =>
-      canBeUnionMember(value, resolved, name, context, true),
+      canBeUnionMember(value, resolved, name, context, PARSED_MEMBER),
     );
     if (
       fitting.length === 1 ||
@@ -2050,7 +2092,9 @@ const fillNestedDefaults = (
     } else if (
       fitting.length > 0 &&
       (!fitting.some(({ resolved }) =>
-        canBeUnionMember(value, resolved, name, context),
+        canBeUnionMember(value, resolved, name, context, {
+          readsUntyped: true,
+        }),
       ) ||
         (isFilledDefault(value) &&
           fitting.some(({ raw }) => decodesDefault(value, raw, name, context))))

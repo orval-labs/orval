@@ -941,6 +941,18 @@ describe.each([
         { child: {} },
       ],
       [
+        'a union of `allOf` members without a type',
+        {
+          Tree: object({
+            child: {
+              anyOf: [{ allOf: [ref('Tree')] }, { type: 'null' }],
+              default: {},
+            },
+          }),
+        },
+        { child: {} },
+      ],
+      [
         'an inline object',
         {
           Tree: object({
