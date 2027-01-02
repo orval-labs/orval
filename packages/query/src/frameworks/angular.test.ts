@@ -128,6 +128,36 @@ describe('angular-query hook options', () => {
       'petId: string | undefined | (() => string | undefined)',
     );
     expect(required).toContain('petId: string | (() => string)');
+
+    const namedWidened = adapter.getHookPropsDefinitions([
+      {
+        name: 'pathParams',
+        definition:
+          'pathParams: { [K in keyof ShowPetByIdPathParameters]: ShowPetByIdPathParameters[K] | undefined }',
+        implementation:
+          '{ petId }: { [K in keyof ShowPetByIdPathParameters]: ShowPetByIdPathParameters[K] | undefined }',
+        default: undefined,
+        required: true,
+        type: GetterPropType.NAMED_PATH_PARAMS,
+        destructured: '{ petId }',
+        schema: { name: 'ShowPetByIdPathParameters', model: '', imports: [] },
+      },
+    ]);
+    expect(namedWidened).toContain(
+      '(() => { [K in keyof ShowPetByIdPathParameters]: ShowPetByIdPathParameters[K] | undefined })',
+    );
+  });
+
+  it('declares skip-token inlining and path-param widening on the adapter', () => {
+    const reactAdapter = createFrameworkAdapter({
+      outputClient: OutputClient.REACT_QUERY,
+      queryVersion: 5,
+    });
+
+    expect(adapter.shouldInlineSkipTokenQueryFn()).toBe(true);
+    expect(adapter.shouldWidenSkipTokenPathParams()).toBe(true);
+    expect(reactAdapter.shouldInlineSkipTokenQueryFn()).toBe(false);
+    expect(reactAdapter.shouldWidenSkipTokenPathParams()).toBe(false);
   });
 
   it('skips prefetch on skipToken only when useSkipToken is enabled', () => {

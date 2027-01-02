@@ -647,16 +647,31 @@ const withUndefinedType = (signature: string) =>
     ? signature
     : allowUndefinedParam(signature);
 
-const widenPathParamsToUndefined = (props: GetterProps): GetterProps =>
-  props.map((prop) =>
-    prop.type === GetterPropType.PARAM
-      ? {
-          ...prop,
-          definition: withUndefinedType(prop.definition),
-          implementation: withUndefinedType(prop.implementation),
-        }
-      : prop,
+const widenNamedPathParamType = (signature: string) =>
+  signature.replace(
+    /^(.*?):\s*([\w$]+)(\s*=.*)?$/,
+    (_match, prefix: string, typeName: string, defaultSuffix = '') =>
+      `${prefix}: { [K in keyof ${typeName}]: ${typeName}[K] | undefined }${defaultSuffix}`,
   );
+
+const widenPathParamsToUndefined = (props: GetterProps): GetterProps =>
+  props.map((prop) => {
+    if (prop.type === GetterPropType.PARAM) {
+      return {
+        ...prop,
+        definition: withUndefinedType(prop.definition),
+        implementation: withUndefinedType(prop.implementation),
+      };
+    }
+    if (prop.type === GetterPropType.NAMED_PATH_PARAMS) {
+      return {
+        ...prop,
+        definition: widenNamedPathParamType(prop.definition),
+        implementation: widenNamedPathParamType(prop.implementation),
+      };
+    }
+    return prop;
+  });
 
 const joinArguments = (...args: (string | undefined)[]) =>
   args.filter(Boolean).join(', ');
@@ -1109,12 +1124,13 @@ const generateQueryImplementation = ({
     (prop: GetterProp) => prop.name === 'signal',
   );
 
+  const hasSkipTokenParams =
+    !!useSkipToken && params.length > 0 && !isSuspenseQuery(type);
   const inlineSkipTokenQueryFn =
-    !!useSkipToken &&
-    adapter.outputClient === OutputClient.ANGULAR_QUERY &&
-    params.length > 0 &&
-    !isSuspenseQuery(type);
-  const hookProps = inlineSkipTokenQueryFn
+    hasSkipTokenParams && adapter.shouldInlineSkipTokenQueryFn();
+  const widenSkipTokenPathParams =
+    hasSkipTokenParams && adapter.shouldWidenSkipTokenPathParams();
+  const hookProps = widenSkipTokenPathParams
     ? widenPathParamsToUndefined(props)
     : props;
 
@@ -1160,7 +1176,7 @@ const generateQueryImplementation = ({
   // The invalidate helper's trailing `options?` is optional, so widening its
   // props would add a required argument for no reason.
   const queryPropsBeforeRequiredOptions =
-    requiresUserQueryOptions || inlineSkipTokenQueryFn
+    requiresUserQueryOptions || widenSkipTokenPathParams
       ? wrapPropsBodyWithMutatorBodyType({
           propsString: toObjectString(signatureProps, 'implementation'),
           body,
@@ -1365,6 +1381,24 @@ const generateQueryImplementation = ({
   const streamedQueryContext =
     operationName === '$context' ? '$queryContext' : '$context';
 
+  const queryFnType = `QueryFunction<Awaited<ReturnType<${
+    mutator?.isHook
+      ? `ReturnType<typeof use${pascal(operationName)}Hook>`
+      : `typeof ${operationName}`
+  }>>${
+    hasQueryV5 && hasInfiniteQueryParam
+      ? `, QueryKey, ${infiniteQueryParamType}`
+      : // Without an explicit page param the queryFn's TPageParam defaults to
+        // `never` while the options interface defaults it to `unknown`. An
+        // adapter that casts the options literal launders that mismatch; one
+        // that does not needs the two spelled out so they agree.
+        hasQueryV5 &&
+          isInfiniteQuery(type) &&
+          adapter.shouldCastQueryOptions?.() === false
+        ? `, QueryKey, unknown`
+        : ''
+  }>`;
+
   const queryFnExpression = isStreamedQuery
     ? // In 5.86.0, a stream without entries resolves to `undefined`, which
       // TanStack Query rejects.
@@ -1377,7 +1411,9 @@ const generateQueryImplementation = ({
     useSkipToken,
     params,
     type,
-    queryFnExpression: inlineSkipTokenQueryFn ? queryFnExpression : 'queryFn',
+    queryFnExpression: inlineSkipTokenQueryFn
+      ? `(${queryFnExpression}) satisfies ${queryFnType}`
+      : 'queryFn',
   });
 
   // Validate suspense options with TanStack's `queryOptions()` builder while
@@ -1441,23 +1477,7 @@ ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''
   ${
     inlineSkipTokenQueryFn
       ? ''
-      : `const queryFn: QueryFunction<Awaited<ReturnType<${
-          mutator?.isHook
-            ? `ReturnType<typeof use${pascal(operationName)}Hook>`
-            : `typeof ${operationName}`
-        }>>${
-          hasQueryV5 && hasInfiniteQueryParam
-            ? `, QueryKey, ${infiniteQueryParamType}`
-            : // Without an explicit page param the queryFn's TPageParam defaults to
-              // `never` while the options interface defaults it to `unknown`. An
-              // adapter that casts the options literal launders that mismatch; one
-              // that does not needs the two spelled out so they agree.
-              hasQueryV5 &&
-                isInfiniteQuery(type) &&
-                adapter.shouldCastQueryOptions?.() === false
-              ? `, QueryKey, unknown`
-              : ''
-        }> = ${queryFnExpression};`
+      : `const queryFn: ${queryFnType} = ${queryFnExpression};`
   }
 
       ${adapter.getQueryOptionsUnrefStatements(props)}
@@ -2089,7 +2109,7 @@ export const generateQueryHook = async (
     // The key function takes the headers last, even when the operation requires
     // them, so an allowlist keeps the position of the other arguments.
     const widenQueryKeyPathParams =
-      useSkipToken && adapter.outputClient === OutputClient.ANGULAR_QUERY;
+      !!useSkipToken && adapter.shouldWidenSkipTokenPathParams();
     const queryKeyFnProps = (
       widenQueryKeyPathParams
         ? widenPathParamsToUndefined(queryKeyProps)

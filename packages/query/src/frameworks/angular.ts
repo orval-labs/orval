@@ -81,9 +81,12 @@ export const createAngularAdapter = ({
               optional: string,
               type: string,
             ): string => {
-              const baseType = type.replace(' | undefined', '');
+              const hasTrailingUndefined = type.endsWith(' | undefined');
+              const baseType = hasTrailingUndefined
+                ? type.slice(0, -' | undefined'.length)
+                : type;
               const getterReturn =
-                optional || type.includes(' | undefined')
+                optional || hasTrailingUndefined
                   ? `${baseType} | undefined`
                   : baseType;
               return `${name}${optional}: ${type} | (() => ${getterReturn})`;
@@ -192,6 +195,14 @@ export const createAngularAdapter = ({
     shouldAnnotateQueryKey(): boolean {
       // Angular skips DataTag annotation
       return false;
+    },
+
+    shouldInlineSkipTokenQueryFn(): boolean {
+      return true;
+    },
+
+    shouldWidenSkipTokenPathParams(): boolean {
+      return true;
     },
 
     generateQueryInit({ mutator }: QueryInitContext): string {

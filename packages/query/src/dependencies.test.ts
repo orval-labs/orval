@@ -402,6 +402,56 @@ describe('isAngularQueryWithSkipToken', () => {
       { dependencies: { '@tanstack/angular-query': '^5.108.0' } },
       true,
     ],
+    [
+      'experimental npm alias 5.27.0',
+      {
+        dependencies: {
+          '@tanstack/angular-query-experimental':
+            'npm:@tanstack/angular-query-experimental@5.27.0',
+        },
+      },
+      false,
+    ],
+    [
+      'experimental npm alias 5.27.0-beta.1',
+      {
+        dependencies: {
+          '@tanstack/angular-query-experimental':
+            'npm:@tanstack/angular-query-experimental@5.27.0-beta.1',
+        },
+      },
+      false,
+    ],
+    [
+      'experimental npm alias 5.28.0',
+      {
+        dependencies: {
+          '@tanstack/angular-query-experimental':
+            'npm:@tanstack/angular-query-experimental@5.28.0',
+        },
+      },
+      true,
+    ],
+    [
+      'experimental npm alias 5.28.0-rc.1',
+      {
+        dependencies: {
+          '@tanstack/angular-query-experimental':
+            'npm:@tanstack/angular-query-experimental@5.28.0-rc.1',
+        },
+      },
+      true,
+    ],
+    [
+      'catalog reference',
+      { dependencies: { '@tanstack/angular-query-experimental': 'catalog:' } },
+      true,
+    ],
+    [
+      'latest tag',
+      { dependencies: { '@tanstack/angular-query-experimental': 'latest' } },
+      true,
+    ],
     ['missing package', {}, false],
     ['undefined package.json', undefined, false],
   ] satisfies [string, PackageJson | undefined, boolean][])(

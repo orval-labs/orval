@@ -86,6 +86,8 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
     // --- Boolean defaults ---
     shouldDestructureNamedPathParams: () => true,
     shouldAnnotateQueryKey: () => true,
+    shouldInlineSkipTokenQueryFn: () => false,
+    shouldWidenSkipTokenPathParams: () => false,
     shouldGenerateOverrideTypes: () => false,
     shouldCastQueryResult: () => true,
     shouldCastQueryOptions: () => true,

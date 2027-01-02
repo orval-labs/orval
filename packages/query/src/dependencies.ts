@@ -762,8 +762,9 @@ const isQueryVersionAtLeast = (
   queryClient: QueryClient,
   minimum: string,
 ) => {
-  const version = getPackageByQueryClient(packageJson, queryClient)?.split(
-    '-',
-  )[0];
+  const raw = getPackageByQueryClient(packageJson, queryClient);
+  if (!raw) return false;
+  const unwrapped = raw.match(/^npm:(?:@[^/]+\/)?[^@]+@(.+)$/)?.[1] ?? raw;
+  const version = unwrapped.split('-')[0];
   return !!version && compareVersions(version, minimum);
 };
