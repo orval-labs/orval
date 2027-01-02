@@ -1464,7 +1464,7 @@ const acceptsType = (
 // object, by the member's required keys and enum properties. With `fillsDefaults`
 // a required key can also come from the default of its property. With
 // `readsUntyped` the member does not need a type of its own, and the types of its
-// properties count too.
+// properties and items count too.
 const canBeUnionMember = (
   value: unknown,
   member: OpenApiNonBooleanSchemaObject | undefined,
@@ -1479,6 +1479,13 @@ const canBeUnionMember = (
       ? acceptsType(value, member, context)
       : [member.type].flat().some((type) => type === valueType);
   if (!hasType) return false;
+  if (readsUntyped && Array.isArray(value)) {
+    const layer = findArrayLayer(member, context);
+    const prefixItems = (layer?.prefixItems ?? []) as unknown[];
+    return value.every((item, index) =>
+      acceptsType(item, prefixItems[index] ?? layer?.items, context),
+    );
+  }
   if (!isObject(value)) return true;
   const { properties, required } = getObjectLevel(member, name, context);
   return (
@@ -1557,23 +1564,27 @@ const collectReachableObjectKeys = (
   return { declaredKeys, hasAdditionalProperties };
 };
 
+// Reads each nested union once. With its own set of `leaves`, a member that is not
+// a union is kept for each nested union that has schemas beside it.
 const collectUnionMembers = (
   members: readonly unknown[],
   context: ContextSpec,
   seen = new Set<unknown>(),
+  leaves = seen,
 ): { raw: unknown; resolved: OpenApiNonBooleanSchemaObject | undefined }[] => {
   const result: {
     raw: unknown;
     resolved: OpenApiNonBooleanSchemaObject | undefined;
   }[] = [];
   for (const raw of members) {
-    if (isObject(raw)) {
-      const key = getSchemaNodeKey(raw);
-      if (seen.has(key)) continue;
-      seen.add(key);
-    }
     const resolved = resolveDefaultSchema(raw, context);
     const nested = resolved?.oneOf ?? resolved?.anyOf;
+    if (isObject(raw)) {
+      const key = getSchemaNodeKey(raw);
+      const read = nested ? seen : leaves;
+      if (read.has(key)) continue;
+      read.add(key);
+    }
     if (resolved && Array.isArray(nested)) {
       // The properties beside the nested union apply to each of its members.
       const { type, properties, required, allOf, additionalProperties } =
@@ -1582,7 +1593,14 @@ const collectUnionMembers = (
         isObject(properties) || allOf || isObject(additionalProperties)
           ? { type, properties, required, allOf, additionalProperties }
           : undefined;
-      for (const member of collectUnionMembers(nested, context, seen)) {
+      const nestedLeaves =
+        siblings && leaves !== seen ? new Set<unknown>() : leaves;
+      for (const member of collectUnionMembers(
+        nested,
+        context,
+        seen,
+        nestedLeaves,
+      )) {
         if (!siblings || !isObject(member.raw)) {
           result.push(member);
           continue;
@@ -1713,7 +1731,12 @@ const collectUnions = (node: unknown, context: ContextSpec) => {
     if (members) {
       unions.push({
         schema,
-        members: collectUnionMembers(members, context, new Set([key])),
+        members: collectUnionMembers(
+          members,
+          context,
+          new Set([key]),
+          new Set(),
+        ),
         key: members,
       });
     }

@@ -71,6 +71,35 @@ const target = {
                     ],
                     default: { n: 1 },
                   },
+                  list: {
+                    anyOf: [
+                      { type: 'array', items: members[0] },
+                      { type: 'array', items: { type: 'number' } },
+                    ],
+                    default: [{}],
+                  },
+                  numbers: {
+                    anyOf: [
+                      { type: 'array', items: members[0] },
+                      { type: 'array', items: { type: 'number' } },
+                    ],
+                    default: [1],
+                  },
+                  shared: {
+                    anyOf: [
+                      {
+                        type: 'object',
+                        anyOf: [{ $ref: '#/components/schemas/Common' }],
+                        properties: { mode: { type: 'string', default: 'a' } },
+                      },
+                      {
+                        type: 'object',
+                        anyOf: [{ $ref: '#/components/schemas/Common' }],
+                        properties: { payload: { type: 'string' } },
+                      },
+                    ],
+                    default: { payload: 'keep' },
+                  },
                   mixedEnum: {
                     anyOf: [
                       {
@@ -118,7 +147,12 @@ const target = {
       },
     },
   },
-  components: { schemas: { Config: { anyOf: members } } },
+  components: {
+    schemas: {
+      Config: { anyOf: members },
+      Common: { type: 'object', properties: { n: { type: 'number' } } },
+    },
+  },
 } as unknown as OpenApiDocument;
 
 describe('defaults of unions that omit a nested default', () => {
@@ -189,6 +223,9 @@ describe('defaults of unions that omit a nested default', () => {
         composed: filled,
         never: filled,
         mismatch: { mode: 'a', n: 1 },
+        list: [filled],
+        numbers: [1],
+        shared: { payload: 'keep' },
         mixedEnum: { mode: 'a', n: {} },
         objectEnum: { n: { x: 1 } },
         open: { payload: 'keep' },
