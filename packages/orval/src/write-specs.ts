@@ -36,6 +36,7 @@ import {
   splitSchemasByType,
   SupportedFormatter,
   stripFileExtension,
+  trackInputFile,
   hasSchemaDefinition,
   upath,
   warnAmbiguousBarrelExports,
@@ -564,10 +565,10 @@ async function reexportFakerSchemaFactories(
         ? specifier.slice(0, -importExtension.length)
         : specifier,
     );
-    const content =
-      (await readGeneratedFile(`${modulePath}${fileExtension}`).catch(
-        () => '',
-      )) ?? '';
+    const moduleFile = `${modulePath}${fileExtension}`;
+    // Another project may have written it.
+    trackInputFile(moduleFile);
+    const content = (await readGeneratedFile(moduleFile).catch(() => '')) ?? '';
     for (const match of content.matchAll(EXPORTED_NAME_RE)) {
       taken.add(match[1]);
     }

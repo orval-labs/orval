@@ -517,6 +517,55 @@ components: { schemas: { Pet: { type: object, properties: { name: { type: string
     expect(await run()).toBe(false);
   });
 
+  it('checks for name clashes again after a missing module of the barrel appears', async () => {
+    write('gen/model/index.ts', "export * from './other';\n");
+    await run();
+    await run();
+    expect(await run()).toBe(true);
+
+    write('gen/model/other.ts', 'export type ListPets200 = string;\n');
+    expect(await run()).toBe(false);
+  });
+
+  it('leaves out a schema factory that another project starts to export', async () => {
+    write(
+      'spec.yaml',
+      `openapi: 3.1.0
+info: { title: Pets, version: 1.0.0 }
+paths: {}
+components:
+  schemas:
+    Pet: { type: object, properties: { name: { type: string } } }
+`,
+    );
+    write('mocks/other.faker.ts', 'export const getOtherMock = () => 1;\n');
+    write('mocks/index.faker.ts', "export * from './other.faker';\n");
+    const project: Project = {
+      output: {
+        mock: {
+          indexMockFiles: true,
+          generators: [
+            {
+              type: 'faker',
+              schemas: true,
+              path: './mocks',
+              schemasPath: './mocks/schemas',
+            },
+          ],
+        },
+      },
+    };
+    const readBarrel = () =>
+      fs.readFileSync(file('mocks/index.faker.ts'), 'utf8');
+    await run(project);
+    expect(readBarrel()).toContain('getPetMock');
+    expect(await run(project)).toBe(true);
+
+    write('mocks/other.faker.ts', 'export const getPetMock = () => 1;\n');
+    expect(await run(project)).toBe(false);
+    expect(readBarrel()).not.toContain('getPetMock');
+  });
+
   it('generates again after a formatter upgrade', async () => {
     const manifest = file('node_modules/prettier/package.json');
     const install = (version: string) => {

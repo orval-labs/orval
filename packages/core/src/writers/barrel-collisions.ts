@@ -18,9 +18,11 @@ const resolveModuleFile = (indexPath: string, specifier: string) => {
     resolved.replace(/\.[cm]?js$/, '.ts'),
     resolved,
   ];
-  return candidates.find(
-    (candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile(),
-  );
+  return candidates.find((candidate) => {
+    // Another project may write it, also when it does not exist yet.
+    trackInputFile(candidate);
+    return fs.existsSync(candidate) && fs.statSync(candidate).isFile();
+  });
 };
 
 /**
@@ -44,8 +46,6 @@ export const getAmbiguousBarrelExports = async (
     if (!file || scannedFiles.has(file)) continue;
     scannedFiles.add(file);
 
-    // Another project may have written it.
-    trackInputFile(file);
     const source = await fs.promises.readFile(file, 'utf8');
     // A value and its companion type (`const Cat` + `type Cat`) share a name
     // within one module, which is not ambiguous.
