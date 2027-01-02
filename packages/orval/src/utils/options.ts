@@ -948,7 +948,9 @@ function validateReturnErrors({
 
 /** `clientFetch` is the default `fetch` of the shared runtime. */
 function validateClientFetch({
+  client,
   contentMapper,
+  httpClient,
   override,
 }: NormalizedOutputOptions): void {
   if (!override.fetch.clientFetch) return;
@@ -957,6 +959,19 @@ function validateClientFetch({
       styleText(
         'red',
         "`override.fetch.clientFetch` requires `override.fetch.runtimeImplementationStyle: 'shared'`.",
+      ),
+    );
+  }
+  // A custom client can delegate to the fetch client.
+  if (
+    isString(client) &&
+    client !== OutputClient.FETCH &&
+    !(FETCH_HTTP_CLIENTS.has(client) && httpClient === OutputHttpClient.FETCH)
+  ) {
+    throw new Error(
+      styleText(
+        'red',
+        `\`override.fetch.clientFetch\` is not supported by \`client: '${client}'\` with \`httpClient: '${httpClient}'\`, which does not use the shared runtime. Use \`client: 'fetch'\`, or \`httpClient: 'fetch'\` with one of: ${[...FETCH_HTTP_CLIENTS].join(', ')}.`,
       ),
     );
   }

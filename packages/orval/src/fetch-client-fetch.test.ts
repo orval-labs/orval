@@ -259,6 +259,27 @@ export const events = () => watchPets({ retryDelay: 1 });
     );
   });
 
+  it.each([
+    ['react-query', 'axios'],
+    ['swr', 'axios'],
+    ['axios', 'fetch'],
+    ['angular-query', 'fetch'],
+    ['mcp', 'fetch'],
+  ] as const)(
+    'rejects %s with the %s transport, which does not use the shared runtime',
+    async (client, httpClient) => {
+      await expect(generate({}, {}, { client, httpClient })).rejects.toThrow(
+        `\`override.fetch.clientFetch\` is not supported by \`client: '${client}'\` with \`httpClient: '${httpClient}'\``,
+      );
+    },
+  );
+
+  it('accepts a custom client, which can delegate to the fetch client', async () => {
+    await expect(
+      generate({}, {}, { client: (clients) => clients.fetch }),
+    ).resolves.toBeUndefined();
+  });
+
   describe('with a tag named like a generated file', () => {
     const tagged = (tag: string) => {
       const input = structuredClone(spec);
