@@ -1460,15 +1460,15 @@ export const executeResult = async <
 >(
   getArgs: () => ExecuteArgs<ResultCallOptions>,
   throwOnError?: ThrowOnError,
+  config?: ClientConfig,
 ): Promise<ResultOf<Data, R, ThrowOnError>> => {
   try {
     const args = getArgs();
     const { throwOnError: _throwOnError, ...options } = args.options ?? {};
-    const data = await execute<Data>({
-      ...args,
-      options,
-      emptyBodyAsUndefined: true,
-    });
+    const data = await execute<Data>(
+      { ...args, options, emptyBodyAsUndefined: true },
+      config,
+    );
     return (throwOnError ? data : { data, error: undefined }) as ResultOf<
       Data,
       R,

@@ -79,6 +79,7 @@ import {
   OutputHttpClient,
   OutputMockType,
   OutputMode,
+  pathWithoutExtension,
   type OverrideOutput,
   pascal,
   PropertySortOrder,
@@ -946,6 +947,72 @@ function validateReturnErrors({
   }
 }
 
+/** `clientFetch` is the default `fetch` of the shared runtime. */
+function validateClientFetch({
+  client,
+  contentMapper,
+  httpClient,
+  override,
+}: NormalizedOutputOptions): void {
+  if (!override.fetch.clientFetch) return;
+  if (override.fetch.runtimeImplementationStyle !== 'shared') {
+    throw new Error(
+      styleText(
+        'red',
+        "`override.fetch.clientFetch` requires `override.fetch.runtimeImplementationStyle: 'shared'`.",
+      ),
+    );
+  }
+  // A custom client can delegate to the fetch client, which then uses the
+  // shared runtime only with `httpClient: 'fetch'`.
+  const canUseSharedRuntime =
+    client === OutputClient.FETCH ||
+    (httpClient === OutputHttpClient.FETCH &&
+      (!isString(client) || FETCH_HTTP_CLIENTS.has(client)));
+  if (!canUseSharedRuntime) {
+    const clientLabel = isString(client)
+      ? `\`client: '${client}'\``
+      : 'a custom `client`';
+    throw new Error(
+      styleText(
+        'red',
+        `\`override.fetch.clientFetch\` is not supported by ${clientLabel} with \`httpClient: '${httpClient}'\`, which does not use the shared runtime. Use \`client: 'fetch'\`, or \`httpClient: 'fetch'\` with a custom client or one of: ${[...FETCH_HTTP_CLIENTS].join(', ')}.`,
+      ),
+    );
+  }
+  const conflict = [
+    override.mutator && '`override.mutator`',
+    override.fetch.httpClientInjection === 'factory' &&
+      "`override.fetch.httpClientInjection: 'factory'`",
+    contentMapper?.client && '`output.contentMapper.client`',
+  ].find(Boolean);
+  if (conflict) {
+    throw new Error(
+      styleText(
+        'red',
+        `\`override.fetch.clientFetch\` cannot be combined with ${conflict}, which would bypass it.`,
+      ),
+    );
+  }
+  const { clientFetch } = override.fetch;
+  const source = clientFetch.resolvedPath ?? clientFetch.path;
+  const overwriting = (
+    ['runtimeOutputPath', 'clientConfigOutputPath'] as const
+  ).find((option) => {
+    const file = override.fetch[option];
+    // The path of `clientFetch` can leave out the extension.
+    return source === file || source === pathWithoutExtension(file);
+  });
+  if (overwriting) {
+    throw new Error(
+      styleText(
+        'red',
+        `\`override.fetch.${overwriting}\` is the file of \`override.fetch.clientFetch\`, which would be overwritten. Use another path for one of them.`,
+      ),
+    );
+  }
+}
+
 function validateRuntimeValidation(output: NormalizedOutputOptions): void {
   const { client, httpClient, override } = output;
   // A custom client or the mcp generator may read any of them.
@@ -1426,9 +1493,8 @@ export async function normalizeOptions(
     : normalizePath(outputOptions.target, outputWorkspace);
   // Same resolution as `clean`: an existing directory target means inside it,
   // otherwise the target's parent directory.
-  const outputTargetDirname = getFileInfo(outputTarget, {
-    extension: outputFileExtension,
-  }).dirname;
+  const { dirname: outputTargetDirname, filename: outputTargetFilename } =
+    getFileInfo(outputTarget, { extension: outputFileExtension });
 
   // Reusable Zod schemas land in `*.zod.ts` files by default so they sit
   // alongside any existing TypeScript types without a name collision. We
@@ -1860,6 +1926,11 @@ export async function normalizeOptions(
                 ),
               }
             : {}),
+          clientFetch: normalizeMutator(
+            outputWorkspace,
+            outputOptions.override?.fetch?.clientFetch,
+            resolveTsconfigPath,
+          ),
           runtimeImplementationStyle:
             outputOptions.override?.fetch?.runtimeImplementationStyle ??
             'inline',
@@ -1875,7 +1946,9 @@ export async function normalizeOptions(
             outputOptions.override?.fetch?.clientConfigOutputPath ??
               nodePath.join(
                 outputTargetDirname,
-                `client-config${outputFileExtension}`,
+                // Named after the target, so that outputs in the same folder
+                // don't replace each other's `clientFetch`.
+                `${outputOptions.override?.fetch?.clientFetch ? `${outputTargetFilename}.` : ''}client-config${outputFileExtension}`,
               ),
             outputWorkspace,
           ),
@@ -1984,6 +2057,7 @@ export async function normalizeOptions(
   await validateSchemaRoutes(normalizedOptions.output);
   validateKyHttpClient(normalizedOptions.output);
   validateReturnErrors(normalizedOptions.output);
+  validateClientFetch(normalizedOptions.output);
   validateRuntimeValidation(normalizedOptions.output);
 
   if (

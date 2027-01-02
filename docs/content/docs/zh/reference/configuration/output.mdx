@@ -3163,6 +3163,39 @@ getGetPetQueryKey({ petId: '1' });
 
 [`mutationInvalidates`](#mutationinvalidates) 无需修改，但带有 `file` 的目标除外：请将其 `params` 写成以该 query 的键为键名的对象，例如 `{ petId: 'petId' }`。
 
+### clientFetch
+
+**类型：** `String | Object`
+**默认值：** 全局 `fetch`
+
+shared runtime 发送所有请求（包括事件流）时使用的 `fetch` 实现。响应的解码和校验仍由 runtime 完成。需要 `runtimeImplementationStyle: 'shared'`，并使用 `client: 'fetch'`，或将查询客户端、`swr`、`pinia-colada`、自定义客户端函数与 `httpClient: 'fetch'` 搭配使用。不支持 `angular-query`。
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'fetch',
+      override: {
+        fetch: {
+          runtimeImplementationStyle: 'shared',
+          clientFetch: { path: './api-fetch.ts', name: 'apiFetch' },
+        },
+      },
+    },
+  },
+});
+```
+
+```ts title="api-fetch.ts"
+export const apiFetch: typeof fetch = (input, init) => {
+  const headers = new Headers(init?.headers);
+  headers.set('Authorization', `Bearer ${getToken()}`);
+  return fetch(input, { ...init, headers });
+};
+```
+
+调用时在 options 中传入的 `fetch` 优先。不能与全局 `override.mutator`、`httpClientInjection: 'factory'` 或 `contentMapper.client` 同时使用。
+
 ### returnErrors
 
 **类型：** `Boolean`

@@ -4455,10 +4455,43 @@ export default defineConfig({
 
 <Callout type="info">
 The shared runtime is an output-level setting. `runtimeImplementationStyle`,
-`runtimeOutputPath` and `clientConfigOutputPath` are read from
+`runtimeOutputPath`, `clientConfigOutputPath` and `clientFetch` are read from
 `output.override.fetch` only; setting them under `override.operations` or
 `override.tags` has no effect.
 </Callout>
+
+### clientFetch
+
+**Type:** `String | Object`
+**Default:** the global `fetch`
+
+The `fetch` implementation the shared runtime sends every request with, event streams included. The runtime still decodes and validates the responses. Requires [`runtimeImplementationStyle: 'shared'`](#runtimeimplementationstyle), and either `client: 'fetch'` or a query client, `swr`, `pinia-colada` or a custom client function with `httpClient: 'fetch'`. `angular-query` is not supported.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'fetch',
+      override: {
+        fetch: {
+          runtimeImplementationStyle: 'shared',
+          clientFetch: { path: './api-fetch.ts', name: 'apiFetch' },
+        },
+      },
+    },
+  },
+});
+```
+
+```ts title="api-fetch.ts"
+export const apiFetch: typeof fetch = (input, init) => {
+  const headers = new Headers(init?.headers);
+  headers.set('Authorization', `Bearer ${getToken()}`);
+  return fetch(input, { ...init, headers });
+};
+```
+
+A `fetch` passed in the call options takes precedence. It can't be combined with a global `override.mutator`, [`httpClientInjection: 'factory'`](#httpclientinjection) or [`contentMapper.client`](#contentmapper).
 
 ### runtimeOutputPath
 
@@ -4471,11 +4504,12 @@ to share one runtime between them.
 ### clientConfigOutputPath
 
 **Type:** `String`
-**Default:** `client-config.ts` next to `output.target`
+**Default:** `client-config.ts` next to `output.target`, or `<target>.client-config.ts` with [`clientFetch`](#clientfetch)
 
 Where the per-output client config is generated. It wires the global
-`override.mutator` to the shared runtime and is only emitted when a mutator is
-configured.
+`override.mutator` or [`clientFetch`](#clientfetch) to the shared runtime and is
+only emitted when one of them is configured. Outputs with different settings need
+a different file each.
 
 ---
 

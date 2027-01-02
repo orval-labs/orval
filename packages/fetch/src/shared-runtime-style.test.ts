@@ -413,7 +413,7 @@ import { customFetch } from '../../custom-fetch';
 
 const config = { mutator: customFetch };
 
-export const execute = <R>(args: ExecuteArgs) =>
+export const execute = <R,>(args: ExecuteArgs) =>
   runtime.execute<R>(args, config);
 `);
   });
