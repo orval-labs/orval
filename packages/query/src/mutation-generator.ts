@@ -606,6 +606,8 @@ export interface MutationHookContext {
   doc: string;
   adapter: FrameworkAdapter;
   resolvedMutationOptionsMutator?: GeneratorMutator;
+  /** See `getRequestError`. */
+  requestErrorType?: string;
 }
 
 export const generateMutationHook = async ({
@@ -615,6 +617,7 @@ export const generateMutationHook = async ({
   httpClient,
   doc,
   adapter,
+  requestErrorType,
   resolvedMutationOptionsMutator,
 }: MutationHookContext): Promise<{
   implementation: string;
@@ -694,6 +697,7 @@ export const generateMutationHook = async ({
     mutator,
     override.fetch.forceSuccessResponse,
     override.fetch.includeHttpErrorResponse,
+    requestErrorType,
   );
 
   const operationReferenceName = getMutationOperationReferenceName(

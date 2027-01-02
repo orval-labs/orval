@@ -970,6 +970,7 @@ const generateQueryImplementation = ({
   fetcherInOptions,
   forceSuccessResponse,
   includeHttpErrorResponse,
+  requestErrorType,
   route,
   doc,
   cacheHelperDoc,
@@ -1025,6 +1026,7 @@ const generateQueryImplementation = ({
   fetcherInOptions?: boolean;
   forceSuccessResponse?: boolean;
   includeHttpErrorResponse?: boolean;
+  requestErrorType?: string;
   route: string;
   doc?: string;
   cacheHelperDoc: string;
@@ -1194,6 +1196,7 @@ const generateQueryImplementation = ({
     mutator,
     forceSuccessResponse,
     includeHttpErrorResponse,
+    requestErrorType,
   );
 
   const definedInitialDataQueryArguments = adapter.generateQueryArguments({
@@ -1920,6 +1923,9 @@ export const generateQueryHook = async (
 
   let implementation = '';
   let mutators: GeneratorMutator[] | undefined;
+  const requestError = mutator
+    ? undefined
+    : adapter.getRequestError?.(verbOptions, context, !!accept);
 
   const {
     effectiveUseQuery,
@@ -2127,6 +2133,7 @@ export const generateQueryHook = async (
         mutator,
         isStreamedQuery || override.fetch.forceSuccessResponse,
         override.fetch.includeHttpErrorResponse,
+        requestError?.type,
       );
       for (const queryOption of uniqueQueryOptionsByKeys) {
         const queryKeyFnSignature = buildKeyShapedProps({
@@ -2295,6 +2302,7 @@ ${queryKeyFns}`;
         forceSuccessResponse:
           isStreamedQuery || override.fetch.forceSuccessResponse,
         includeHttpErrorResponse: override.fetch.includeHttpErrorResponse,
+        requestErrorType: requestError?.type,
         queryOptionsMutator,
         queryKeyMutator,
         route,
@@ -2351,6 +2359,7 @@ ${queryKeyFns}`;
       httpClient,
       doc: baseHookDoc,
       adapter,
+      requestErrorType: requestError?.type,
       resolvedMutationOptionsMutator: resolvedQueryMutators?.mutationOptions,
     });
 
@@ -2361,9 +2370,14 @@ ${queryKeyFns}`;
     imports = mutationResult.imports;
   }
 
+  // Every hook of the operation names the error type.
+  const usedError = isQuery || isMutation ? requestError : undefined;
+  if (usedError) imports.push(usedError.import);
+
   return {
     implementation,
     mutators,
     imports,
+    ...(usedError && { fileDeclarations: [usedError.declaration] }),
   };
 };

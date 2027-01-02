@@ -368,6 +368,7 @@ export const generateClientHeader: GeneratorClientHeader = async ({
   tag,
   isDefaultTagBucket,
   clientImplementation,
+  fileDeclarations,
 }) => {
   const { header } = await getGeneratorClient(outputClient, output);
 
@@ -385,6 +386,7 @@ export const generateClientHeader: GeneratorClientHeader = async ({
         tag,
         isDefaultTagBucket,
         clientImplementation,
+        fileDeclarations,
       })
     : '';
 
@@ -595,6 +597,7 @@ export const generateOperations = (
         tags: verbOption.tags,
         mutator: client.mutatorOverrides?.mutator ?? verbOption.mutator,
         clientMutators: client.mutators,
+        fileDeclarations: client.fileDeclarations,
         formData: client.mutatorOverrides?.formData ?? verbOption.formData,
         formUrlEncoded:
           client.mutatorOverrides?.formUrlEncoded ?? verbOption.formUrlEncoded,

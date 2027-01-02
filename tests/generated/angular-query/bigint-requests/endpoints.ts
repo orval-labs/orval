@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -33,6 +34,10 @@ import type {
   SearchItemsHeaders,
   SearchTypedItemsHeaders,
 } from './model';
+
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
 
 type AngularHttpParamValue =
   | string
@@ -243,7 +248,7 @@ export const getListItemsQueryKey = (params?: ListItemsParams) => {
 
 export const getListItemsQueryOptions = <
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: ListItemsParams,
@@ -272,11 +277,11 @@ export const getListItemsQueryOptions = <
 export type ListItemsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItems>>
 >;
-export type ListItemsQueryError = unknown;
+export type ListItemsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListItems<
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?: ListItemsParams | (() => ListItemsParams | undefined),
   options?:
@@ -342,7 +347,7 @@ export const createItem = (
 export const getCreateItemMutationKey = () => ['createItem'] as const;
 
 export const getCreateItemMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -386,10 +391,13 @@ export type CreateItemMutationResult = NonNullable<
   Awaited<ReturnType<typeof createItem>>
 >;
 export type CreateItemMutationBody = Item;
-export type CreateItemMutationError = unknown;
+export type CreateItemMutationError = $HttpErrorResponseWithBody<unknown>;
 export type CreateItemMutationVariables = { data: Item };
 
-export const injectCreateItem = <TError = unknown, TContext = unknown>(
+export const injectCreateItem = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -451,7 +459,7 @@ export const queryItems = (
 export const getQueryItemsMutationKey = () => ['queryItems'] as const;
 
 export const getQueryItemsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -495,10 +503,13 @@ export type QueryItemsMutationResult = NonNullable<
   Awaited<ReturnType<typeof queryItems>>
 >;
 export type QueryItemsMutationBody = Item;
-export type QueryItemsMutationError = unknown;
+export type QueryItemsMutationError = $HttpErrorResponseWithBody<unknown>;
 export type QueryItemsMutationVariables = { data: Item };
 
-export const injectQueryItems = <TError = unknown, TContext = unknown>(
+export const injectQueryItems = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -560,7 +571,7 @@ export const deleteItems = (
 export const getDeleteItemsMutationKey = () => ['deleteItems'] as const;
 
 export const getDeleteItemsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -604,10 +615,13 @@ export type DeleteItemsMutationResult = NonNullable<
   Awaited<ReturnType<typeof deleteItems>>
 >;
 export type DeleteItemsMutationBody = Item;
-export type DeleteItemsMutationError = unknown;
+export type DeleteItemsMutationError = $HttpErrorResponseWithBody<unknown>;
 export type DeleteItemsMutationVariables = { data: Item };
 
-export const injectDeleteItems = <TError = unknown, TContext = unknown>(
+export const injectDeleteItems = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -695,7 +709,7 @@ export const replaceItem = (
 export const getReplaceItemMutationKey = () => ['replaceItem'] as const;
 
 export const getReplaceItemMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -739,7 +753,7 @@ export type ReplaceItemMutationResult = NonNullable<
   Awaited<ReturnType<typeof replaceItem>>
 >;
 export type ReplaceItemMutationBody = Item;
-export type ReplaceItemMutationError = unknown;
+export type ReplaceItemMutationError = $HttpErrorResponseWithBody<unknown>;
 export type ReplaceItemMutationVariables = {
   key: bigint;
   v: bigint;
@@ -747,7 +761,10 @@ export type ReplaceItemMutationVariables = {
   headers?: ReplaceItemHeaders;
 };
 
-export const injectReplaceItem = <TError = unknown, TContext = unknown>(
+export const injectReplaceItem = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -819,7 +836,7 @@ export const patchLatestItem = (
 export const getPatchLatestItemMutationKey = () => ['patchLatestItem'] as const;
 
 export const getPatchLatestItemMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -863,10 +880,13 @@ export type PatchLatestItemMutationResult = NonNullable<
   Awaited<ReturnType<typeof patchLatestItem>>
 >;
 export type PatchLatestItemMutationBody = Item | undefined;
-export type PatchLatestItemMutationError = unknown;
+export type PatchLatestItemMutationError = $HttpErrorResponseWithBody<unknown>;
 export type PatchLatestItemMutationVariables = { data?: Item };
 
-export const injectPatchLatestItem = <TError = unknown, TContext = unknown>(
+export const injectPatchLatestItem = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -954,7 +974,7 @@ export const searchItems = (
 export const getSearchItemsMutationKey = () => ['searchItems'] as const;
 
 export const getSearchItemsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -998,13 +1018,16 @@ export type SearchItemsMutationResult = NonNullable<
   Awaited<ReturnType<typeof searchItems>>
 >;
 export type SearchItemsMutationBody = Item;
-export type SearchItemsMutationError = unknown;
+export type SearchItemsMutationError = $HttpErrorResponseWithBody<unknown>;
 export type SearchItemsMutationVariables = {
   data: Item;
   headers?: SearchItemsHeaders;
 };
 
-export const injectSearchItems = <TError = unknown, TContext = unknown>(
+export const injectSearchItems = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -1076,7 +1099,7 @@ export type ExportItemsAccept = 'application/json' | 'text/csv';
 export const getExportItemsMutationKey = () => ['exportItems'] as const;
 
 export const getExportItemsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1124,10 +1147,13 @@ export type ExportItemsMutationResult = NonNullable<
   Awaited<ReturnType<typeof exportItems>>
 >;
 export type ExportItemsMutationBody = Item | undefined;
-export type ExportItemsMutationError = unknown;
+export type ExportItemsMutationError = $HttpErrorResponseWithBody<unknown>;
 export type ExportItemsMutationVariables = { data?: Item };
 
-export const injectExportItems = <TError = unknown, TContext = unknown>(
+export const injectExportItems = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -1202,7 +1228,7 @@ export type ImportItemsAccept = 'application/json' | 'text/csv';
 export const getImportItemsMutationKey = () => ['importItems'] as const;
 
 export const getImportItemsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1250,10 +1276,13 @@ export type ImportItemsMutationResult = NonNullable<
   Awaited<ReturnType<typeof importItems>>
 >;
 export type ImportItemsMutationBody = Item;
-export type ImportItemsMutationError = unknown;
+export type ImportItemsMutationError = $HttpErrorResponseWithBody<unknown>;
 export type ImportItemsMutationVariables = { data: Item };
 
-export const injectImportItems = <TError = unknown, TContext = unknown>(
+export const injectImportItems = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -1342,7 +1371,7 @@ export const getSearchTypedItemsMutationKey = () =>
   ['searchTypedItems'] as const;
 
 export const getSearchTypedItemsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1386,13 +1415,16 @@ export type SearchTypedItemsMutationResult = NonNullable<
   Awaited<ReturnType<typeof searchTypedItems>>
 >;
 export type SearchTypedItemsMutationBody = Item;
-export type SearchTypedItemsMutationError = unknown;
+export type SearchTypedItemsMutationError = $HttpErrorResponseWithBody<unknown>;
 export type SearchTypedItemsMutationVariables = {
   data: Item;
   headers?: SearchTypedItemsHeaders;
 };
 
-export const injectSearchTypedItems = <TError = unknown, TContext = unknown>(
+export const injectSearchTypedItems = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -1483,7 +1515,7 @@ export const getExportTypedItemsMutationKey = () =>
   ['exportTypedItems'] as const;
 
 export const getExportTypedItemsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1531,13 +1563,16 @@ export type ExportTypedItemsMutationResult = NonNullable<
   Awaited<ReturnType<typeof exportTypedItems>>
 >;
 export type ExportTypedItemsMutationBody = Item;
-export type ExportTypedItemsMutationError = unknown;
+export type ExportTypedItemsMutationError = $HttpErrorResponseWithBody<unknown>;
 export type ExportTypedItemsMutationVariables = {
   data: Item;
   headers?: ExportTypedItemsHeaders;
 };
 
-export const injectExportTypedItems = <TError = unknown, TContext = unknown>(
+export const injectExportTypedItems = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -1608,7 +1643,7 @@ export const getSearchItemsByDayMutationKey = () =>
   ['searchItemsByDay'] as const;
 
 export const getSearchItemsByDayMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1652,10 +1687,13 @@ export type SearchItemsByDayMutationResult = NonNullable<
   Awaited<ReturnType<typeof searchItemsByDay>>
 >;
 export type SearchItemsByDayMutationBody = string;
-export type SearchItemsByDayMutationError = unknown;
+export type SearchItemsByDayMutationError = $HttpErrorResponseWithBody<unknown>;
 export type SearchItemsByDayMutationVariables = { data: string };
 
-export const injectSearchItemsByDay = <TError = unknown, TContext = unknown>(
+export const injectSearchItemsByDay = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -1724,7 +1762,7 @@ export const getSearchItemsByInstantMutationKey = () =>
   ['searchItemsByInstant'] as const;
 
 export const getSearchItemsByInstantMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1768,11 +1806,12 @@ export type SearchItemsByInstantMutationResult = NonNullable<
   Awaited<ReturnType<typeof searchItemsByInstant>>
 >;
 export type SearchItemsByInstantMutationBody = string;
-export type SearchItemsByInstantMutationError = unknown;
+export type SearchItemsByInstantMutationError =
+  $HttpErrorResponseWithBody<unknown>;
 export type SearchItemsByInstantMutationVariables = { data: string };
 
 export const injectSearchItemsByInstant = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   options?:
@@ -1841,7 +1880,7 @@ export const getSearchScheduledItemsMutationKey = () =>
   ['searchScheduledItems'] as const;
 
 export const getSearchScheduledItemsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -1885,11 +1924,12 @@ export type SearchScheduledItemsMutationResult = NonNullable<
   Awaited<ReturnType<typeof searchScheduledItems>>
 >;
 export type SearchScheduledItemsMutationBody = ScheduledItem;
-export type SearchScheduledItemsMutationError = unknown;
+export type SearchScheduledItemsMutationError =
+  $HttpErrorResponseWithBody<unknown>;
 export type SearchScheduledItemsMutationVariables = { data: ScheduledItem };
 
 export const injectSearchScheduledItems = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   options?:
@@ -1955,7 +1995,7 @@ export const getListItemsSerializedQueryKey = (
 
 export const getListItemsSerializedQueryOptions = <
   TData = Awaited<ReturnType<typeof listItemsSerialized>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: ListItemsSerializedParams,
@@ -1990,11 +2030,11 @@ export const getListItemsSerializedQueryOptions = <
 export type ListItemsSerializedQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItemsSerialized>>
 >;
-export type ListItemsSerializedQueryError = unknown;
+export type ListItemsSerializedQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListItemsSerialized<
   TData = Awaited<ReturnType<typeof listItemsSerialized>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?:
     | ListItemsSerializedParams
@@ -2070,7 +2110,7 @@ export const getCreateItemWithMutatorMutationKey = () =>
   ['createItemWithMutator'] as const;
 
 export const getCreateItemWithMutatorMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -2114,14 +2154,15 @@ export type CreateItemWithMutatorMutationResult = NonNullable<
   Awaited<ReturnType<typeof createItemWithMutator>>
 >;
 export type CreateItemWithMutatorMutationBody = Item;
-export type CreateItemWithMutatorMutationError = unknown;
+export type CreateItemWithMutatorMutationError =
+  $HttpErrorResponseWithBody<unknown>;
 export type CreateItemWithMutatorMutationVariables = {
   data: Item;
   params?: CreateItemWithMutatorParams;
 };
 
 export const injectCreateItemWithMutator = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   options?:

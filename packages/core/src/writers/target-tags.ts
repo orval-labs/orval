@@ -185,6 +185,7 @@ function generateTargetTags(
       paramsFilter: operation.paramsFilter ? [operation.paramsFilter] : [],
       fetchReviver: operation.fetchReviver ? [operation.fetchReviver] : [],
       implementation: operation.implementation,
+      fileDeclarations: operation.fileDeclarations,
     };
 
     return currentAcc;
@@ -193,6 +194,10 @@ function generateTargetTags(
   const currentOperation = currentAcc[tag];
   currentAcc[tag] = {
     implementation: currentOperation.implementation + operation.implementation,
+    fileDeclarations: [
+      ...(currentOperation.fileDeclarations ?? []),
+      ...(operation.fileDeclarations ?? []),
+    ],
     imports: [...currentOperation.imports, ...operation.imports],
     mockOutputs: mergeOperationMockOutputs(
       currentOperation.mockOutputs,
@@ -296,6 +301,7 @@ export async function generateTargetForTags(
               (operation) => operation.tags.length === 0,
             ),
           clientImplementation: target.implementation,
+          fileDeclarations: target.fileDeclarations,
         });
 
         const sharedTypes = header.sharedTypes;

@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -20,6 +21,10 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
 import type { ListPetsParams } from './model';
+
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
 
 type AngularHttpParamValue =
   | string
@@ -135,7 +140,7 @@ export const getListPetsQueryKey = (params?: ListPetsParams) => {
 
 export const getListPetsQueryOptions = <
   TData = Awaited<ReturnType<typeof listPets>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: ListPetsParams,
@@ -164,11 +169,11 @@ export const getListPetsQueryOptions = <
 export type ListPetsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listPets>>
 >;
-export type ListPetsQueryError = unknown;
+export type ListPetsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListPets<
   TData = Awaited<ReturnType<typeof listPets>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?: ListPetsParams | (() => ListPetsParams | undefined),
   options?:

@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -19,7 +20,9 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 
 import { takeUntil } from 'rxjs/operators';
 
-import type { Error } from '../model';
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
 
 export const healthCheck = (
   http: HttpClient,
@@ -41,7 +44,7 @@ export const getHealthCheckQueryKey = () => {
 
 export const getHealthCheckQueryOptions = <
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   http: HttpClient,
   options?: {
@@ -69,12 +72,12 @@ export const getHealthCheckQueryOptions = <
 export type HealthCheckQueryResult = NonNullable<
   Awaited<ReturnType<typeof healthCheck>>
 >;
-export type HealthCheckQueryError = Error;
+export type HealthCheckQueryError = $HttpErrorResponseWithBody<string>;
 
 /** @summary health check */
 export function injectHealthCheck<
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<string>,
 >(
   options?:
     | {

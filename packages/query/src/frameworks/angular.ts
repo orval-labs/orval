@@ -12,6 +12,7 @@ import {
 } from '@orval/core';
 
 import { getJsonResponses, getResponseAccept } from '../accept';
+import { getAngularRequestError } from '../angular-error';
 import {
   generateAngularHttpRequestFunction,
   getQueryArgumentsRequestType,
@@ -145,6 +146,7 @@ export const createAngularAdapter = ({
     },
 
     getResponseAccept,
+    getRequestError: getAngularRequestError,
 
     getDateResponses: (verbOptions, context) =>
       getJsonResponses(verbOptions, context)?.map(

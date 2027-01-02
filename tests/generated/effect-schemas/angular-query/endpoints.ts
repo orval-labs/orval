@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -120,6 +121,10 @@ function orvalParseStandardSchema<O>(
   return result.data;
 }
 
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
+
 type AngularHttpParamValue =
   | string
   | number
@@ -233,7 +238,7 @@ export const getListPetsQueryKey = (params?: ListPetsParams) => {
 
 export const getListPetsQueryOptions = <
   TData = Awaited<ReturnType<typeof listPets>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   http: HttpClient,
   params: ListPetsParams,
@@ -262,11 +267,11 @@ export const getListPetsQueryOptions = <
 export type ListPetsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listPets>>
 >;
-export type ListPetsQueryError = Error;
+export type ListPetsQueryError = $HttpErrorResponseWithBody<Error>;
 
 export function injectListPets<
   TData = Awaited<ReturnType<typeof listPets>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   params: ListPetsParams | (() => ListPetsParams),
   options?:
@@ -324,7 +329,7 @@ export const createPet = (
 export const getCreatePetMutationKey = () => ['createPet'] as const;
 
 export const getCreatePetMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -368,10 +373,13 @@ export type CreatePetMutationResult = NonNullable<
   Awaited<ReturnType<typeof createPet>>
 >;
 export type CreatePetMutationBody = CreatePetBody;
-export type CreatePetMutationError = unknown;
+export type CreatePetMutationError = $HttpErrorResponseWithBody<unknown>;
 export type CreatePetMutationVariables = { data: CreatePetBody };
 
-export const injectCreatePet = <TError = unknown, TContext = unknown>(
+export const injectCreatePet = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -429,7 +437,7 @@ export const getGetPetStatusQueryKey = (petId: string) => {
 
 export const getGetPetStatusQueryOptions = <
   TData = Awaited<ReturnType<typeof getPetStatus>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   petId: string,
@@ -467,11 +475,11 @@ export const getGetPetStatusQueryOptions = <
 export type GetPetStatusQueryResult = NonNullable<
   Awaited<ReturnType<typeof getPetStatus>>
 >;
-export type GetPetStatusQueryError = unknown;
+export type GetPetStatusQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetPetStatus<
   TData = Awaited<ReturnType<typeof getPetStatus>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   petId: string | (() => string),
   options?:
@@ -531,7 +539,7 @@ export const getGetHealthQueryKey = () => {
 
 export const getGetHealthQueryOptions = <
   TData = Awaited<ReturnType<typeof getHealth>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -559,11 +567,11 @@ export const getGetHealthQueryOptions = <
 export type GetHealthQueryResult = NonNullable<
   Awaited<ReturnType<typeof getHealth>>
 >;
-export type GetHealthQueryError = unknown;
+export type GetHealthQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetHealth<
   TData = Awaited<ReturnType<typeof getHealth>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {
@@ -620,7 +628,7 @@ export const getGetLastErrorQueryKey = () => {
 
 export const getGetLastErrorQueryOptions = <
   TData = Awaited<ReturnType<typeof getLastError>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -652,11 +660,11 @@ export const getGetLastErrorQueryOptions = <
 export type GetLastErrorQueryResult = NonNullable<
   Awaited<ReturnType<typeof getLastError>>
 >;
-export type GetLastErrorQueryError = unknown;
+export type GetLastErrorQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetLastError<
   TData = Awaited<ReturnType<typeof getLastError>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {
@@ -713,7 +721,7 @@ export const getGetTreeQueryKey = () => {
 
 export const getGetTreeQueryOptions = <
   TData = Awaited<ReturnType<typeof getTree>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -741,11 +749,11 @@ export const getGetTreeQueryOptions = <
 export type GetTreeQueryResult = NonNullable<
   Awaited<ReturnType<typeof getTree>>
 >;
-export type GetTreeQueryError = unknown;
+export type GetTreeQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetTree<
   TData = Awaited<ReturnType<typeof getTree>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {

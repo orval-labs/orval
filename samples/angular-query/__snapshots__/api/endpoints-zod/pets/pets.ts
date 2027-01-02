@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -32,6 +33,10 @@ import type {
   PetWithTagOutput,
   PetsOutput,
 } from '../../model-zod';
+
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
 
 type AngularHttpParamValue =
   | string
@@ -147,7 +152,7 @@ export const getListPetsQueryKey = (params?: ListPetsParams) => {
 
 export const getListPetsQueryOptions = <
   TData = Awaited<ReturnType<typeof listPets>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   http: HttpClient,
   params: ListPetsParams,
@@ -176,12 +181,12 @@ export const getListPetsQueryOptions = <
 export type ListPetsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listPets>>
 >;
-export type ListPetsQueryError = Error;
+export type ListPetsQueryError = $HttpErrorResponseWithBody<Error>;
 
 /** @summary List all pets */
 export function injectListPets<
   TData = Awaited<ReturnType<typeof listPets>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   params: ListPetsParams | (() => ListPetsParams),
   options?:
@@ -255,7 +260,7 @@ export const createPets = (
 export const getCreatePetsMutationKey = () => ['createPets'] as const;
 
 export const getCreatePetsMutationOptions = <
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -299,14 +304,17 @@ export type CreatePetsMutationResult = NonNullable<
   Awaited<ReturnType<typeof createPets>>
 >;
 export type CreatePetsMutationBody = CreatePetsBody;
-export type CreatePetsMutationError = Error;
+export type CreatePetsMutationError = $HttpErrorResponseWithBody<Error>;
 export type CreatePetsMutationVariables = {
   data: CreatePetsBody;
   params: CreatePetsParams;
 };
 
 /** @summary Create a pet */
-export const injectCreatePets = <TError = Error, TContext = unknown>(
+export const injectCreatePets = <
+  TError = $HttpErrorResponseWithBody<Error>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -373,7 +381,7 @@ export const getShowPetByIdQueryKey = (petId: string) => {
 
 export const getShowPetByIdQueryOptions = <
   TData = Awaited<ReturnType<typeof showPetById>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   http: HttpClient,
   petId: string,
@@ -407,12 +415,12 @@ export const getShowPetByIdQueryOptions = <
 export type ShowPetByIdQueryResult = NonNullable<
   Awaited<ReturnType<typeof showPetById>>
 >;
-export type ShowPetByIdQueryError = Error;
+export type ShowPetByIdQueryError = $HttpErrorResponseWithBody<Error>;
 
 /** @summary Info for a specific pet */
 export function injectShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   petId: string | (() => string),
   options?:
@@ -468,7 +476,7 @@ export const deletePetById = (
 export const getDeletePetByIdMutationKey = () => ['deletePetById'] as const;
 
 export const getDeletePetByIdMutationOptions = <
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -512,11 +520,14 @@ export type DeletePetByIdMutationResult = NonNullable<
   Awaited<ReturnType<typeof deletePetById>>
 >;
 
-export type DeletePetByIdMutationError = Error;
+export type DeletePetByIdMutationError = $HttpErrorResponseWithBody<Error>;
 export type DeletePetByIdMutationVariables = { petId: string };
 
 /** @summary Deletes a specific pet */
-export const injectDeletePetById = <TError = Error, TContext = unknown>(
+export const injectDeletePetById = <
+  TError = $HttpErrorResponseWithBody<Error>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -588,7 +599,7 @@ export const getShowPetWithOwnerQueryKey = (petId: string) => {
 
 export const getShowPetWithOwnerQueryOptions = <
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   http: HttpClient,
   petId: string,
@@ -627,12 +638,12 @@ export const getShowPetWithOwnerQueryOptions = <
 export type ShowPetWithOwnerQueryResult = NonNullable<
   Awaited<ReturnType<typeof showPetWithOwner>>
 >;
-export type ShowPetWithOwnerQueryError = Error;
+export type ShowPetWithOwnerQueryError = $HttpErrorResponseWithBody<Error>;
 
 /** @summary combinate nullable and $ref */
 export function injectShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
-  TError = Error,
+  TError = $HttpErrorResponseWithBody<Error>,
 >(
   petId: string | (() => string),
   options?:

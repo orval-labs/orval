@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpHeaders } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -33,6 +34,10 @@ import type {
 
 import { forwardHeaders } from '../mutator/forward-headers';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
 
 export const listItems = (
   http: HttpClient,
@@ -73,7 +78,7 @@ export const getListItemsQueryKey = () => {
 
 export const getListItemsQueryOptions = <
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   headers: ListItemsHeaders,
@@ -102,11 +107,11 @@ export const getListItemsQueryOptions = <
 export type ListItemsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItems>>
 >;
-export type ListItemsQueryError = unknown;
+export type ListItemsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListItems<
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   headers: ListItemsHeaders | (() => ListItemsHeaders),
   options?:
@@ -420,7 +425,7 @@ export const getListReviewsQueryKey = () => {
 
 export const getListReviewsQueryOptions = <
   TData = Awaited<ReturnType<typeof listReviews>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   headers: ListReviewsHeaders,
@@ -449,11 +454,11 @@ export const getListReviewsQueryOptions = <
 export type ListReviewsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listReviews>>
 >;
-export type ListReviewsQueryError = unknown;
+export type ListReviewsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListReviews<
   TData = Awaited<ReturnType<typeof listReviews>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   headers: ListReviewsHeaders | (() => ListReviewsHeaders),
   options?:

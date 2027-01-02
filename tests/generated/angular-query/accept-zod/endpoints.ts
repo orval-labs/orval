@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -48,6 +49,10 @@ import type {
 } from './model';
 
 import * as zod from 'zod';
+
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
 
 type AngularHttpParamValue =
   | string
@@ -250,7 +255,7 @@ export const getReportInfiniteQueryOptions = <
     Awaited<ReturnType<typeof report>>,
     ReportParams['page']
   >,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: ReportParams,
@@ -303,14 +308,14 @@ export const getReportInfiniteQueryOptions = <
 export type ReportInfiniteQueryResult = NonNullable<
   Awaited<ReturnType<typeof report>>
 >;
-export type ReportInfiniteQueryError = unknown;
+export type ReportInfiniteQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectReportInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof report>>,
     ReportParams['page']
   >,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?: ReportParams | (() => ReportParams | undefined),
   options?:
@@ -356,7 +361,7 @@ export function injectReportInfinite<
 
 export const prefetchReportInfiniteQuery = async <
   TData = Awaited<ReturnType<typeof report>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -443,7 +448,7 @@ export const getReportInfiniteQueryData = (
 
 export const getReportQueryOptions = <
   TData = Awaited<ReturnType<typeof report>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: ReportParams,
@@ -474,11 +479,11 @@ export const getReportQueryOptions = <
 };
 
 export type ReportQueryResult = NonNullable<Awaited<ReturnType<typeof report>>>;
-export type ReportQueryError = unknown;
+export type ReportQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectReport<
   TData = Awaited<ReturnType<typeof report>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?: ReportParams | (() => ReportParams | undefined),
   options?:
@@ -512,7 +517,7 @@ export function injectReport<
 
 export const prefetchReportQuery = async <
   TData = Awaited<ReturnType<typeof report>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -622,7 +627,7 @@ const deserializeCreateReportResponse = (data: Item): Item => {
 export const getCreateReportMutationKey = () => ['createReport'] as const;
 
 export const getCreateReportMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -670,10 +675,13 @@ export type CreateReportMutationResult = NonNullable<
   Awaited<ReturnType<typeof createReport>>
 >;
 export type CreateReportMutationBody = Item;
-export type CreateReportMutationError = unknown;
+export type CreateReportMutationError = $HttpErrorResponseWithBody<unknown>;
 export type CreateReportMutationVariables = { data: Item };
 
-export const injectCreateReport = <TError = unknown, TContext = unknown>(
+export const injectCreateReport = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -785,7 +793,7 @@ export const getGetExportQueryKey = (
 
 export const getGetExportQueryOptions = <
   TData = Awaited<ReturnType<typeof getExport>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   accept: string,
@@ -826,11 +834,11 @@ export const getGetExportQueryOptions = <
 export type GetExportQueryResult = NonNullable<
   Awaited<ReturnType<typeof getExport>>
 >;
-export type GetExportQueryError = unknown;
+export type GetExportQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetExport<
   TData = Awaited<ReturnType<typeof getExport>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   accept: string | (() => string),
   headers?: GetExportHeaders | (() => GetExportHeaders | undefined),
@@ -874,7 +882,7 @@ export function injectGetExport<
 
 export const prefetchGetExportQuery = async <
   TData = Awaited<ReturnType<typeof getExport>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -1014,7 +1022,7 @@ export const getGetDeclaredQueryKey = ($accept?: GetDeclaredAccept) => {
 
 export const getGetDeclaredQueryOptions = <
   TData = Awaited<ReturnType<typeof getDeclared>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   headers?: GetDeclaredHeaders,
@@ -1057,11 +1065,11 @@ export const getGetDeclaredQueryOptions = <
 export type GetDeclaredQueryResult = NonNullable<
   Awaited<ReturnType<typeof getDeclared>>
 >;
-export type GetDeclaredQueryError = unknown;
+export type GetDeclaredQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetDeclared<
   TData = Awaited<ReturnType<typeof getDeclared>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   headers?: GetDeclaredHeaders | (() => GetDeclaredHeaders | undefined),
   options?:
@@ -1103,7 +1111,7 @@ export function injectGetDeclared<
 
 export const prefetchGetDeclaredQuery = async <
   TData = Awaited<ReturnType<typeof getDeclared>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -1239,7 +1247,7 @@ export const getGetDeclaredItemQueryKey = ($accept?: GetDeclaredItemAccept) => {
 
 export const getGetDeclaredItemQueryOptions = <
   TData = Awaited<ReturnType<typeof getDeclaredItem>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   headers?: GetDeclaredItemHeaders,
@@ -1291,11 +1299,11 @@ export const getGetDeclaredItemQueryOptions = <
 export type GetDeclaredItemQueryResult = NonNullable<
   Awaited<ReturnType<typeof getDeclaredItem>>
 >;
-export type GetDeclaredItemQueryError = unknown;
+export type GetDeclaredItemQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetDeclaredItem<
   TData = Awaited<ReturnType<typeof getDeclaredItem>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   headers?: GetDeclaredItemHeaders | (() => GetDeclaredItemHeaders | undefined),
   options?:
@@ -1337,7 +1345,7 @@ export function injectGetDeclaredItem<
 
 export const prefetchGetDeclaredItemQuery = async <
   TData = Awaited<ReturnType<typeof getDeclaredItem>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -1464,7 +1472,7 @@ export const getGetXmlQueryKey = () => {
 
 export const getGetXmlQueryOptions = <
   TData = Awaited<ReturnType<typeof getXml>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   headers?: GetXmlHeaders,
@@ -1492,11 +1500,11 @@ export const getGetXmlQueryOptions = <
 };
 
 export type GetXmlQueryResult = NonNullable<Awaited<ReturnType<typeof getXml>>>;
-export type GetXmlQueryError = unknown;
+export type GetXmlQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetXml<
   TData = Awaited<ReturnType<typeof getXml>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   headers?: GetXmlHeaders | (() => GetXmlHeaders | undefined),
   options?:
@@ -1528,7 +1536,7 @@ export function injectGetXml<
 
 export const prefetchGetXmlQuery = async <
   TData = Awaited<ReturnType<typeof getXml>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -1624,7 +1632,7 @@ export const getGetCsvFileQueryKey = ($accept?: GetCsvFileAccept) => {
 
 export const getGetCsvFileQueryOptions = <
   TData = Awaited<ReturnType<typeof getCsvFile>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -1655,11 +1663,11 @@ export const getGetCsvFileQueryOptions = <
 export type GetCsvFileQueryResult = NonNullable<
   Awaited<ReturnType<typeof getCsvFile>>
 >;
-export type GetCsvFileQueryError = unknown;
+export type GetCsvFileQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetCsvFile<
   TData = Awaited<ReturnType<typeof getCsvFile>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {
@@ -1698,7 +1706,7 @@ export function injectGetCsvFile<
 
 export const prefetchGetCsvFileQuery = async <
   TData = Awaited<ReturnType<typeof getCsvFile>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -1800,7 +1808,7 @@ export const getGetNamedCsvFileQueryKey = (name: string) => {
 
 export const getGetNamedCsvFileQueryOptions = <
   TData = Awaited<ReturnType<typeof getNamedCsvFile>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   name: string,
@@ -1839,11 +1847,11 @@ export const getGetNamedCsvFileQueryOptions = <
 export type GetNamedCsvFileQueryResult = NonNullable<
   Awaited<ReturnType<typeof getNamedCsvFile>>
 >;
-export type GetNamedCsvFileQueryError = unknown;
+export type GetNamedCsvFileQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetNamedCsvFile<
   TData = Awaited<ReturnType<typeof getNamedCsvFile>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   name: string | (() => string),
   options?:
@@ -1883,7 +1891,7 @@ export function injectGetNamedCsvFile<
 
 export const prefetchGetNamedCsvFileQuery = async <
   TData = Awaited<ReturnType<typeof getNamedCsvFile>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -2019,7 +2027,7 @@ export const getGetVersionsQueryKey = (
 
 export const getGetVersionsQueryOptions = <
   TData = Awaited<ReturnType<typeof getVersions>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: GetVersionsParams,
@@ -2057,11 +2065,11 @@ export const getGetVersionsQueryOptions = <
 export type GetVersionsQueryResult = NonNullable<
   Awaited<ReturnType<typeof getVersions>>
 >;
-export type GetVersionsQueryError = unknown;
+export type GetVersionsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetVersions<
   TData = Awaited<ReturnType<typeof getVersions>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?: GetVersionsParams | (() => GetVersionsParams | undefined),
   options?:
@@ -2103,7 +2111,7 @@ export function injectGetVersions<
 
 export const prefetchGetVersionsQuery = async <
   TData = Awaited<ReturnType<typeof getVersions>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -2212,7 +2220,7 @@ export const getGetVendorQueryKey = ($accept?: GetVendorAccept) => {
 
 export const getGetVendorQueryOptions = <
   TData = Awaited<ReturnType<typeof getVendor>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -2244,11 +2252,11 @@ export const getGetVendorQueryOptions = <
 export type GetVendorQueryResult = NonNullable<
   Awaited<ReturnType<typeof getVendor>>
 >;
-export type GetVendorQueryError = unknown;
+export type GetVendorQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetVendor<
   TData = Awaited<ReturnType<typeof getVendor>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {
@@ -2287,7 +2295,7 @@ export function injectGetVendor<
 
 export const prefetchGetVendorQuery = async <
   TData = Awaited<ReturnType<typeof getVendor>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -2380,7 +2388,7 @@ export const getGetNotesQueryKey = ($accept?: GetNotesAccept) => {
 
 export const getGetNotesQueryOptions = <
   TData = Awaited<ReturnType<typeof getNotes>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<string | Blob>,
 >(
   http: HttpClient,
   options?: {
@@ -2411,11 +2419,11 @@ export const getGetNotesQueryOptions = <
 export type GetNotesQueryResult = NonNullable<
   Awaited<ReturnType<typeof getNotes>>
 >;
-export type GetNotesQueryError = unknown;
+export type GetNotesQueryError = $HttpErrorResponseWithBody<string | Blob>;
 
 export function injectGetNotes<
   TData = Awaited<ReturnType<typeof getNotes>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<string | Blob>,
 >(
   options?:
     | {
@@ -2454,7 +2462,7 @@ export function injectGetNotes<
 
 export const prefetchGetNotesQuery = async <
   TData = Awaited<ReturnType<typeof getNotes>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<string | Blob>,
 >(
   queryClient: QueryClient,
   http: HttpClient,
@@ -2556,7 +2564,7 @@ export const getListItemsQueryKey = () => {
 
 export const getListItemsQueryOptions = <
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   options?: {
@@ -2585,11 +2593,11 @@ export const getListItemsQueryOptions = <
 export type ListItemsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItems>>
 >;
-export type ListItemsQueryError = unknown;
+export type ListItemsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListItems<
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   options?:
     | {
@@ -2626,7 +2634,7 @@ export function injectListItems<
 
 export const prefetchListItemsQuery = async <
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   queryClient: QueryClient,
   http: HttpClient,

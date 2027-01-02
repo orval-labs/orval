@@ -58,10 +58,12 @@ export async function generateTarget(
     paramsFilter: [],
     fetchReviver: [],
     sharedTypes: [],
+    fileDeclarations: [],
   };
   const operations = Object.values(builder.operations);
   for (const [index, operation] of operations.entries()) {
     target.imports.push(...operation.imports);
+    target.fileDeclarations.push(...(operation.fileDeclarations ?? []));
     target.implementation += operation.implementation + '\n';
 
     // Merge per-mock-type outputs from this operation into the accumulator.
@@ -140,6 +142,7 @@ export async function generateTarget(
         spec: builder.spec,
         verbOptions: builder.verbOptions,
         clientImplementation: target.implementation,
+        fileDeclarations: target.fileDeclarations,
       });
 
       const inlinedSharedTypes =

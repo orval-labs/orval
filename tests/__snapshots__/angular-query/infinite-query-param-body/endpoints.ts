@@ -5,6 +5,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import { HttpClient } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -37,6 +38,10 @@ import type {
   SearchTaggedElementsBody,
 } from './model';
 
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
+
 export const searchElements = (
   http: HttpClient,
   elementFilter: ElementFilter,
@@ -67,7 +72,7 @@ export const getSearchElementsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof searchElements>>,
     ElementFilter['offset']
   >,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   elementFilter: ElementFilter,
@@ -112,14 +117,15 @@ export const getSearchElementsInfiniteQueryOptions = <
 export type SearchElementsInfiniteQueryResult = NonNullable<
   Awaited<ReturnType<typeof searchElements>>
 >;
-export type SearchElementsInfiniteQueryError = unknown;
+export type SearchElementsInfiniteQueryError =
+  $HttpErrorResponseWithBody<unknown>;
 
 export function injectSearchElementsInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof searchElements>>,
     ElementFilter['offset']
   >,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   elementFilter: ElementFilter | (() => ElementFilter),
   options?:
@@ -168,7 +174,7 @@ export function injectSearchElementsInfinite<
 
 export const getSearchElementsQueryOptions = <
   TData = Awaited<ReturnType<typeof searchElements>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   elementFilter: ElementFilter,
@@ -202,11 +208,11 @@ export const getSearchElementsQueryOptions = <
 export type SearchElementsQueryResult = NonNullable<
   Awaited<ReturnType<typeof searchElements>>
 >;
-export type SearchElementsQueryError = unknown;
+export type SearchElementsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectSearchElements<
   TData = Awaited<ReturnType<typeof searchElements>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   elementFilter: ElementFilter | (() => ElementFilter),
   options?:
@@ -278,7 +284,7 @@ export const getSearchGroupElementsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof searchGroupElements>>,
     ElementFilter['offset']
   >,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   groupId: string,
@@ -331,14 +337,15 @@ export const getSearchGroupElementsInfiniteQueryOptions = <
 export type SearchGroupElementsInfiniteQueryResult = NonNullable<
   Awaited<ReturnType<typeof searchGroupElements>>
 >;
-export type SearchGroupElementsInfiniteQueryError = unknown;
+export type SearchGroupElementsInfiniteQueryError =
+  $HttpErrorResponseWithBody<unknown>;
 
 export function injectSearchGroupElementsInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof searchGroupElements>>,
     ElementFilter['offset']
   >,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   groupId: string | (() => string),
   elementFilter: ElementFilter | (() => ElementFilter),
@@ -419,7 +426,7 @@ export const getSearchTaggedElementsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof searchTaggedElements>>,
     SearchTaggedElementsBody['offset']
   >,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   searchTaggedElementsBody: SearchTaggedElementsBody,
@@ -468,14 +475,15 @@ export const getSearchTaggedElementsInfiniteQueryOptions = <
 export type SearchTaggedElementsInfiniteQueryResult = NonNullable<
   Awaited<ReturnType<typeof searchTaggedElements>>
 >;
-export type SearchTaggedElementsInfiniteQueryError = unknown;
+export type SearchTaggedElementsInfiniteQueryError =
+  $HttpErrorResponseWithBody<unknown>;
 
 export function injectSearchTaggedElementsInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof searchTaggedElements>>,
     SearchTaggedElementsBody['offset']
   >,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   searchTaggedElementsBody:
     | SearchTaggedElementsBody
@@ -544,7 +552,7 @@ export const exportElements = (
 export const getExportElementsMutationKey = () => ['exportElements'] as const;
 
 export const getExportElementsMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -588,10 +596,13 @@ export type ExportElementsMutationResult = NonNullable<
   Awaited<ReturnType<typeof exportElements>>
 >;
 export type ExportElementsMutationBody = ExportRequest;
-export type ExportElementsMutationError = unknown;
+export type ExportElementsMutationError = $HttpErrorResponseWithBody<unknown>;
 export type ExportElementsMutationVariables = { data: ExportRequest };
 
-export const injectExportElements = <TError = unknown, TContext = unknown>(
+export const injectExportElements = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<

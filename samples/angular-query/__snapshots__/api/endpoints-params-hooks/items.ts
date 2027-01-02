@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -33,6 +34,10 @@ import { paramsSerializer } from '../mutator/params-hooks';
 import { paramsFilter } from '../mutator/params-hooks';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
+
 export const listItems = (
   http: HttpClient,
   params?: ListItemsParams,
@@ -55,7 +60,7 @@ export const getListItemsQueryKey = (params?: ListItemsParams) => {
 
 export const getListItemsQueryOptions = <
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: ListItemsParams,
@@ -84,11 +89,11 @@ export const getListItemsQueryOptions = <
 export type ListItemsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItems>>
 >;
-export type ListItemsQueryError = unknown;
+export type ListItemsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListItems<
   TData = Awaited<ReturnType<typeof listItems>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?: ListItemsParams | (() => ListItemsParams | undefined),
   options?:
@@ -154,7 +159,7 @@ export const getListItemsSerializedQueryKey = (
 
 export const getListItemsSerializedQueryOptions = <
   TData = Awaited<ReturnType<typeof listItemsSerialized>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: ListItemsSerializedParams,
@@ -189,11 +194,11 @@ export const getListItemsSerializedQueryOptions = <
 export type ListItemsSerializedQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItemsSerialized>>
 >;
-export type ListItemsSerializedQueryError = unknown;
+export type ListItemsSerializedQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListItemsSerialized<
   TData = Awaited<ReturnType<typeof listItemsSerialized>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?:
     | ListItemsSerializedParams
@@ -260,7 +265,7 @@ export const getListItemsFilteredAndSerializedQueryKey = (
 
 export const getListItemsFilteredAndSerializedQueryOptions = <
   TData = Awaited<ReturnType<typeof listItemsFilteredAndSerialized>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: ListItemsFilteredAndSerializedParams,
@@ -295,11 +300,12 @@ export const getListItemsFilteredAndSerializedQueryOptions = <
 export type ListItemsFilteredAndSerializedQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItemsFilteredAndSerialized>>
 >;
-export type ListItemsFilteredAndSerializedQueryError = unknown;
+export type ListItemsFilteredAndSerializedQueryError =
+  $HttpErrorResponseWithBody<unknown>;
 
 export function injectListItemsFilteredAndSerialized<
   TData = Awaited<ReturnType<typeof listItemsFilteredAndSerialized>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?:
     | ListItemsFilteredAndSerializedParams

@@ -2184,6 +2184,54 @@ describe('ky http client', () => {
   });
 });
 
+describe('getQueryErrorType with the Angular HttpClient (#4939)', () => {
+  const response = {
+    definition: { success: 'Pets', errors: 'NotFound | Invalid' },
+  } as Parameters<typeof getQueryErrorType>[1];
+  const mutator = {
+    name: 'customInstance',
+    path: './mutator.ts',
+    default: false,
+    hasErrorType: true,
+    errorTypeName: '',
+    hasSecondArg: true,
+    hasThirdArg: false,
+    isHook: false,
+  } satisfies GeneratorMutator;
+  const errorType = (
+    errorMutator?: GeneratorMutator,
+    forceSuccessResponse?: boolean,
+  ) =>
+    getQueryErrorType(
+      'ListPets',
+      response,
+      OutputHttpClient.ANGULAR,
+      errorMutator,
+      forceSuccessResponse,
+      false,
+      'RequestError',
+    );
+
+  it('is the error type of the request when the framework reports one', () => {
+    expect(errorType()).toBe('RequestError');
+    // `forceSuccessResponse` only changes what the fetch client throws.
+    expect(errorType(undefined, true)).toBe('RequestError');
+  });
+
+  it('keeps the error type of a custom mutator', () => {
+    expect(errorType(mutator)).toBe('ErrorType<NotFound | Invalid>');
+    expect(errorType({ ...mutator, hasErrorType: false })).toBe(
+      'NotFound | Invalid',
+    );
+  });
+
+  it('keeps the error body for a framework that reports none', () => {
+    expect(
+      getQueryErrorType('ListPets', response, OutputHttpClient.ANGULAR),
+    ).toBe('NotFound | Invalid');
+  });
+});
+
 describe('generateAngularHttpRequestFunction with text and blob responses (#4921)', () => {
   const generate = (
     success: Partial<ResReqTypesValue>[],

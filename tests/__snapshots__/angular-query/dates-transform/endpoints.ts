@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpParams } from '@angular/common/http';
+import type { HttpErrorResponse } from '@angular/common/http';
 
 import { inject } from '@angular/core';
 
@@ -23,6 +24,10 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 import { map, takeUntil } from 'rxjs/operators';
 
 import type { Event, ListEventsParams, Reminder } from './model';
+
+export interface $HttpErrorResponseWithBody<TBody> extends HttpErrorResponse {
+  readonly error: TBody | null;
+}
 
 type AngularHttpParamValue =
   | string
@@ -197,7 +202,7 @@ export const getListEventsQueryKey = (params?: ListEventsParams) => {
 
 export const getListEventsQueryOptions = <
   TData = Awaited<ReturnType<typeof listEvents>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   params?: ListEventsParams,
@@ -231,11 +236,11 @@ export const getListEventsQueryOptions = <
 export type ListEventsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listEvents>>
 >;
-export type ListEventsQueryError = unknown;
+export type ListEventsQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectListEvents<
   TData = Awaited<ReturnType<typeof listEvents>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   params?: ListEventsParams | (() => ListEventsParams | undefined),
   options?:
@@ -321,7 +326,7 @@ const serializeCreateEventRequest = (data: Event): Event => {
 export const getCreateEventMutationKey = () => ['createEvent'] as const;
 
 export const getCreateEventMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -365,10 +370,13 @@ export type CreateEventMutationResult = NonNullable<
   Awaited<ReturnType<typeof createEvent>>
 >;
 export type CreateEventMutationBody = Event;
-export type CreateEventMutationError = unknown;
+export type CreateEventMutationError = $HttpErrorResponseWithBody<unknown>;
 export type CreateEventMutationVariables = { data: Event };
 
-export const injectCreateEvent = <TError = unknown, TContext = unknown>(
+export const injectCreateEvent = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<
@@ -450,7 +458,7 @@ export const getGetReminderQueryKey = (reminderId: string) => {
 
 export const getGetReminderQueryOptions = <
   TData = Awaited<ReturnType<typeof getReminder>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   http: HttpClient,
   reminderId: string,
@@ -485,11 +493,11 @@ export const getGetReminderQueryOptions = <
 export type GetReminderQueryResult = NonNullable<
   Awaited<ReturnType<typeof getReminder>>
 >;
-export type GetReminderQueryError = unknown;
+export type GetReminderQueryError = $HttpErrorResponseWithBody<unknown>;
 
 export function injectGetReminder<
   TData = Awaited<ReturnType<typeof getReminder>>,
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
 >(
   reminderId: string | (() => string),
   options?:
@@ -575,7 +583,7 @@ const serializeUpdateReminderRequest = (data: Reminder): Reminder => {
 export const getUpdateReminderMutationKey = () => ['updateReminder'] as const;
 
 export const getUpdateReminderMutationOptions = <
-  TError = unknown,
+  TError = $HttpErrorResponseWithBody<unknown>,
   TContext = unknown,
 >(
   http: HttpClient,
@@ -619,13 +627,16 @@ export type UpdateReminderMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateReminder>>
 >;
 export type UpdateReminderMutationBody = Reminder;
-export type UpdateReminderMutationError = unknown;
+export type UpdateReminderMutationError = $HttpErrorResponseWithBody<unknown>;
 export type UpdateReminderMutationVariables = {
   reminderId: string;
   data: Reminder;
 };
 
-export const injectUpdateReminder = <TError = unknown, TContext = unknown>(
+export const injectUpdateReminder = <
+  TError = $HttpErrorResponseWithBody<unknown>,
+  TContext = unknown,
+>(
   options?:
     | {
         mutation?: CreateMutationOptions<

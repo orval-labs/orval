@@ -676,6 +676,45 @@ describe('generateQueryHeader SecondParameter helper (#4388)', () => {
   });
 });
 
+describe('generateQueryHeader file declarations (#4939)', () => {
+  const headerFor = (
+    fileDeclarations: { name: string; exported: boolean; code: string }[],
+    clientImplementation = '',
+  ) => {
+    const header = generateQueryHeader({
+      title: 'Api',
+      isRequestOptions: false,
+      isMutator: false,
+      isGlobalMutator: false,
+      provideIn: false,
+      hasAwaitedType: true,
+      output: { httpClient: OutputHttpClient.ANGULAR },
+      verbOptions: {},
+      clientImplementation,
+      fileDeclarations,
+    } as never);
+    return typeof header === 'string' ? header : header.implementation;
+  };
+
+  it('declares those with one name once', () => {
+    const helper = {
+      name: 'Helper',
+      exported: false,
+      code: 'interface Helper {}\n',
+    };
+
+    expect(headerFor([helper, helper]).match(/interface Helper/g)).toEqual([
+      'interface Helper',
+    ]);
+  });
+
+  it('declares nothing that no operation reports', () => {
+    const use = 'export type ListError = $HttpErrorResponseWithBody<Error>;';
+
+    expect(headerFor([], use)).not.toContain('interface');
+  });
+});
+
 describe('generateQuery — operation docs on hooks (#4399)', () => {
   const makeVerbOptions = ({
     verb = 'get',
@@ -1549,5 +1588,125 @@ describe('query client mutator resolver workspace normalization (#5154)', () => 
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }
+  });
+});
+
+describe('generateQuery — the error of native angular-query (#4939)', () => {
+  const generate = async (
+    verb: 'get' | 'post',
+    {
+      reservedSchemaNames,
+      mutator,
+    }: {
+      reservedSchemaNames?: Set<string>;
+      mutator?: GeneratorVerbOptions['mutator'];
+    } = {},
+  ) => {
+    const options = createTestGeneratorOptions({
+      route: '/items',
+      pathRoute: '/items',
+      context: {
+        output: {
+          client: OutputClient.ANGULAR_QUERY,
+          httpClient: OutputHttpClient.ANGULAR,
+        },
+      },
+    });
+    options.context.reservedSchemaNames = reservedSchemaNames;
+    return generateQuery(
+      createTestGeneratorVerbOptions({
+        verb,
+        route: '/items',
+        pathRoute: '/items',
+        operationId: 'items',
+        operationName: 'items',
+        typeName: 'items',
+        mutator,
+        override: {
+          requestOptions: true,
+          query: {
+            useQuery: true,
+            useMutation: true,
+            shouldExportKeys: true,
+            shouldExportHttpClient: true,
+            shouldExportMutatorHooks: true,
+          },
+        },
+      }),
+      options,
+      'angular-query',
+    );
+  };
+
+  const angularError = {
+    name: 'HttpErrorResponse',
+    importPath: '@angular/common/http',
+  };
+  const helper = (extended: string) => ({
+    name: '$HttpErrorResponseWithBody',
+    exported: true,
+    code: `interface $HttpErrorResponseWithBody<TBody> extends ${extended} {\n  readonly error: TBody | null;\n}\n`,
+  });
+
+  it.each(['get', 'post'] as const)(
+    'reports the helper and its import for a %s hook',
+    async (verb) => {
+      const { implementation, imports, fileDeclarations } =
+        await generate(verb);
+
+      expect(implementation).toContain(
+        'TError = $HttpErrorResponseWithBody<unknown>',
+      );
+      expect(imports).toContainEqual(angularError);
+      expect(fileDeclarations).toEqual([helper('HttpErrorResponse')]);
+    },
+  );
+
+  it.each([
+    {
+      taken: ['HttpErrorResponse'],
+      binding: 'AngularHttpErrorResponse',
+    },
+    {
+      taken: ['HttpErrorResponse', 'AngularHttpErrorResponse'],
+      binding: 'AngularHttpErrorResponse2',
+    },
+  ])(
+    'imports the Angular class as $binding next to the schemas $taken',
+    async ({ taken, binding }) => {
+      const { implementation, imports, fileDeclarations } = await generate(
+        'get',
+        { reservedSchemaNames: new Set(taken) },
+      );
+
+      expect(implementation).toContain(
+        'TError = $HttpErrorResponseWithBody<unknown>',
+      );
+      expect(imports).toContainEqual({ ...angularError, alias: binding });
+      expect(imports).not.toContainEqual(angularError);
+      expect(fileDeclarations).toEqual([helper(binding)]);
+    },
+  );
+
+  it('does not import it for a custom mutator', async () => {
+    const { implementation, imports, fileDeclarations } = await generate(
+      'get',
+      {
+        mutator: {
+          name: 'customClient',
+          path: './mutator',
+          default: false,
+          hasErrorType: false,
+          errorTypeName: '',
+          hasSecondArg: false,
+          hasThirdArg: false,
+          isHook: false,
+        },
+      },
+    );
+
+    expect(implementation).not.toContain('HttpErrorResponse');
+    expect(imports).not.toContainEqual(angularError);
+    expect(fileDeclarations).toBeUndefined();
   });
 });

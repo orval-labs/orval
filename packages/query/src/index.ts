@@ -20,6 +20,7 @@ import {
   rewriteImportsForResponseValidation,
   STREAMED_QUERY_HELPER_NAME,
   stripComments,
+  uniqueBy,
 } from '@orval/core';
 import {
   generateFetchExtraFiles,
@@ -118,10 +119,32 @@ export const generateQueryHeader: ClientHeaderBuilder = (params) => {
   const needsSecondParameter =
     (params.isRequestOptions && params.isMutator) ||
     code.includes('SecondParameter<');
+  const uniqueDeclarations = uniqueBy(
+    params.fileDeclarations ?? [],
+    ({ name }) => name,
+  );
+  const fileDeclarations = uniqueDeclarations
+    .map(({ exported, code }) => `${exported ? 'export ' : ''}${code}\n`)
+    .join('');
+  const exportedDeclarationTypes = uniqueDeclarations
+    .filter(({ exported }) => exported)
+    .map(({ name }) => name);
 
   const innerHeader = getQueryHeader(params);
   const innerImpl =
     typeof innerHeader === 'string' ? innerHeader : innerHeader.implementation;
+  const innerSharedExports =
+    typeof innerHeader === 'string' ? undefined : innerHeader.sharedExports;
+  const sharedExports =
+    exportedDeclarationTypes.length > 0
+      ? {
+          types: [
+            ...(innerSharedExports?.types ?? []),
+            ...exportedDeclarationTypes,
+          ],
+          values: innerSharedExports?.values ?? [],
+        }
+      : innerSharedExports;
 
   const ownImplementation = `${
     params.hasAwaitedType
@@ -133,7 +156,7 @@ ${
   needsSecondParameter
     ? `type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];\n\n`
     : ''
-}
+}${fileDeclarations}
 ${innerImpl}
 ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
@@ -145,9 +168,13 @@ ${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : 
     needsStreamedQueryOptions ? `${STREAMED_QUERY_OPTIONS_HELPER}\n\n` : ''
   }`;
 
-  return typeof innerHeader === 'string'
+  return typeof innerHeader === 'string' && !sharedExports
     ? ownImplementation
-    : { ...innerHeader, implementation: ownImplementation };
+    : {
+        ...(typeof innerHeader === 'string' ? {} : innerHeader),
+        implementation: ownImplementation,
+        ...(sharedExports ? { sharedExports } : {}),
+      };
 };
 
 const generateQueryWithMutators = async (
@@ -282,6 +309,7 @@ const generateQueryWithMutators = async (
     implementation: hookImplementation,
     imports: hookImports,
     mutators,
+    fileDeclarations,
   } = await generateQueryHook(
     normalizedVerbOptions,
     options,
@@ -303,6 +331,7 @@ const generateQueryWithMutators = async (
         : []),
     ],
     mutators,
+    fileDeclarations,
     ...(isFetchHttpClient && { docComment: '' }),
   };
 };

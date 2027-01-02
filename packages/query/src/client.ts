@@ -16,6 +16,7 @@ import {
   generateRequestDateSerializer,
   generateResponseDateDeserializer,
   type GeneratedDateDeserializer,
+  type ContextSpec,
   type GeneratorDependency,
   type GeneratorMutator,
   type GeneratorOptions,
@@ -164,6 +165,40 @@ export const getRawResponseType = (
     return;
   }
   return responseType === 'text' ? 'string' : blobTypeName;
+};
+
+/**
+ * How `HttpClient` reads the response of an operation: the `responseType`
+ * option of the request, the values that the request can send it with, and the
+ * value without a choice from the caller.
+ */
+export const getAngularResponseType = (
+  verbOptions: GeneratorVerbOptions,
+  context: ContextSpec,
+) => {
+  const accept = getResponseAccept(verbOptions, context);
+  const acceptResponseType = accept && getAcceptResponseType(accept);
+  const dependsOnAccept = !!acceptResponseType && !acceptResponseType.constant;
+  const constant = acceptResponseType
+    ? acceptResponseType.constant
+    : (getOnlyAccept(verbOptions, context)?.responseType ??
+      getSuccessResponseType(verbOptions.response));
+  return {
+    acceptResponseType,
+    dependsOnAccept,
+    option: dependsOnAccept
+      ? '$responseType'
+      : constant && constant !== 'json'
+        ? `'${constant}'`
+        : undefined,
+    values: dependsOnAccept
+      ? [...new Set(accept.responseTypes.values())]
+      : [constant ?? 'json'],
+    defaultValue:
+      constant ??
+      accept?.responseTypes.get(accept.defaultContentType) ??
+      'json',
+  };
 };
 
 const ANGULAR_HTTP_CLIENT_REQUIRED =
@@ -428,24 +463,20 @@ export const generateAngularHttpRequestFunction = (
   // Use only success response content types to determine responseType
   // (response.contentTypes includes error responses which may be JSON and would
   // incorrectly prevent text/blob responseType from being set)
-  const acceptResponseType = accept && getAcceptResponseType(accept);
-  const dependsOnAccept = !!acceptResponseType && !acceptResponseType.constant;
-  const constantResponseType = acceptResponseType
-    ? acceptResponseType.constant
-    : (onlyAccept?.responseType ?? getSuccessResponseType(response));
-  const responseTypeOption = dependsOnAccept
-    ? '$responseType'
-    : constantResponseType && constantResponseType !== 'json'
-      ? `'${constantResponseType}'`
-      : undefined;
+  const {
+    acceptResponseType,
+    dependsOnAccept,
+    option: responseTypeOption,
+  } = getAngularResponseType(verbOptions, context);
   if (responseTypeOption) {
     httpOptions.push(`responseType: ${responseTypeOption}`);
   }
 
-  const acceptDeclarations = acceptResponseType
-    ? `const $accept = ${getAcceptExpression(accept, headers)};
+  const acceptDeclarations =
+    accept && acceptResponseType
+      ? `const $accept = ${getAcceptExpression(accept, headers)};
     ${dependsOnAccept ? `const $responseType = ${acceptResponseType.expression};\n    ` : ''}`
-    : '';
+      : '';
 
   const optionsStr =
     httpOptions.length > 0 ? `, { ${httpOptions.join(', ')} }` : '';
@@ -1129,6 +1160,8 @@ export const getQueryErrorType = (
   mutator?: GeneratorMutator,
   forceSuccessResponse?: boolean,
   includeHttpErrorResponse?: boolean,
+  // The adapter's own error type, see `getRequestError`.
+  requestErrorType?: string,
 ) => {
   const errorsType = dedupeUnionTypes(response.definition.errors || 'unknown');
 
@@ -1142,6 +1175,10 @@ export const getQueryErrorType = (
     return mutator.hasErrorType
       ? `${mutator.default ? pascal(operationName) : ''}ErrorType<${errorTypeArgument}>`
       : errorsType;
+  }
+
+  if (requestErrorType) {
+    return requestErrorType;
   }
 
   if (httpClient === OutputHttpClient.AXIOS) {
