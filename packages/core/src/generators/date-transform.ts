@@ -505,7 +505,8 @@ const getSubschemas = (schema: OpenApiNonBooleanSchemaObject): unknown[] => [
 /**
  * True when `schemaOrRef`, or anything it refers to, satisfies `matches`:
  * `$ref` the schema it is asked about, for recursion, or a value the walk
- * converts, for the warning on a dropped recursive schema.
+ * converts, for the warning on a dropped recursive schema and to skip a walk
+ * that converts nothing.
  */
 const reachesSchema = (
   schemaOrRef: unknown,
@@ -3307,6 +3308,22 @@ export const getQueryParamsFormatTypeEncoding = ({
         return encodeDateLeafStatement(read, write, dateEncode ?? 'String');
       },
     };
+    // The walk takes every path through schemas that refer to each other, so a
+    // parameter without a value to encode skips it. A discriminator can map to
+    // a schema that its union doesn't list, which the walk encodes too.
+    const seenRefs = new Set<string>();
+    const reachesLeaf = (schemaOrRef: unknown): boolean =>
+      reachesSchema(
+        schemaOrRef,
+        context,
+        (schema) =>
+          mode.isLeaf(schema, context) ||
+          Object.values(schema.discriminator?.mapping ?? {}).some((target) =>
+            reachesLeaf({ $ref: discriminatorMappingRef(target as string) }),
+          ),
+        seenRefs,
+      );
+    if (!reachesLeaf(parameter.schema)) return [];
     return buildStatements({
       schema: {
         type: 'object',
