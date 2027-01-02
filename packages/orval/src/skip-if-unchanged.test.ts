@@ -664,6 +664,27 @@ components:
     expect(getWarningCount()).toBe(count + first.length * 2);
   });
 
+  it('repeats a warning that another project gave too', async () => {
+    const project = (name: string): Project => ({
+      name,
+      output: {
+        target: `./${name}/pets.ts`,
+        schemas: `./${name}/model`,
+        client: 'react-query',
+      },
+    });
+    await run(project('a'));
+    await run(project('b'));
+
+    const warnings: string[] = [];
+    const reporter = {
+      ...noopReporter,
+      warn: ({ message }: { message: string }) => void warnings.push(message),
+    };
+    expect(await run(project('b'), reporter)).toBe(true);
+    expect(warnings.join()).toContain('Could not determine the installed');
+  });
+
   it('always generates when the formatter is not installed', async () => {
     vi.stubEnv('PATH', workspace);
     const project: Project = { output: { formatter: 'biome' } };

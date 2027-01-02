@@ -43,7 +43,10 @@ export {
   allowsStreamedSuspense,
   isStreamedQueryOperation,
 } from './streamed-query';
-import { createFrameworkAdapter } from './frameworks';
+import {
+  createFrameworkAdapter,
+  warnOnUndetectedQueryVersion,
+} from './frameworks';
 import {
   SOLID_MAYBE_ACCESSOR,
   SOLID_RESOLVE_ACCESSOR,
@@ -159,10 +162,13 @@ const generateQueryWithMutators = async (
   outputClient: Parameters<ClientBuilder>[2],
   resolvedQueryMutators?: ResolvedQueryMutators,
 ) => {
+  const { output } = options.context;
+  const queryVersion = declaredVerbOptions.override.query.version;
+  warnOnUndetectedQueryVersion(output, outputClient, queryVersion);
   const adapter = createFrameworkAdapter({
     outputClient,
-    packageJson: options.context.output.packageJson,
-    queryVersion: declaredVerbOptions.override.query.version,
+    packageJson: output.packageJson,
+    queryVersion,
   });
   const verbOptions = withPlainRequestFunctions(declaredVerbOptions, {
     keepsSingleArgument: usesSingleArgument(
