@@ -7,16 +7,11 @@ import {
   type NormalizedOptions,
   OutputClient,
   OutputMode,
-  removeFilesAndEmptyFolders,
   trackOutputFile,
   withMutatorSourceCache,
 } from '@orval/core';
 
-import {
-  getCleanTargets,
-  getContentMapperDebugFile,
-  listCleanTargets,
-} from './clean-targets';
+import { cleanOutput, getContentMapperDebugFile } from './clean';
 import { generateContentMapperOutput } from './content-mapper/generate';
 import { importSpecs } from './import-specs';
 import { logger } from './logger';
@@ -83,29 +78,7 @@ async function generateSpecFiles(
   // parse (e.g. read mid-write in watch mode) keeps the previous output.
   const writeSpecBuilder = await importSpecs(workspace, options, projectName);
 
-  if (options.output.clean) {
-    const { files, globs, symbolicLinks } = await getCleanTargets(options);
-    for (const directory of symbolicLinks) {
-      logger.warn(
-        `Skipped cleaning "${directory}": the configured mock path is a symbolic link.`,
-      );
-    }
-
-    if (check) {
-      // A check removes nothing; what `clean` would remove is recorded so a
-      // file the run no longer produces can be reported as obsolete.
-      for (const file of await listCleanTargets({ files, globs })) {
-        check.obsoleteCandidates.add(file);
-      }
-    } else {
-      await Promise.all(files.map((file) => fs.rm(file, { force: true })));
-      for (const { patterns, directory, options } of globs) {
-        await removeFilesAndEmptyFolders(patterns, directory, options);
-      }
-      logger.info('Cleaning output folder');
-    }
-  }
-
+  await cleanOutput(options);
   await writeSpecs(writeSpecBuilder, workspace, options, projectName);
 
   // Debug output is for reading, not committing, so a check leaves it out.

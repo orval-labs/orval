@@ -16,7 +16,7 @@ import {
 } from '@orval/core';
 
 import pkg from '../package.json';
-import { getCleanTargets, listCleanTargets } from './clean-targets';
+import { listFilesToClean } from './clean';
 import { logger } from './logger';
 import { findUpMultiple } from './utils/find-up';
 import { getDefaultFilesHeader } from './utils/options';
@@ -204,7 +204,7 @@ async function getChanges(
   for (const [file, state] of Object.entries(record.outputs)) {
     if (getFileState(file) !== state) changes.push(describeChange(file));
   }
-  for (const file of await getFilesToClean(record, options)) {
+  for (const file of await getLeftoverFiles(record, options)) {
     changes.push(`${toDisplayPath(file)} would be removed by clean`);
   }
   return changes;
@@ -225,13 +225,11 @@ function toDisplayPath(file: string): string {
 }
 
 /** The files `output.clean` would remove that the run does not write. */
-async function getFilesToClean(
+async function getLeftoverFiles(
   { outputs }: RunRecord,
   options: NormalizedOptions,
 ): Promise<string[]> {
-  if (!options.output.clean) return [];
-
-  const files = await listCleanTargets(await getCleanTargets(options));
+  const files = await listFilesToClean(options);
   return files
     .map((file) => path.resolve(file))
     .filter((file) => !(file in outputs) && fs.existsSync(file));

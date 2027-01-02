@@ -6,14 +6,17 @@ import {
   getConfiguredMockDirectories,
   getContentMapperDebugFileName,
   getFileInfo,
+  getGeneratedFileCheck,
   isString,
   type ListFilesOptions,
   listFilesMatching,
   type NormalizedOptions,
   OutputMockType,
+  removeFilesAndEmptyFolders,
   upath,
 } from '@orval/core';
 
+import { logger } from './logger';
 import { namesAFile } from './utils/options';
 
 /**
@@ -54,7 +57,7 @@ const isBelow = (parent: string, child: string): boolean => {
 const relativeToParent = (parent: string, child: string): string =>
   child.split('/').slice(parent.split('/').length).join('/');
 
-export interface CleanTargets {
+interface CleanTargets {
   /** Files that are removed when they exist. */
   files: string[];
   globs: {
@@ -67,7 +70,7 @@ export interface CleanTargets {
 }
 
 /** What `output.clean` removes before the files are written. */
-export async function getCleanTargets(
+async function getCleanTargets(
   options: NormalizedOptions,
 ): Promise<CleanTargets> {
   const targets: CleanTargets = { files: [], globs: [], symbolicLinks: [] };
@@ -193,17 +196,53 @@ export async function getCleanTargets(
   return targets;
 }
 
-/** The files that cleaning `targets` removes. Those in `files` may not exist. */
-export async function listCleanTargets({
+async function listTargetFiles({
   files,
   globs,
-}: Pick<CleanTargets, 'files' | 'globs'>): Promise<string[]> {
+}: CleanTargets): Promise<string[]> {
   const matches = await Promise.all(
     globs.map(({ patterns, directory, options }) =>
       listFilesMatching(patterns, directory, options),
     ),
   );
   return [...files, ...matches.flat()];
+}
+
+/** The files `output.clean` removes. Some of them may not exist. */
+export async function listFilesToClean(
+  options: NormalizedOptions,
+): Promise<string[]> {
+  return options.output.clean
+    ? listTargetFiles(await getCleanTargets(options))
+    : [];
+}
+
+/** Remove what the previous run left behind (`output.clean`). */
+export async function cleanOutput(options: NormalizedOptions): Promise<void> {
+  if (!options.output.clean) return;
+
+  const targets = await getCleanTargets(options);
+  for (const directory of targets.symbolicLinks) {
+    logger.warn(
+      `Skipped cleaning "${directory}": the configured mock path is a symbolic link.`,
+    );
+  }
+
+  const check = getGeneratedFileCheck();
+  if (check) {
+    // A check removes nothing; what `clean` would remove is recorded so a
+    // file the run no longer produces can be reported as obsolete.
+    for (const file of await listTargetFiles(targets)) {
+      check.obsoleteCandidates.add(file);
+    }
+    return;
+  }
+
+  await Promise.all(targets.files.map((file) => fs.rm(file, { force: true })));
+  for (const { patterns, directory, options } of targets.globs) {
+    await removeFilesAndEmptyFolders(patterns, directory, options);
+  }
+  logger.info('Cleaning output folder');
 }
 
 /** The file `contentMapper.debugOutputPath` writes the served module to, if any. */
