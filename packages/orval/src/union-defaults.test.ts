@@ -71,6 +71,23 @@ const target = {
                     ],
                     default: { n: 1 },
                   },
+                  objectEnum: {
+                    anyOf: [
+                      members[0],
+                      {
+                        type: 'object',
+                        required: ['n'],
+                        properties: {
+                          n: {
+                            type: 'object',
+                            properties: { x: { type: 'number' } },
+                            allOf: [{ enum: [{ x: 1 }] }],
+                          },
+                        },
+                      },
+                    ],
+                    default: { n: { x: 1 } },
+                  },
                   open: {
                     anyOf: [members[0], {}],
                     default: { payload: 'keep' },
@@ -155,6 +172,7 @@ describe('defaults of unions that omit a nested default', () => {
         composed: filled,
         never: filled,
         mismatch: { mode: 'a', n: 1 },
+        objectEnum: { n: { x: 1 } },
         open: { payload: 'keep' },
       });
     },

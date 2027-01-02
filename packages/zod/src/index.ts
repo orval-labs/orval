@@ -1392,6 +1392,23 @@ const isBinarySchema = (schema: OpenApiNonBooleanSchemaObject): boolean =>
   (isOctetStreamContentType(schema.contentMediaType) &&
     !schema.contentEncoding);
 
+// Whether the `enum` and `const` of a schema allow a value. Zod does not compare
+// objects and arrays, so any of those allows another.
+const allowsValue = (
+  value: unknown,
+  schema: OpenApiNonBooleanSchemaObject,
+): boolean => {
+  const isContainer = (entry: unknown) =>
+    isObject(entry) || Array.isArray(entry);
+  return [schema.enum, schema.const === undefined ? undefined : [schema.const]]
+    .filter((allowed) => allowed !== undefined)
+    .every(
+      (allowed) =>
+        allowed.includes(value) ||
+        (isContainer(value) && allowed.some((entry) => isContainer(entry))),
+    );
+};
+
 // Whether each layer of a schema, itself and its `allOf` members, takes a value of
 // this type. A layer without a type takes any value, or an object if it has
 // properties.
@@ -1428,8 +1445,7 @@ const acceptsType = (
     }
     if (
       (isObject(layer.not) && Object.keys(layer.not).length === 0) ||
-      (layer.enum && !layer.enum.includes(value)) ||
-      (layer.const !== undefined && layer.const !== value)
+      !allowsValue(value, layer)
     ) {
       return false;
     }
@@ -1469,11 +1485,9 @@ const canBeUnionMember = (
     ) &&
     Object.entries(properties).every(([key, property]) => {
       const schema = resolveDefaultSchema(property, context);
-      const allowed =
-        schema?.enum ?? (schema?.const === undefined ? [] : [schema.const]);
       return (
         !Object.hasOwn(value, key) ||
-        ((allowed.length === 0 || allowed.includes(value[key])) &&
+        ((!schema || allowsValue(value[key], schema)) &&
           (!readsUntyped || acceptsType(value[key], property, context)))
       );
     })
