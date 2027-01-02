@@ -30,7 +30,7 @@ export const listPets = <ThrowOnError extends boolean = false>(
   params: ListPetsParams,
   options?: ResultCallOptions<ThrowOnError>,
 ) =>
-  executeResult<Pets, Error, ThrowOnError>(
+  executeResult<Pets, { default: Error }, ThrowOnError>(
     () => ({
       url: getListPetsUrl(params),
       method: 'GET',
@@ -55,7 +55,7 @@ export const createPets = <ThrowOnError extends boolean = false>(
   params: CreatePetsParams,
   options?: ResultCallOptions<ThrowOnError>,
 ) =>
-  executeResult<Pet, Error, ThrowOnError>(
+  executeResult<Pet, { default: Error }, ThrowOnError>(
     () => ({
       url: getCreatePetsUrl(params),
       method: 'POST',
@@ -79,7 +79,7 @@ export const showPetById = <ThrowOnError extends boolean = false>(
   petId: string,
   options?: ResultCallOptions<ThrowOnError>,
 ) =>
-  executeResult<Pet, Error, ThrowOnError>(
+  executeResult<Pet, { default: Error }, ThrowOnError>(
     () => ({
       url: getShowPetByIdUrl(petId),
       method: 'GET',
@@ -101,7 +101,7 @@ export const deletePetById = <ThrowOnError extends boolean = false>(
   petId: string,
   options?: ResultCallOptions<ThrowOnError>,
 ) =>
-  executeResult<void, Error, ThrowOnError>(
+  executeResult<void, { default: Error }, ThrowOnError>(
     () => ({
       url: getDeletePetByIdUrl(petId),
       method: 'DELETE',
@@ -123,7 +123,7 @@ export const getHealthCheckUrl = () => {
 export const healthCheck = <ThrowOnError extends boolean = false>(
   options?: ResultCallOptions<ThrowOnError>,
 ) =>
-  executeResult<string, Error, ThrowOnError>(
+  executeResult<string, { default: Error }, ThrowOnError>(
     () => ({
       url: getHealthCheckUrl(),
       method: 'GET',
@@ -147,7 +147,7 @@ export const showPetWithOwner = <ThrowOnError extends boolean = false>(
   petId: string,
   options?: ResultCallOptions<ThrowOnError>,
 ) =>
-  executeResult<PetWithTag, Error, ThrowOnError>(
+  executeResult<PetWithTag, { default: Error }, ThrowOnError>(
     () => ({
       url: getShowPetWithOwnerUrl(petId),
       method: 'GET',
