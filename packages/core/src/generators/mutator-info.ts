@@ -14,6 +14,7 @@ import {
 } from 'oxc-parser';
 
 import type { GeneratorMutatorParsingInfo } from '../types';
+import { reportUntrackedInput } from '../utils/run-files';
 import { type MutatorSource, readMutatorSource } from './mutator-source';
 
 const TYPESCRIPT_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts']);
@@ -57,6 +58,7 @@ export async function getMutatorInfo(
   // out of the bundle, so the entry file is its only input. A custom `external`
   // can inline other files the key below does not track, so it is not cached.
   if (external !== undefined) {
+    reportUntrackedInput(`the files bundled into the mutator ${filePath}`);
     return bundleAndParseFile(root, filePath, namedExport, alias, external);
   }
 

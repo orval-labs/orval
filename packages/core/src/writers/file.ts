@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { trackOutputFile } from '../utils/run-files';
+
 const TRAILING_WHITESPACE_RE = /[^\S\r\n]+$/gm;
 
 export type GeneratedFileTransform = (
@@ -137,6 +139,8 @@ export async function writeGeneratedFile(
     check.files.set(path.resolve(filePath), nextContent);
     return;
   }
+
+  trackOutputFile(filePath);
 
   // Skip the write when the file already holds this exact output, so a no-op
   // regeneration does not churn mtime and wake every downstream watcher. Same

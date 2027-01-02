@@ -16,6 +16,7 @@ import {
   OutputMockType,
   OutputMode,
   removeFilesAndEmptyFolders,
+  trackOutputFile,
   upath,
   withMutatorSourceCache,
 } from '@orval/core';
@@ -23,6 +24,7 @@ import {
 import { generateContentMapperOutput } from './content-mapper/generate';
 import { importSpecs } from './import-specs';
 import { logger } from './logger';
+import { skipUnchangedRun } from './skip-unchanged';
 import { namesAFile } from './utils/options';
 import { writeSpecs } from './write-specs';
 
@@ -80,8 +82,10 @@ export async function generateSpec(
   options: NormalizedOptions,
   projectName?: string,
 ) {
-  return withMutatorSourceCache(() =>
-    generateSpecFiles(workspace, options, projectName),
+  return skipUnchangedRun(workspace, options, projectName, () =>
+    withMutatorSourceCache(() =>
+      generateSpecFiles(workspace, options, projectName),
+    ),
   );
 }
 
@@ -317,6 +321,7 @@ async function writeContentMapperDebugOutput(
     projectName,
   );
 
+  trackOutputFile(filePath);
   // An unchanged file is not rewritten, so watchers are not woken (#3787).
   const existing = await fs.readFile(filePath, 'utf8').catch(() => undefined);
   if (existing !== content) {

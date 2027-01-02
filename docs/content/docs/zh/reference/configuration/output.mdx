@@ -1137,6 +1137,37 @@ export default defineConfig({
 如果一个目录被多个 project 同时配置，那么每个 project 在写入前都会清理它，所以最后运行的 project 会覆盖结果，先运行的 project 产物会消失。这个规则同样适用于 `target`、`schemas` 和 mock 目录。请为每个 project 分配独立的输出目录。
 </Callout>
 
+## skipUnchanged
+
+**类型：** `Boolean`
+**默认值：** `false`
+
+如果自上次运行以来没有任何变化，则跳过生成：包括配置、规范以及 Orval 读取过的其他文件，还有已生成的文件。
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      skipUnchanged: true,
+    },
+  },
+});
+```
+
+Orval 把用于比较的信息保存在 `node_modules/.cache/orval` 中。删除该目录或传入 `--no-skip-unchanged` 即可强制运行。跳过时会重复显示上次运行的警告。
+
+当 Orval 无法判断是否有变化时，始终会重新生成：
+
+- 规范或其引用的文件是 URL
+- 配置中包含函数，或 transformer 的路径
+- 设置了 `hooks.afterAllFilesWrite` 或 [`docs`](#docs)
+- mutator 设置了 `external`，或设置了 `override.mcp.skills`
+- formatter 未安装在项目中，或运行失败
+
+<Callout type="warn">
+升级 formatter 之后，或修改了 formatter 配置所导入或继承的文件之后，请使用 `--no-skip-unchanged` 运行一次。
+</Callout>
+
 ## formatter
 
 **类型：** `'prettier' | 'biome' | 'oxfmt' | undefined`

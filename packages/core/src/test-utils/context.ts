@@ -244,6 +244,7 @@ export function createTestContextSpec({
     client: OutputClient.FETCH,
     httpClient: OutputHttpClient.FETCH,
     clean: false,
+    skipUnchanged: false,
     docs: false,
     formatter: undefined,
     headers: false,

@@ -70,6 +70,15 @@ orval --clean ./src
 这会清理所有输出 target 和 schemas 文件夹。
 </Callout>
 
+### --skip-unchanged
+
+跳过自上次运行以来没有变化的项目。`--no-skip-unchanged` 则始终生成。两者都会覆盖 [`output.skipUnchanged`](/zh/docs/reference/configuration/output#skipunchanged)：
+
+```bash
+orval --skip-unchanged
+orval --no-skip-unchanged
+```
+
 ### --formatter
 
 使用指定的 formatter（`prettier`、`biome` 或 `oxfmt`）格式化生成文件：

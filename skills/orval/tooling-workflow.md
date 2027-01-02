@@ -127,6 +127,7 @@ await generate(config);
 const globalOptions: GlobalOptions = {
   watch: true,
   clean: true,
+  skipUnchanged: true,
   formatter: 'prettier',
   client: 'fetch',
   mode: 'split',

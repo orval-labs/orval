@@ -174,6 +174,7 @@ export const createAngularOutput = (
     client: 'angular',
     httpClient: 'angular',
     clean: false,
+    skipUnchanged: false,
     docs: false,
     formatter: undefined,
     tsconfig: {},

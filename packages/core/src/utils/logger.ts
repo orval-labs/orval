@@ -9,6 +9,7 @@ import {
   type OrvalReportEvent,
 } from '../types';
 import { isString } from './assertion';
+import { trackWarning } from './run-files';
 
 type ReportStore = {
   reporter: OrvalReporter;
@@ -204,8 +205,10 @@ export function createLogger(packageName: string): OrvalLogger {
     },
     warn(err, tag) {
       warningCount++;
+      const message = formatMessage(err, tag);
+      trackWarning({ packageName, message });
       if (isLogLevelEnabled('warn')) {
-        emit('warn', formatReportMessage('⚠️  ', 'yellow', err, tag));
+        emit('warn', formatReportMessage('⚠️  ', 'yellow', message));
       }
     },
     error(err, tag) {
@@ -272,13 +275,13 @@ function formatReportMessage(
   err: unknown,
   tag?: string,
 ): string {
+  return styleText(color, `${marker}${formatMessage(err, tag)}`);
+}
+
+function formatMessage(err: unknown, tag?: string): string {
   const message = err instanceof Error ? formatError(err) : String(err);
 
-  const body = [tag ? `${tag} -` : undefined, message]
-    .filter(Boolean)
-    .join(' ');
-
-  return styleText(color, `${marker}${body}`);
+  return [tag ? `${tag} -` : undefined, message].filter(Boolean).join(' ');
 }
 
 function formatError(err: Error): string {

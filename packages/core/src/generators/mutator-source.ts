@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { trackInputFile } from '../utils/run-files';
+
 export interface MutatorSource {
   readonly content: string;
   readonly hash: string;
@@ -46,6 +48,7 @@ export function readMutatorSource(filePath: string): Promise<MutatorSource> {
 }
 
 async function loadMutatorSource(filePath: string): Promise<MutatorSource> {
+  trackInputFile(filePath);
   const buffer = await fs.promises.readFile(filePath);
   return {
     content: buffer.toString('utf8'),

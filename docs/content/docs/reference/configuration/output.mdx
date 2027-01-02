@@ -1486,6 +1486,37 @@ Keep hand-written files (mutators, transformers, app code) outside the `target` 
 A directory configured by more than one project is cleaned by each of them before that project writes, so the last project to run wins and the earlier project's output is gone. This applies to `target`, `schemas`, and mock directories alike. Give each project its own output directories.
 </Callout>
 
+## skipUnchanged
+
+**Type:** `Boolean`
+**Default:** `false`
+
+Skip generating when nothing changed since the last run: not the config, the specification and other files Orval read, or the generated files.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      skipUnchanged: true,
+    },
+  },
+});
+```
+
+Orval keeps what it needs to compare in `node_modules/.cache/orval`. Delete that folder, or pass `--no-skip-unchanged`, to force a run. Warnings of the last run are repeated when it is skipped.
+
+Orval always generates when it cannot tell whether something changed:
+
+- the specification, or a file it references, is a URL
+- the config contains a function, or the path of a transformer
+- `hooks.afterAllFilesWrite` or [`docs`](#docs) is set
+- a mutator sets `external`, or `override.mcp.skills` is set
+- the formatter is not installed in the project, or fails
+
+<Callout type="warn">
+After a formatter upgrade, or a change to a file that the formatter config imports or extends, run once with `--no-skip-unchanged`.
+</Callout>
+
 ## formatter
 
 **Type:** `'prettier' | 'biome' | 'oxfmt' | undefined`

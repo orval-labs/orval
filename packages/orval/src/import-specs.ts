@@ -13,7 +13,9 @@ import {
   isString,
   isUrl,
   OPERATION_METHODS,
+  reportUntrackedInput,
   SSE_JSON_MARKER,
+  trackInputFile,
   type ExternalRefNamingStrategy,
   type NormalizedOptions,
   type OpenApiDocument,
@@ -2078,6 +2080,7 @@ async function loadSpec(
     return { data: structuredClone(input) };
   }
   if (isUrl(input)) {
+    reportUntrackedInput(`the spec at ${input}`);
     const response = await fetchFollowingRedirects(input, {
       getHeaders: (url) => getHeadersForUrl(url, headers),
     });
@@ -2088,6 +2091,7 @@ async function loadSpec(
     }
     return { data: parseSpec(await response.text()), origin: input };
   }
+  trackInputFile(input);
   // The file stays the origin, so relative `$ref`s resolve from its folder.
   return {
     data: parseSpec(specContent ?? (await readFile(input, 'utf-8'))),
@@ -2230,15 +2234,19 @@ function createSafeFileLoader(
   allowedExternalRefs: string[],
 ) {
   const base = readFiles();
+  const read = (value: string) => {
+    trackInputFile(value);
+    return base.exec(value);
+  };
   return {
     type: 'loader' as const,
     validate: base.validate,
     async exec(value: string) {
       if (isWildcard) {
-        return base.exec(value);
+        return read(value);
       }
       if (origin && nodePath.resolve(value) === nodePath.resolve(origin)) {
-        return base.exec(value);
+        return read(value);
       }
       const isAllowed = isAllowedRef(value, allowedExternalRefs, origin);
       if (!isAllowed) {
@@ -2247,7 +2255,7 @@ function createSafeFileLoader(
             `Add it to externalRefs.allow or use ['*'] to allow all.`,
         );
       }
-      return base.exec(value);
+      return read(value);
     },
   };
 }
@@ -2369,6 +2377,7 @@ function createSafeUrlLoader(
     type: 'loader' as const,
     validate: base.validate,
     async exec(value: string) {
+      reportUntrackedInput(`the external $ref to ${value}`);
       if (isWildcard) {
         return base.exec(value);
       }

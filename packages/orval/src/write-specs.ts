@@ -31,6 +31,7 @@ import {
   OutputMode,
   pascal,
   readGeneratedFile,
+  reportUntrackedInput,
   resolveInstalledVersion,
   splitSchemasByType,
   SupportedFormatter,
@@ -86,6 +87,8 @@ async function runExternalFormatter(
   try {
     await execa(bin, args);
   } catch (error) {
+    // Installing or repairing it changes the result.
+    reportUntrackedInput(`the ${bin} that failed`);
     if (error instanceof ExecaError && error.code === 'ENOENT') {
       logger.warn(`${bin} not found`);
     } else {

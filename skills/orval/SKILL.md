@@ -80,6 +80,7 @@ npx orval --outdated   # CI check: exit 1 if generated files are stale
 - **`output.formatter`** — `'prettier' | 'biome' | 'oxfmt'` (replaces removed `prettier`/`biome` booleans).
 - **`output.mock`** — `true` (MSW + Faker), options object, or custom generator function (singular `mock`, not `mocks`).
 - **`output.clean`** — Deletes existing files in the target/schemas directories before writing; never point it at a directory holding hand-written source.
+- **`output.skipUnchanged`** — Skips generating when the config, the files the last run read and its generated files are unchanged (default `false`). URL specs and configs with functions or transformers always generate.
 - **`output.baseUrl`** — String, `{ getBaseUrlFromSpecification: true, ... }`, or `{ runtime, imports }`.
 - **Other output flags:** `workspace`, `fileExtension`, `namingConvention`, `indexFiles`, `headers`, `docs`, `allParamsOptional`, `urlEncodeParameters`, `optionsParamRequired`, `propertySortOrder`, `tsconfig`, `operationManifest`, `contentMapper`, `factoryMethods`, `tagsSplitDeduplication`, and `override` (see guides below).
 
@@ -109,6 +110,7 @@ orval --input ./spec.yaml --output ./api.ts    # Direct generation without confi
 orval --client react-query --mode tags-split   # Default client / mode (used when unset in config)
 orval --mock                                   # Enable MSW + Faker mocks
 orval --clean                                  # Clean output directories before writing
+orval --skip-unchanged                         # Skip projects where nothing changed (--no-skip-unchanged forces a run)
 orval --formatter prettier                     # Format with prettier | biome | oxfmt
 orval --watch ./specs                          # Watch mode
 orval --tsconfig ./tsconfig.json               # Custom tsconfig path
